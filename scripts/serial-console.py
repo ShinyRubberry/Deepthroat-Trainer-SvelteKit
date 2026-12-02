@@ -36,11 +36,21 @@ def open_port(port, baud):
 
 
 def drain(ser, seconds):
-    """Read whatever arrives for a while and pass it through."""
+    """Read whatever arrives for a while and pass it through.
+
+    A second reader on this port - another helper, or a flash - takes it away, and the USB-serial-JTAG
+    resets the chip on any open at all, so the loss arrives as 'readiness to read but returned no
+    data'. That is not a fault of this run: say so and stop, instead of dying with a traceback.
+    """
     end = time.time() + seconds
     out = []
     while time.time() < end:
-        chunk = ser.read(8192)
+        try:
+            chunk = ser.read(8192)
+        except serial.SerialException as err:
+            print(f"\n--- the port went away: {err}")
+            sys.stdout.flush()
+            return "".join(out)
         if chunk:
             text = chunk.decode("utf-8", "replace")
             sys.stdout.write(text)
@@ -74,7 +84,12 @@ def talk(ser, line, wait):
     deadline = time.time() + wait
     parts = []
     while time.time() < deadline:
-        chunk = ser.read(8192)
+        try:
+            chunk = ser.read(8192)
+        except serial.SerialException as err:
+            print(f"\n--- the port went away: {err}")
+            sys.stdout.flush()
+            return "".join(parts)
         if not chunk:
             continue
         text = chunk.decode("utf-8", "replace")
