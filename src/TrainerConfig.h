@@ -61,6 +61,14 @@
  * also keeps the PSRAM read pressure down. */
 #define TRAINER_TFT_PCLK_HZ 8000000
 
+/* Where the visible round window sits inside the 480x480 framebuffer. Basti set this by eye and
+ * asked for it baked in (2 Dec 2026), so these two numbers are the layout: the display centre and
+ * the frame the touch coordinates are measured against both read from here, and the settings
+ * field of the same name no longer moves anything. A build with a different window needs these
+ * changed, not the web page. */
+#define TRAINER_PANEL_CENTRE_X 245
+#define TRAINER_PANEL_CENTRE_Y 250
+
 /* The panel has exactly one framebuffer and it lives in PSRAM, where the RGB DMA
  * reads it out continuously. Arduino_GFX configures no bounce buffer by default,
  * which means every drawn region is copied into that same memory while it is on

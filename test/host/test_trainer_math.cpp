@@ -544,6 +544,28 @@ int main()
         expectInt("a short rest starts too", rest.update(true, true, 3, shortRest, 1000) ? 1 : 0, 1);
         expectInt("and counts its own length", rest.left(1000, shortRest), 5);
         expectInt("expiring at five seconds", rest.expired(6000, shortRest) ? 1 : 0, 1);
+
+        /* Basti's rule (2 Dec 2026): the rest running out is NOT the end of the run. It stops the
+         * countdown and the next rest waits for the head to leave the rest zone and come back, so
+         * a head left at the start does not start a fresh countdown for ever. */
+        RepBreak used;
+        expectInt("a rest is running", used.update(true, true, 1, rest_s, 1000) ? 1 : 0, 1);
+        expectInt("it expires when it runs out", used.expired(31000, rest_s) ? 1 : 0, 1);
+        used.exhaust(); /* what main.cpp does on expiry now, instead of stopping the session */
+        expectInt("the exhausted rest is not running", used.running ? 1 : 0, 0);
+        expectInt("and reads zero, so the panel drops the countdown", used.left(31000, rest_s), 0);
+        expectInt("it is not expired any more either", used.expired(31000, rest_s) ? 1 : 0, 0);
+        expectInt("it does not start again while the head stays settled",
+                  used.update(true, true, 1, rest_s, 32000) ? 1 : 0, 0);
+        expectInt("still nothing a while later", used.left(60000, rest_s), 0);
+        expectInt("leaving the rest zone clears the latch",
+                  used.update(false, true, 1, rest_s, 60000) ? 1 : 0, 0);
+        expectInt("coming back starts a fresh rest",
+                  used.update(true, true, 1, rest_s, 61000) ? 1 : 0, 1);
+        expectInt("counting the full rest again", used.left(61000, rest_s), 30);
+        used.reset();
+        expectInt("reset clears the latch as well",
+                  used.update(true, true, 1, rest_s, 1000) ? 1 : 0, 1);
     }
 
     /* ---- dimming a colour, for the fx ripples ----------------------------------- */

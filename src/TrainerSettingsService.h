@@ -23,6 +23,7 @@
 #include <StatefulService.h>
 
 #include "trainer_math.h"
+#include "TrainerConfig.h"
 
 /* One field of the palette, so the ten colours need one loop instead of ten copies of the same
  * six lines in both the JSON reader and the JSON updater. */
@@ -106,11 +107,12 @@ public:
     float break_seconds = 0.0f;
     float break_depth_mm = 8.0f;
 
-    /* The visible round window inside the 480x480 framebuffer. 240/234 is the panel's own centre
-     * (Basti, measured on the unit): the glass sits a little above and right of the framebuffer's
-     * middle. This is the default; the calibration guide can still move it. */
-    int16_t panel_centre_x = 240;
-    int16_t panel_centre_y = 234;
+    /* The visible round window inside the 480x480 framebuffer. Basti measured the glass and asked
+     * for the pair to be baked in (2 Dec 2026): the layout and the touch frame read the compiled
+     * constants in TrainerConfig.h, so these two fields are a record for the web page only and no
+     * longer move anything. */
+    int16_t panel_centre_x = TRAINER_PANEL_CENTRE_X;
+    int16_t panel_centre_y = TRAINER_PANEL_CENTRE_Y;
 
     /* --- the ladder builder ---
      * The auto builder lays bands of one width end to end from a starting depth, up to the

@@ -301,8 +301,10 @@ static void refreshSettings(bool invalidateDisplay)
     display.setBrightness(cfg().display_brightness);
 
     /* The visible round window is not always centred on the panel, so the whole layout is
-     * moved to match. setCentre decides for itself whether anything changed. */
-    TrainerDisplay::setCentre(cfg().panel_centre_x, cfg().panel_centre_y);
+     * moved to match. setCentre decides for itself whether anything changed. Basti asked for the
+     * centre to be baked in (2 Dec 2026), so this reads the compiled constant and not the
+     * settings value: the web control of the same name no longer moves the panel. */
+    TrainerDisplay::setCentre(TRAINER_PANEL_CENTRE_X, TRAINER_PANEL_CENTRE_Y);
 
     if (invalidateDisplay || unitsChanged)
     {
@@ -1401,8 +1403,8 @@ static void handleTouch()
      * again rather than showing --. */
     sensor.resume();
 
-    const float dx = (float)touch.x() - (float)cfg().panel_centre_x;
-    const float dy = (float)touch.y() - (float)cfg().panel_centre_y;
+    const float dx = (float)touch.x() - (float)TRAINER_PANEL_CENTRE_X;
+    const float dy = (float)touch.y() - (float)TRAINER_PANEL_CENTRE_Y;
 
     /* The chip answers over its whole target, whatever the press's length. A finger that rests
      * on a button a moment too long used to fall through to the long press, which solves the
@@ -1747,14 +1749,14 @@ void trainerTask(void *pvParameters)
             stopSession();
         }
 
-        /* The break ran out with the head still settled at the start. That is the set over,
-         * finished by the clock rather than by anybody deciding to stop - which is the point of
-         * having a rest in the first place. */
+        /* The rest ran out with the head still settled at the start. Basti's rule (2 Dec 2026): a
+         * break is the pause between reps, not a deadline. Running out must NOT end the run - it
+         * only stops the countdown, and the next rest waits for the head to leave the rest zone
+         * and come back. Only the reps decide when a set is over. */
         if (repBreak.expired(millis(), cfg().break_seconds))
         {
-            setNotice("break over - set finished");
-            stopSession();
-            repBreak.reset();
+            setNotice("break over - next rep when ready");
+            repBreak.exhaust();
         }
 
         handleTouch();

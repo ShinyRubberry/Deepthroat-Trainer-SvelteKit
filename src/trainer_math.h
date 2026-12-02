@@ -95,12 +95,25 @@ struct RepBreak
 {
     bool running = false;
     uint32_t startedMs = 0;
+    /* Set when the rest ran out with the operator still settled at the start. Basti's rule
+     * (2 Dec 2026): a break is the pause between reps, not a deadline - running out must never
+     * end the run. It only stops the countdown. The next rest waits for the depth to leave the
+     * rest zone and come back, so a head left at the start does not start a fresh countdown for
+     * ever. */
+    bool exhausted = false;
 
     /* Call every pass. Returns true on the pass where a break begins. A rest of zero means the
      * feature is off, and nothing ever runs. */
     bool update(bool settled, bool sessionActive, uint16_t repsDone, float restSeconds, uint32_t nowMs)
     {
-        const bool shouldRun = settled && sessionActive && repsDone > 0 && restSeconds > 0.0f;
+        /* Leaving the rest zone clears the latch: the operator is on the way back, so the next
+         * pause is a new rest and not the used-up one. */
+        if (!settled)
+        {
+            exhausted = false;
+        }
+        const bool shouldRun =
+            settled && sessionActive && repsDone > 0 && restSeconds > 0.0f && !exhausted;
         if (shouldRun && !running)
         {
             running = true;
@@ -114,10 +127,19 @@ struct RepBreak
         return false;
     }
 
+    /* The rest ran out. Stop the clock and remember that this pause is used up. The run goes on. */
+    void exhaust()
+    {
+        running = false;
+        startedMs = 0;
+        exhausted = true;
+    }
+
     void reset()
     {
         running = false;
         startedMs = 0;
+        exhausted = false;
     }
 
     /* Seconds left of the rest, for a countdown. Zero when nothing is running. */
