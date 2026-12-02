@@ -67,8 +67,17 @@
  * screen: that is the tearing this board shows. The driver's bounce buffer makes
  * it copy during the vertical blanking instead, through a small buffer in internal
  * RAM. The size must be a multiple of the panel width; 20 lines is 19 kB and it
- * removes the visible tearing. Set to 0 to draw straight into PSRAM again. */
-#define TRAINER_TFT_BOUNCE_LINES 20
+ * removes the visible tearing. Set to 0 to draw straight into PSRAM again.
+ *
+ * Raised from 20 to 40 lines on 2 Dec 2026 for a reported straight line across
+ * the panel after a game-state change, which only a full repaint cleared. That
+ * signature says the vertical blanking copy could not keep up: the framebuffer in
+ * PSRAM is read by the RGB DMA *and* copied into by the canvas flush every frame,
+ * so a starved bounce block repeats itself and a 20-line band of the previous
+ * frame shows on the glass. A framebuffer dump cannot see it - the buffer holds a
+ * complete frame - so the panel look is the instrument, not a crop. More lines
+ * give each copy more scan time to hide in. */
+#define TRAINER_TFT_BOUNCE_LINES 40
 
 /* Backlight PWM. A low PWM frequency can be visible as flicker through the
  * switching converter that drives the LEDs, so this is well above what the eye
