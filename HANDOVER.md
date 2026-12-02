@@ -13,7 +13,15 @@ Target: LilyGo T-RGB (ESP32-S3, 480x480 round LCD), ESP32-SvelteKit firmware plu
 hard-won procedure — flashing, the serial console, the PSRAM canvas, the "draw once" guard trap, the
 fx/palette coupling, the crop-verification recipe, and the traps below. Do not guess at any of it.
 
-Running firmware is **0.37.0**, flashed over serial and verified on the glass.
+Running firmware is **0.39.0**, flashed over serial and verified on the glass.
+
+**Two rules that are the operator's, and both are now in the code:**
+
+- **The rest between reps never ends the run.** `repBreak.exhaust()` stops the countdown and latches
+  the rest off until the depth leaves the rest zone and comes back. Only the reps end a set.
+- **The panel centre is baked in at 245/250** (`TRAINER_PANEL_CENTRE_X/Y` in `TrainerConfig.h`). The
+  layout and the touch frame read that constant; the settings field of the same name is a record for
+  the web page and moves nothing. A different window needs a rebuild, not the setup page.
 
 **Panel design as it stands (Basti's, settled 2 Dec 2026):**
 
@@ -85,23 +93,33 @@ same crop as raw RGB565 (240x240 max), and it is faster than the serial for a cr
   the panel centre and the mode. Read them from `/rest/trainerSettings` rather than trusting a note —
   this note's own values have gone stale twice.
 
-**Board state as left (read from the device, 2 Dec 2026):** firmware 0.37.0, `colour_accent=#ff00ff`,
-`colour_track=#262626`, `colour_zone=#00ff00`, `colour_dim=#9c9d9c`, `hold_seconds=3`,
-`break_seconds=20`, `break_depth_mm=10`, `play_mode=1` (count reps), `reps_target=1`,
-`level_count=5`, `panel_centre_x=241`, `panel_centre_y=250`, `goal_level=1`, session stopped,
-injection off.
+**Board state as left (read from the device, 2 Dec 2026):** firmware 0.39.0, `colour_accent=#4400ff`,
+`colour_track=#262626`, `colour_zone=#00ff00`, `hold_seconds=3`, `break_seconds=10`,
+`break_depth_mm=40`, `play_mode=1` (count reps), `reps_target=2`, `level_count=5`,
+`panel_centre_x=245`, `panel_centre_y=250` (both baked into the firmware now), `goal_level=1`,
+session stopped, injection off. The ladder was rebuilt: level 3 is 30-45 mm, not the 42-63 mm an
+earlier note claimed — read the bands from `/rest/trainerSettings` before driving a hold.
 
 **Open items:**
 
-1. **`6a730ce` and `fab6bf9` are committed locally and not pushed** — needs a fresh 6-digit code.
-   Verified done in `fab6bf9`: the hold countdown on the glass, and the new depth line.
-2. **Done, 2 Dec 2026:** the rest countdown is proven on the glass. The middle read `16` and `8` while
-   `rep_break_s` said 16 and 8, the unit line read `BREAK 16`, the depth line read `5 mm  rep 1/3` in
-   the goal colour, and the rest running out ended the set by itself.
-3. **Optional:** set `colour_track` to `#000000` and trigger an animation, to prove `fc11d1c`
+1. **Six commits are committed locally and not pushed** — `6a730ce` (the hold countdown on the big
+   number), `fab6bf9` (the depth line), `d03ca32` (handover), `0a45a3f` (the console helper reports a
+   taken port), `fe44270` (the 40-line bounce buffer), `ec25e6c` (the rest rule and the baked centre).
+   A push needs a fresh 6-digit code from Basti.
+2. **The straight line across the panel is not settled.** It is not a drawing fault: the framebuffer
+   is clean when it is on the glass, and the whole frame is recomposed every frame. It looks like the
+   RGB panel's vertical-blanking refill starving, so `TRAINER_TFT_BOUNCE_LINES` went 20 -> 40 and
+   that build is on the board. **Basti has not looked at it since.** If it is still there, the next
+   knobs are the pixel clock (8 -> 6 MHz) and the per-frame canvas-to-panel copy (the loop flushes
+   460 kB ten times a second whether or not anything changed). His eyes are the only instrument for
+   this one.
+3. **Proven on the glass:** the hold countdown (10, 6, 2 at 9.64, 5.12, 1.48 s left), the depth line
+   (`12 mm hold 5 mm for 3.0s: 20%`), the rest frame (`BREAK 16`, `5 mm  rep 1/3`, the rest running
+   out), the rest rule surviving the run, and the layout shift of the baked centre (+4 px in x).
+4. **Optional:** set `colour_track` to `#000000` and trigger an animation, to prove `fc11d1c`
    independently — the fx ripple derives its dim alternate from the accent instead of borrowing the
    track colour, which was what made it look striped on a black track.
-4. **Worth building:** console commands that set the goal level and fire an effect, so a hold and an
+5. **Worth building:** console commands that set the goal level and fire an effect, so a hold and an
    animation can be driven with no network at all.
 
 ---
