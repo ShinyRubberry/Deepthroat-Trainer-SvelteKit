@@ -25,6 +25,16 @@
  * state, so the console only raises this and the task presses it - the same path a finger takes. */
 static volatile bool g_consoleMenuPress = false;
 
+/* A bench depth, injected from the serial console. Set g_consoleDepthOn with a value and the
+ * trainer's sample chain takes it instead of the sensor's reading, so the gauge, the hold bar and
+ * the level logic can all be driven with nothing in front of the sensor. The whole point is to
+ * reproduce what a filling bar looks like on the glass without needing a hand or a camera. */
+static volatile bool g_consoleDepthOn = false;
+static volatile float g_consoleDepthMm = 0.0f;
+
+/* Set by the console to start or stop a session, the same way the menu press works. */
+static volatile bool g_consoleSessionToggle = false;
+
 struct TrainerConsoleState
 {
     const char *levelName = "";
@@ -137,6 +147,29 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
             g_consoleMenuPress = true;
             Serial.println("menu press requested");
         }
+        else if (line[0] == 'n')
+        {
+            /* Start or stop a session, so a run can be driven from here without touching the
+             * panel - and with no network. */
+            g_consoleSessionToggle = true;
+            Serial.println("session toggle requested");
+        }
+        else if (line[0] == 'd')
+        {
+            /* Inject a depth, or turn the injection off with "d off". */
+            float mm = 0.0f;
+            if (sscanf(line + 1, "%f", &mm) == 1 && mm >= 0.0f && mm <= 400.0f)
+            {
+                g_consoleDepthMm = mm;
+                g_consoleDepthOn = true;
+                Serial.printf("bench depth %.1f mm\n", (double)mm);
+            }
+            else
+            {
+                g_consoleDepthOn = false;
+                Serial.println("bench depth off (the sensor is in charge again)");
+            }
+        }
         else if (line[0] == 'f')
         {
             int cx = 0;
@@ -154,7 +187,7 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
         }
         else if (line[0] == 'h')
         {
-            Serial.println("s = state, m = press the menu chip, f x y w h = panel crop as base64");
+            Serial.println("s = state, m = press menu chip, n = session on/off, d <mm>|off = bench depth, f x y w h = panel crop");
         }
         else if (line[0] != '\0')
         {

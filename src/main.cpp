@@ -1549,7 +1549,8 @@ void trainerTask(void *pvParameters)
 
         /* The sensor and the touch controller share one bus, so both are polled
          * from this task and from nowhere else. */
-        const bool newSample = sensor.poll();
+        const bool injected = g_consoleDepthOn;
+        const bool newSample = sensor.poll() || injected;
         if ((tick % TRAINER_TOUCH_EVERY_N) == 0)
         {
             touch.poll();
@@ -1558,11 +1559,14 @@ void trainerTask(void *pvParameters)
 
         if (newSample)
         {
-            if (trainer::rangeIsUsable(sensor.rangeMm()) && sensor.status() == 0)
+            if (injected || (trainer::rangeIsUsable(sensor.rangeMm()) && sensor.status() == 0))
             {
                 lastValidSampleMs = millis();
-                depthRawMm = trainer::depthFromRange(sensor.rangeMm(), cfg().calibration_mm,
-                                                     cfg().reference_mm, cfg().max_depth_mm);
+                /* A bench depth from the serial console takes the sensor's place here, feeding the
+                 * same two variables a real sample feeds, so nothing downstream can tell. */
+                depthRawMm = injected ? g_consoleDepthMm
+                                      : trainer::depthFromRange(sensor.rangeMm(), cfg().calibration_mm,
+                                                                cfg().reference_mm, cfg().max_depth_mm);
                 depthMm = depthFilter.push(depthRawMm, dt, cfg().filter_tau_s);
 
                 if (session.active())
@@ -1723,10 +1727,15 @@ void trainerTask(void *pvParameters)
          * really knows instead of freezing on a number from a minute ago. */
         if (lastValidSampleMs != 0 && (millis() - lastValidSampleMs) > TRAINER_DEPTH_HOLD_MS)
         {
-            lastValidSampleMs = 0;
-            depthMm = 0.0f;
-            depthRawMm = -1.0f;
-            depthFilter.reset();
+            /* Not while a bench depth is injected: that one never goes stale, and wiping it would
+             * make the injected value flicker to zero between passes. */
+            if (!g_consoleDepthOn)
+            {
+                lastValidSampleMs = 0;
+                depthMm = 0.0f;
+                depthRawMm = -1.0f;
+                depthFilter.reset();
+            }
         }
 
         /* A session ends by itself when nothing is in front of the sensor for
@@ -1756,6 +1765,21 @@ void trainerTask(void *pvParameters)
         {
             g_consoleMenuPress = false;
             pressMenuChip();
+        }
+
+        /* A session asked for over the serial console. The console raises the flag and the task
+         * does the work, so a bench run takes the same path a finger on the panel would. */
+        if (g_consoleSessionToggle)
+        {
+            g_consoleSessionToggle = false;
+            if (session.active())
+            {
+                stopSession();
+            }
+            else
+            {
+                startSession();
+            }
         }
 
         if ((millis() - lastStatePushMs) >= STATE_PUSH_INTERVAL_MS)
