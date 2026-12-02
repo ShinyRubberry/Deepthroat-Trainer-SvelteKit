@@ -591,12 +591,15 @@ void TrainerDisplay::drawBattery(bool known, float volts)
 
 void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
 {
+    /* This line is the depth line. The middle of the panel carries the clock while a clock runs
+     * (the hold countdown, the rest countdown), so the live depth has its home here, and the
+     * session clock it used to carry has given it up: Basti asked for exactly that swap. */
     char buffer[56];
     if (screen.repBreakS > 0)
     {
-        /* The depth comes down here while the rest counts down above, so the number that stopped
-         * mattering gives up the big spot to the one that does. */
-        snprintf(buffer, sizeof(buffer), "BREAK - %d mm  rep %u/%u", (int)lroundf(screen.depthMm),
+        /* A rest is counting down above, so the depth comes first here, with the rep it belongs
+         * to. The rest counter itself is on the unit line, so it is not repeated. */
+        snprintf(buffer, sizeof(buffer), "%d mm  rep %u/%u", (int)lroundf(screen.depthMm),
                  (unsigned)screen.repCount, (unsigned)screen.repTarget);
     }
     else if (!screen.sessionActive)
@@ -605,18 +608,22 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
     }
     else if (screen.holdComplete)
     {
-        snprintf(buffer, sizeof(buffer), "hold complete - %u in this session", (unsigned)screen.sessionHolds);
+        snprintf(buffer, sizeof(buffer), "%d mm  hold complete (%u)", (int)lroundf(screen.depthMm),
+                 (unsigned)screen.sessionHolds);
     }
     else if (screen.goalLevel > 0)
     {
-        snprintf(buffer, sizeof(buffer), "hold %d mm for %.1f s: %.0f%%", (int)lroundf(screen.goalMm),
-                 (double)screen.holdNeeded, (double)(screen.holdProgress * 100.0f));
+        /* The three things this line has to say: where the depth is, what the target is, and how
+         * far the hold has got. The middle number above is the seconds left, so the hold time is
+         * named here, where it tells the operator what to do before the hold starts. */
+        snprintf(buffer, sizeof(buffer), "%d mm  hold %d mm for %.1fs: %.0f%%", (int)lroundf(screen.depthMm),
+                 (int)lroundf(screen.goalMm), (double)screen.holdNeeded, (double)(screen.holdProgress * 100.0f));
     }
     else
     {
-        snprintf(buffer, sizeof(buffer), "%u:%02u  avg %d mm  peak %d mm",
-                 (unsigned)(screen.sessionSeconds / 60.0f), (unsigned)fmodf(screen.sessionSeconds, 60.0f),
-                 (int)lroundf(screen.sessionAvgMm), (int)lroundf(screen.peakMm));
+        /* Free play: no target and nothing counting, so the depth stands alone in the spot the
+         * session clock used to take. */
+        snprintf(buffer, sizeof(buffer), "%d mm", (int)lroundf(screen.depthMm));
     }
 
     if (_lastSessionLine != buffer)

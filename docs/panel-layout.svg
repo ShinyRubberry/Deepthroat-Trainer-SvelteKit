@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" width="480" height="480" role="img" aria-label="Panel layout of the DTT-Trainer">
   <title>DTT-Trainer panel layout</title>
-  <desc>Round 480x480 panel: a 270 degree ring gauge filled with cyan to about two thirds, an orange goal tick and a grey peak tick, a large depth number, a unit, the level line, a hold bar and a footer line with the device address.</desc>
+  <desc>Round 480x480 panel: a 270 degree ring gauge filled with cyan to about two thirds, an orange goal tick and a grey peak tick, the big middle number, the unit line, the level line, the depth line, a hold bar and a footer line with the device address. The big middle number is the clock whenever a clock runs - the seconds left in a hold (unit line HOLD), or the seconds left in a rest (unit line BREAK n) - and the depth at all other times. The depth line below it always carries the live depth, the goal target and the hold progress.</desc>
 
   <rect width="480" height="480" fill="#0b0b0d"/>
   <circle cx="240" cy="240" r="236" fill="#111114"/>
@@ -18,11 +18,13 @@
 
   <text x="240" y="104" text-anchor="middle" fill="#c9c9cf" font-family="Helvetica, Arial, sans-serif" font-size="20">PEAK 87</text>
 
-  <text x="240" y="238" text-anchor="middle" fill="#ffffff" font-family="Helvetica, Arial, sans-serif" font-size="92" font-weight="bold">78</text>
-  <text x="240" y="276" text-anchor="middle" fill="#9aa0a6" font-family="Helvetica, Arial, sans-serif" font-size="26">mm</text>
+  <!-- the big middle number: the hold countdown while a hold runs, the depth at other times -->
+  <text x="240" y="238" text-anchor="middle" fill="#ffffff" font-family="Helvetica, Arial, sans-serif" font-size="92" font-weight="bold">2</text>
+  <text x="240" y="276" text-anchor="middle" fill="#ffffff" font-family="Helvetica, Arial, sans-serif" font-size="26">HOLD</text>
 
-  <text x="240" y="316" text-anchor="middle" fill="#ffffff" font-family="Helvetica, Arial, sans-serif" font-size="24">goal Level 2 (70 mm)</text>
-  <text x="240" y="342" text-anchor="middle" fill="#9aa0a6" font-family="Helvetica, Arial, sans-serif" font-size="18">hold 70 mm for 3.0 s: 62%</text>
+  <text x="240" y="316" text-anchor="middle" fill="#ffffff" font-family="Helvetica, Arial, sans-serif" font-size="24">Level 2: 70-90 mm</text>
+  <!-- the depth line: the live depth, the goal target and the progress -->
+  <text x="240" y="342" text-anchor="middle" fill="#9aa0a6" font-family="Helvetica, Arial, sans-serif" font-size="18">78 mm  hold 70 mm for 3.0s: 62%</text>
 
   <rect x="165" y="349" width="150" height="15" rx="7.5" fill="#2b2b30"/>
   <rect x="165" y="349" width="93" height="15" rx="7.5" fill="#00d5ff"/>
