@@ -95,8 +95,9 @@ injection off.
 
 1. **`6a730ce` and `fab6bf9` are committed locally and not pushed** — needs a fresh 6-digit code.
    Verified done in `fab6bf9`: the hold countdown on the glass, and the new depth line.
-2. **Optional:** prove the rest countdown (`BREAK n`) with a crop — the same shape as the `HOLD`
-   proof, and now a two-minute job with the helper in the repo.
+2. **Done, 2 Dec 2026:** the rest countdown is proven on the glass. The middle read `16` and `8` while
+   `rep_break_s` said 16 and 8, the unit line read `BREAK 16`, the depth line read `5 mm  rep 1/3` in
+   the goal colour, and the rest running out ended the set by itself.
 3. **Optional:** set `colour_track` to `#000000` and trigger an animation, to prove `fc11d1c`
    independently — the fx ripple derives its dim alternate from the accent instead of borrowing the
    track colour, which was what made it look striped on a black track.
