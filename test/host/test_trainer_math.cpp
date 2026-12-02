@@ -546,6 +546,20 @@ int main()
         expectInt("expiring at five seconds", rest.expired(6000, shortRest) ? 1 : 0, 1);
     }
 
+    /* ---- dimming a colour, for the fx ripples ----------------------------------- */
+    {
+        expectInt("full white at half is the panel's mid grey", dimColour(0xFFFF, 50), 0x7BEF);
+        expectInt("full strength is unchanged", dimColour(0xFFFF, 100), 0xFFFF);
+        expectInt("the accent at 35 percent is dim but not black",
+                  dimColour(0x07FF, 35) != 0 && dimColour(0x07FF, 35) != 0x07FF ? 1 : 0, 1);
+        expectInt("and it stays a legal 5/6/5 colour", dimColour(0x07FF, 35), 0x02CA);
+        expectInt("black stays black", dimColour(0x0000, 35), 0x0000);
+        expectInt("over 100 percent is clamped", dimColour(0xFFFF, 200), 0xFFFF);
+        /* the point of the fix: a dim accent is never the same as the background */
+        expectInt("a dim accent is not the background",
+                  dimColour(0x07FF, 35) != 0x0000 ? 1 : 0, 1);
+    }
+
     /* ---- base64, for frame crops off a board with no network --------------------- */
     {
         char out[32];

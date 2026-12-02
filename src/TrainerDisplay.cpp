@@ -724,7 +724,10 @@ void TrainerDisplay::drawEffect(const TrainerScreen &screen, uint32_t nowMs, flo
                 _fxRingDrawn[i] = radius[i];
                 continue;
             }
-            const uint16_t color = ((i & 1u) == 0u) ? accent : COL_TRACK;
+            /* The alternate rings must not be the track colour: that is the setting that made the
+             * animation look striped when the operator set the track to the background. A dimmed
+             * accent stands on its own at any track colour. */
+            const uint16_t color = ((i & 1u) == 0u) ? accent : trainer::dimColour(accent, 35);
             _gfx->drawCircle(CX, CY, radius[i], color);
             _gfx->drawCircle(CX, CY, radius[i] - 1, color);
         }

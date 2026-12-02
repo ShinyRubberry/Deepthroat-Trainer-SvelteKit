@@ -183,6 +183,25 @@ inline size_t base64Encode(const uint8_t *data, size_t length, char *out, size_t
 
 /* --------------------------------------------------------------- colours ---- */
 
+/* A dimmed copy of a colour, for a pattern that has to stand on its own.
+ *
+ * The fx ripples used to alternate the accent with the track colour. That made the animation
+ * depend on a setting it has no business depending on: with the track colour set to the
+ * background - which the palette allows - every second ring was drawn in the background colour,
+ * and the ripple read as broken stripes rather than as rings. Basti found it by changing "Ring
+ * track" and watching the fault go away.
+ *
+ * Deriving a dim accent instead keeps the ripple self-contained, so any track colour, black
+ * included, is safe. Values are kept in 5/6/5 so the result is a legal colour on the panel. */
+inline uint16_t dimColour(uint16_t colour, uint8_t percent)
+{
+    const uint16_t clamped = (percent > 100u) ? 100u : percent;
+    const uint16_t r = (uint16_t)(((colour >> 11) & 0x1Fu) * clamped / 100u);
+    const uint16_t g = (uint16_t)(((colour >> 5) & 0x3Fu) * clamped / 100u);
+    const uint16_t b = (uint16_t)((colour & 0x1Fu) * clamped / 100u);
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
 /* The panel takes RGB565 and the web interface's colour pickers speak "#rrggbb", so both
  * directions live here, host tested, instead of being scattered through the display. */
 inline bool parseHexColour(const char *text, uint16_t *out, uint16_t fallback)
