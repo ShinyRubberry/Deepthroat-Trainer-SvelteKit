@@ -422,6 +422,16 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
          * job and the depth drops to the line below. */
         snprintf(buffer, sizeof(buffer), "%u", (unsigned)screen.repBreakS);
     }
+    else if (screen.holdNeeded > 0.0f && screen.holdProgress > 0.0f && !screen.holdComplete)
+    {
+        /* Holding for a rep: the big number becomes the seconds left to finish it. Basti asked
+         * for exactly this - the middle of the panel is where the eye is, and while a goal is
+         * being held the clock is what the operator is watching. The depth has not stopped
+         * mattering; the session line below still carries the target and how far the depth has
+         * got. Rounded up, so it reads 1 until the hold is actually done. */
+        const float left = screen.holdNeeded * (1.0f - screen.holdProgress);
+        snprintf(buffer, sizeof(buffer), "%d", (int)ceilf(left));
+    }
     else if (screen.unit == 0)
     {
         snprintf(buffer, sizeof(buffer), "%d", (int)lroundf(value));
@@ -470,6 +480,14 @@ void TrainerDisplay::drawUnit(const TrainerScreen &screen)
     if (screen.repBreakS > 0)
     {
         snprintf(breakText, sizeof(breakText), "BREAK %u", (unsigned)screen.repBreakS);
+        text = breakText;
+        ink = COL_TEXT;
+    }
+    else if (screen.holdNeeded > 0.0f && screen.holdProgress > 0.0f && !screen.holdComplete)
+    {
+        /* The big number is the seconds left in this hold, so name it rather than leaving "mm"
+         * under a number that is not a distance. */
+        snprintf(breakText, sizeof(breakText), "HOLD");
         text = breakText;
         ink = COL_TEXT;
     }
