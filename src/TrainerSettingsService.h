@@ -106,12 +106,11 @@ public:
     float break_seconds = 0.0f;
     float break_depth_mm = 8.0f;
 
-    /* Where the visible round window sits inside the 480x480 framebuffer. Measured from a
-     * video of this board: the window is about 15 px left and 9 px above the middle of the
-     * framebuffer, which is easy to see on a ring this close to the edge. Nudge it until
-     * the ring looks centred. */
-    int16_t panel_centre_x = 225;
-    int16_t panel_centre_y = 231;
+    /* The visible round window inside the 480x480 framebuffer. 240/234 is the panel's own centre
+     * (Basti, measured on the unit): the glass sits a little above and right of the framebuffer's
+     * middle. This is the default; the calibration guide can still move it. */
+    int16_t panel_centre_x = 240;
+    int16_t panel_centre_y = 234;
 
     /* --- the ladder builder ---
      * The auto builder lays bands of one width end to end from a starting depth, up to the
