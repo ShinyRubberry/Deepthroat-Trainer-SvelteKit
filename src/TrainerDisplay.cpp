@@ -626,8 +626,22 @@ void TrainerDisplay::drawHoldBar(const TrainerScreen &screen)
     const int16_t width = (int16_t)(HOLD_BAR_W * fraction);
     if (width > 3)
     {
-        _gfx->fillRoundRect(HOLD_BAR_X, HOLD_BAR_Y, width, HOLD_BAR_H, HOLD_BAR_H / 2,
-                           screen.holdComplete ? COL_DONE : COL_ACCENT);
+        /* A round rect cannot represent a bar narrower than its own corner radius.
+         *
+         * The library clamps the radius to half the width, and with r = w/2 the fill body is
+         * h - 2r = 1 px tall and the corner span is w - 2r - 1 = -1. That is not a stadium, it is a
+         * one-pixel slot with no corners - the striping Basti sees on the blue bar while it fills
+         * from nothing. Below the bar's own height the corners are invisible anyway, so draw a
+         * plain rect and keep the shape honest. */
+        const uint16_t color = screen.holdComplete ? COL_DONE : COL_ACCENT;
+        if (width < HOLD_BAR_H)
+        {
+            _gfx->fillRect(HOLD_BAR_X, HOLD_BAR_Y, width, HOLD_BAR_H, color);
+        }
+        else
+        {
+            _gfx->fillRoundRect(HOLD_BAR_X, HOLD_BAR_Y, width, HOLD_BAR_H, HOLD_BAR_H / 2, color);
+        }
     }
 }
 
