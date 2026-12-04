@@ -130,7 +130,7 @@ static Arduino_ESP32RGBPanel *makePanel(size_t bouncePixels)
         TRAINER_TFT_HSYNC_POLARITY, TRAINER_TFT_HSYNC_FRONT_PORCH, TRAINER_TFT_HSYNC_PULSE_WIDTH, TRAINER_TFT_HSYNC_BACK_PORCH,
         TRAINER_TFT_VSYNC_POLARITY, TRAINER_TFT_VSYNC_FRONT_PORCH, TRAINER_TFT_VSYNC_PULSE_WIDTH, TRAINER_TFT_VSYNC_BACK_PORCH,
         TRAINER_TFT_PCLK_ACTIVE_NEG,
-        TRAINER_TFT_PCLK_HZ /* prefer_speed: the vendor example value */,
+        TRAINER_TFT_PCLK_HZ /* prefer_speed: below the vendor's 8 MHz, see TrainerConfig.h */,
         false /* useBigEndian */,
         0 /* de_idle_high */, 0 /* pclk_idle_high */,
         bouncePixels);

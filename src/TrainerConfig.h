@@ -58,8 +58,16 @@
 #define TRAINER_TFT_PCLK_ACTIVE_NEG 1
 
 /* Pixel clock for the panel. The LilyGo example uses 8 MHz, and a slower scanout
- * also keeps the PSRAM read pressure down. */
-#define TRAINER_TFT_PCLK_HZ 8000000
+ * also keeps the PSRAM read pressure down.
+ *
+ * Lowered to 6 MHz on 2 Dec 2026 for the displaced strip: Basti reports the ring broken and a strip
+ * of it shifted sideways, which only a full repaint clears. That is the RGB panel's vertical blanking
+ * refill starving - the framebuffer lives in PSRAM, the DMA scans it out continuously, and the canvas
+ * flush copies a whole frame into it about ten times a second. The 40-line bounce buffer did not
+ * clear it. Every scan line is 8 MHz / 6 MHz = 33 percent longer here, so each bounce copy has 33
+ * percent more scan time to hide in. If this does not clear it either, the traffic itself is the
+ * culprit: render() flushes 460 kB whether or not anything changed. */
+#define TRAINER_TFT_PCLK_HZ 6000000
 
 /* Where the visible round window sits inside the 480x480 framebuffer. Basti set this by eye and
  * asked for it baked in (2 Dec 2026), so these two numbers are the layout: the display centre and
