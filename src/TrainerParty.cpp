@@ -92,7 +92,9 @@ void TrainerParty::run()
     }
 
     startServices();
-    _udp.begin(kBeaconPort);
+    if (!_udp.begin(kBeaconPort))
+        Serial.printf("party: UDP port %u did not open, roster will stay empty\n",
+                      (unsigned)kBeaconPort);
 
     for (;;)
     {
