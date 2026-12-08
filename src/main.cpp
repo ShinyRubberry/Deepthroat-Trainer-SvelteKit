@@ -1036,10 +1036,12 @@ static void partyTicks(bool atGoal)
     partyService.setGameMode(playModeReps() ? "reps" : "hold");
     const uint32_t now = millis();
 
-    /* Out of the band for longer than a wobble is a push, at most every 5 s. */
+    /* Out of the band for longer than a wobble is a push, at most every 5 s. Hold mode
+     * only: in rep mode the rest itself is out of the band, and a push every 5 s through
+     * every rest is the stream this design exists to avoid. Reps get break_ending instead. */
     static uint32_t outSinceMs = 0;
     static uint32_t lastOutPushMs = 0;
-    if (session.active() && !atGoal)
+    if (!playModeReps() && session.active() && !atGoal)
     {
         if (outSinceMs == 0)
             outSinceMs = now == 0 ? 1 : now;
