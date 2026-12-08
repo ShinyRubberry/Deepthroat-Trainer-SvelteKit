@@ -1,0 +1,664 @@
+#include "TrainerParty.h"
+
+#include <ArduinoJson.h>
+#include <ESPmDNS.h>
+#include <esp_mac.h>
+#include <mdns.h>
+
+namespace party
+{
+
+namespace
+{
+constexpr const char *kPrefsNamespace = "dttparty";
+constexpr const char *kSsidPrefix = "dtt-";
+constexpr uint8_t kApChannel = 6;
+constexpr uint8_t kApMaxClients = 4;
+constexpr uint32_t kBrowseEveryMs = 15000;
+
+const char *modeName(Mode mode)
+{
+    switch (mode)
+    {
+    case Mode::Infra:
+        return "infra";
+    case Mode::Adhoc:
+        return "adhoc";
+    default:
+        return "off";
+    }
+}
+
+const char *kindName(uint8_t kind) { return kind == kKindReward ? "reward" : "push"; }
+
+Mode modeFromName(const char *name)
+{
+    if (name == nullptr)
+        return Mode::Off;
+    if (strcmp(name, "infra") == 0)
+        return Mode::Infra;
+    if (strcmp(name, "adhoc") == 0)
+        return Mode::Adhoc;
+    return Mode::Off;
+}
+
+} // namespace
+
+void TrainerParty::begin(const char *firmware)
+{
+    _lock = xSemaphoreCreateMutex();
+    snprintf(_fw, sizeof _fw, "%s", firmware != nullptr ? firmware : "");
+
+    uint8_t mac[6] = {0, 0, 0, 0, 0, 0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    /* The id is the last three MAC bytes, so two devices never share one and the lexical order
+     * of two ids is also their hardware order. The ad-hoc tiebreak depends on that. */
+    snprintf(_id, sizeof _id, "dtt-%02x%02x%02x", mac[3], mac[4], mac[5]);
+
+    loadConfig();
+    if (!_cfg.enabled || _cfg.mode == Mode::Off)
+    {
+        setRole("off");
+        return;
+    }
+
+    xTaskCreatePinnedToCore(taskThunk, "party", 6144, this, 1, nullptr, 0);
+}
+
+void TrainerParty::taskThunk(void *arg)
+{
+    static_cast<TrainerParty *>(arg)->run();
+    vTaskDelete(nullptr);
+}
+
+void TrainerParty::run()
+{
+    Serial.printf("party: id %s, party '%s', mode %s, fw %s\n", _id, _cfg.name,
+                  modeName(_cfg.mode), _fw);
+
+    if (_cfg.mode == Mode::Adhoc)
+        startAdhoc();
+    else
+        startInfra();
+
+    if (_yieldToHost)
+    {
+        /* A lower id already owns the access point. Leaving the interface up and half joined
+         * produces a device that claims to be in the party and hears nothing, so restart into
+         * station mode instead. The stored config is unchanged. */
+        Serial.println("party: a lower id owns the AP, restarting to join it");
+        vTaskDelay(pdMS_TO_TICKS(1500));
+        ESP.restart();
+    }
+
+    startServices();
+    _udp.begin(kBeaconPort);
+
+    for (;;)
+    {
+        if (_yieldToHost)
+        {
+            /* Another device with a lower id opened an AP while we were hosting. Only this
+             * check inside the loop makes the guard real: addPeer sets the flag long after
+             * startAdhoc returned. */
+            Serial.println("party: a lower id owns the AP, restarting to join it");
+            vTaskDelay(pdMS_TO_TICKS(300));
+            ESP.restart();
+        }
+        sendBeacon();
+        pumpEvents();
+        pollBeacon();
+        pollBrowse();
+        prunePeers();
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+void TrainerParty::startInfra()
+{
+    setRole("station");
+    snprintf(_ssid, sizeof _ssid, "%s", WiFi.SSID().c_str());
+
+    /* The framework owns the station connection; this only waits for it. A party in infra mode
+     * never changes the WiFi mode or the stored credentials. */
+    const uint32_t deadline = millis() + 30000;
+    while (WiFi.status() != WL_CONNECTED && (int32_t)(millis() - deadline) < 0)
+        vTaskDelay(pdMS_TO_TICKS(250));
+
+    if (WiFi.status() != WL_CONNECTED)
+    {
+        Serial.println("party: infra mode, but the station never joined");
+        setRole("offline");
+        return;
+    }
+    Serial.printf("party: infra on %s, ip %s\n", WiFi.SSID().c_str(),
+                  WiFi.localIP().toString().c_str());
+}
+
+void TrainerParty::startAdhoc()
+{
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true, true);
+    vTaskDelay(pdMS_TO_TICKS(300));
+
+    /* First look for a party that is already up. The owner may still be booting, so scan
+     * twice with a pause before opening our own AP: two devices on one table usually boot
+     * together, and the second one should join rather than compete. */
+    String found;
+    for (int attempt = 0; attempt < 2 && found.length() == 0; ++attempt)
+    {
+        if (attempt > 0)
+            vTaskDelay(pdMS_TO_TICKS(3000)); /* plus the scan itself is a pause */
+        const int count = WiFi.scanNetworks();
+        for (int i = 0; i < count; ++i)
+        {
+            String ssid = WiFi.SSID(i);
+            if (ssid.startsWith(kSsidPrefix))
+            {
+                found = ssid;
+                break;
+            }
+        }
+        WiFi.scanDelete();
+    }
+
+    if (found.length() > 0)
+    {
+        Serial.printf("party: joining %s\n", found.c_str());
+        WiFi.begin(found.c_str()); /* party APs are open; the REST login is the guard */
+        const uint32_t deadline = millis() + 15000;
+        while (WiFi.status() != WL_CONNECTED && (int32_t)(millis() - deadline) < 0)
+            vTaskDelay(pdMS_TO_TICKS(250));
+
+        if (WiFi.status() == WL_CONNECTED)
+        {
+            setRole("station");
+            snprintf(_ssid, sizeof _ssid, "%s", found.c_str());
+            Serial.printf("party: joined %s, ip %s\n", found.c_str(),
+                          WiFi.localIP().toString().c_str());
+            return;
+        }
+        Serial.println("party: join failed, opening our own AP");
+        WiFi.disconnect(true, true);
+    }
+
+    WiFi.mode(WIFI_AP);
+    snprintf(_ssid, sizeof _ssid, "%s%s", kSsidPrefix, _id + 4); /* dtt-1a2b3c */
+    if (WiFi.softAP(_ssid, nullptr, kApChannel, 0, kApMaxClients))
+    {
+        setRole("host");
+        Serial.printf("party: hosting %s at %s\n", _ssid,
+                      WiFi.softAPIP().toString().c_str());
+    }
+    else
+    {
+        setRole("offline");
+        Serial.println("party: softAP failed");
+    }
+}
+
+void TrainerParty::startServices()
+{
+    if (WiFi.status() != WL_CONNECTED && strcmp(_role, "host") != 0)
+        return;
+
+    /* Advertisement only. The roster comes from the beacon, so a phone that browses this
+     * service sees the same fields the party uses, without either side depending on browse. */
+    MDNS.addService("dtt-trainer", "tcp", 80);
+    MDNS.addServiceTxt("dtt-trainer", "tcp", "id", (const char *)_id);
+    MDNS.addServiceTxt("dtt-trainer", "tcp", "party", (const char *)_cfg.name);
+    MDNS.addServiceTxt("dtt-trainer", "tcp", "fw", (const char *)_fw);
+    MDNS.addServiceTxt("dtt-trainer", "tcp", "host",
+                       (const char *)(strcmp(_role, "host") == 0 ? "1" : "0"));
+    MDNS.addServiceTxt("dtt-trainer", "tcp", "name",
+                       (const char *)(_cfg.device[0] != '\0' ? _cfg.device : _id));
+    _servicesUp = true;
+    Serial.println("party: mDNS service _dtt-trainer._tcp advertised");
+}
+
+void TrainerParty::sendBeacon()
+{
+    const uint32_t now = millis();
+    if ((uint32_t)(now - _lastBeaconMs) < kBeaconEveryMs)
+        return;
+    _lastBeaconMs = now;
+
+    JsonDocument doc;
+    doc["v"] = 1;
+    doc["party"] = _cfg.name;
+    doc["id"] = _id;
+    doc["name"] = _cfg.device[0] != '\0' ? _cfg.device : _id;
+    doc["fw"] = _fw;
+    doc["host"] = strcmp(_role, "host") == 0 ? 1 : 0;
+    doc["ssid"] = _ssid;
+
+    char buf[256];
+    const size_t size = serializeJson(doc, buf, sizeof buf);
+    if (size == 0)
+        return;
+    sendPacket(buf, size);
+}
+
+/* Broadcast for first contact, unicast to every known peer after it. The unicast is what
+ * carries a party across an access point that drops broadcast between its clients. */
+void TrainerParty::sendPacket(const char *buf, size_t size)
+{
+    const bool isHost = strcmp(_role, "host") == 0;
+    IPAddress base = isHost ? WiFi.softAPIP() : WiFi.localIP();
+    if (base != IPAddress((uint32_t)0))
+    {
+        base[3] = 255;
+        _udp.beginPacket(base, kBeaconPort);
+        _udp.write((const uint8_t *)buf, size);
+        _udp.endPacket();
+    }
+    _udp.beginPacket(IPAddress((uint32_t)0xFFFFFFFF), kBeaconPort);
+    _udp.write((const uint8_t *)buf, size);
+    _udp.endPacket();
+
+    Peer snapshot[kMaxPeers];
+    size_t count = 0;
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    for (size_t i = 0; i < kMaxPeers; ++i)
+        if (_peers[i].used)
+            snapshot[count++] = _peers[i];
+    xSemaphoreGive(_lock);
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        IPAddress target;
+        if (!target.fromString(snapshot[i].ip))
+            continue;
+        _udp.beginPacket(target, kBeaconPort);
+        _udp.write((const uint8_t *)buf, size);
+        _udp.endPacket();
+    }
+}
+
+void TrainerParty::pollBeacon()
+{
+    int size = _udp.parsePacket();
+    while (size > 0)
+    {
+        char buf[320];
+        const int len = _udp.read(buf, sizeof buf - 1);
+        if (len > 0)
+        {
+            buf[len] = '\0';
+            const String fromIp = _udp.remoteIP().toString();
+            JsonDocument doc;
+            if (deserializeJson(doc, buf) == DeserializationError::Ok)
+            {
+                if (doc["kind"].isNull())
+                    addPeer(doc, fromIp);
+                else
+                    takeEvent(doc, fromIp); /* a peer's push or reward */
+            }
+        }
+        size = _udp.parsePacket();
+    }
+}
+
+void TrainerParty::addPeer(JsonDocument &doc, const String &fromIp)
+{
+    const char *id = doc["id"] | "";
+    const char *partyName = doc["party"] | "";
+    if (id[0] == '\0' || strcmp(id, _id) == 0)
+        return; /* our own beacon comes back on the broadcast address */
+    if (strcmp(partyName, _cfg.name) != 0)
+        return; /* another party in the same air, ignore it */
+
+    const bool claimsHost = (doc["host"] | 0) == 1;
+    if (claimsHost && strcmp(_role, "host") == 0 && _cfg.mode == Mode::Adhoc &&
+        strcmp(id, _id) < 0)
+    {
+        /* Two APs on one table. The lower id keeps it; the higher one restarts to join. */
+        _yieldToHost = true;
+        return;
+    }
+
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    Peer *slot = nullptr;
+    for (size_t i = 0; i < kMaxPeers; ++i)
+    {
+        if (_peers[i].used && strcmp(_peers[i].id, id) == 0)
+        {
+            slot = &_peers[i];
+            break;
+        }
+        if (!_peers[i].used && slot == nullptr)
+            slot = &_peers[i];
+    }
+    if (slot != nullptr)
+    {
+        memset(slot, 0, sizeof *slot);
+        slot->used = true;
+        snprintf(slot->id, sizeof slot->id, "%s", id);
+        snprintf(slot->name, sizeof slot->name, "%s", (const char *)(doc["name"] | id));
+        snprintf(slot->fw, sizeof slot->fw, "%s", (const char *)(doc["fw"] | ""));
+        snprintf(slot->ip, sizeof slot->ip, "%s", fromIp.c_str());
+        slot->host = claimsHost;
+        slot->lastSeenMs = millis();
+    }
+    xSemaphoreGive(_lock);
+}
+
+void TrainerParty::pollBrowse()
+{
+    const uint32_t now = millis();
+    if (!_servicesUp || (uint32_t)(now - _lastBrowseMs) < kBrowseEveryMs)
+        return;
+    _lastBrowseMs = now;
+
+    /* A health check, not the roster source: if this ever returns 0 while beacons arrive, the
+     * party still works. The IDF call links under this core - proven before the module existed. */
+    mdns_result_t *results = nullptr;
+    const esp_err_t err = mdns_query_ptr("_dtt-trainer", "_tcp", 400, 8, &results);
+    int found = 0;
+    for (mdns_result_t *r = results; r != nullptr; r = r->next)
+        ++found;
+    if (results != nullptr)
+        mdns_query_results_free(results);
+
+    if (err == ESP_OK && found > 0 && strcmp(_role, "host") == 0)
+        Serial.printf("party: browse sees %d service(s)\n", found);
+}
+
+void TrainerParty::prunePeers()
+{
+    const uint32_t now = millis();
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    for (size_t i = 0; i < kMaxPeers; ++i)
+    {
+        if (_peers[i].used && (uint32_t)(now - _peers[i].lastSeenMs) > kPeerExpireMs)
+            _peers[i].used = false;
+    }
+    xSemaphoreGive(_lock);
+}
+
+void TrainerParty::setRole(const char *value)
+{
+    snprintf(_role, sizeof _role, "%s", value);
+}
+
+void TrainerParty::loadConfig()
+{
+    Preferences prefs;
+    if (!prefs.begin(kPrefsNamespace, true))
+        return;
+    _cfg.enabled = prefs.getBool("enabled", false);
+    _cfg.mode = static_cast<Mode>(prefs.getUChar("mode", 0));
+    prefs.getString("party", _cfg.name, sizeof _cfg.name);
+    prefs.getString("device", _cfg.device, sizeof _cfg.device);
+    prefs.end();
+}
+
+bool TrainerParty::apply(const Config &next)
+{
+    if (strlen(next.name) > sizeof(next.name) - 1 || strlen(next.device) > sizeof(next.device) - 1)
+        return false;
+
+    Preferences prefs;
+    if (!prefs.begin(kPrefsNamespace, false))
+        return false;
+    prefs.putBool("enabled", next.enabled);
+    prefs.putUChar("mode", static_cast<uint8_t>(next.mode));
+    prefs.putString("party", next.name);
+    prefs.putString("device", next.device);
+    prefs.end();
+
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    _cfg = next;
+    xSemaphoreGive(_lock);
+    return true;
+}
+
+Config TrainerParty::config() {
+    Config copy;
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    copy = _cfg;
+    xSemaphoreGive(_lock);
+    return copy;
+}
+
+String TrainerParty::statusJson()
+{
+    JsonDocument doc;
+    JsonObject cfg = doc["config"].to<JsonObject>();
+    cfg["enabled"] = _cfg.enabled;
+    cfg["mode"] = modeName(_cfg.mode);
+    cfg["party"] = _cfg.name;
+    cfg["device"] = _cfg.device;
+
+    doc["id"] = _id;
+    doc["fw"] = _fw;
+    doc["role"] = _role;
+    doc["ssid"] = _ssid;
+    doc["ip"] = strcmp(_role, "host") == 0 ? WiFi.softAPIP().toString()
+                                           : WiFi.localIP().toString();
+    doc["mdns"] = _servicesUp;
+
+    size_t count = 0;
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    for (size_t i = 0; i < kMaxPeers; ++i)
+        if (_peers[i].used)
+            ++count;
+    xSemaphoreGive(_lock);
+    doc["peers"] = count;
+
+    String out;
+    serializeJson(doc, out);
+    return out;
+}
+
+String TrainerParty::peersJson()
+{
+    JsonDocument doc;
+    JsonArray list = doc["peers"].to<JsonArray>();
+    const uint32_t now = millis();
+
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    for (size_t i = 0; i < kMaxPeers; ++i)
+    {
+        if (!_peers[i].used)
+            continue;
+        JsonObject item = list.add<JsonObject>();
+        item["id"] = _peers[i].id;
+        item["name"] = _peers[i].name;
+        item["ip"] = _peers[i].ip;
+        item["fw"] = _peers[i].fw;
+        item["host"] = _peers[i].host;
+        item["ageMs"] = (uint32_t)(now - _peers[i].lastSeenMs);
+    }
+    xSemaphoreGive(_lock);
+
+    doc["count"] = list.size();
+    String out;
+    serializeJson(doc, out);
+    return out;
+}
+
+void TrainerParty::append(uint8_t kind, const char *name, const char *payload, bool outgoing)
+{
+    char nameCopy[sizeof(_events[0].name)] = "";
+    uint32_t seq = 0;
+
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    size_t slot = kMaxEvents;
+    size_t oldest = 0;
+    uint32_t oldestSeq = 0xFFFFFFFFu;
+    for (size_t i = 0; i < kMaxEvents; ++i)
+    {
+        if (_events[i].seq == 0)
+        {
+            slot = i;
+            break;
+        }
+        if (_events[i].seq < oldestSeq)
+        {
+            oldestSeq = _events[i].seq;
+            oldest = i;
+        }
+    }
+    if (slot == kMaxEvents)
+        slot = oldest; /* full: the oldest event is the one to lose */
+
+    Event &e = _events[slot];
+    e.seq = ++_seq;
+    e.ms = millis();
+    e.kind = kind;
+    snprintf(e.name, sizeof e.name, "%s", name != nullptr ? name : "");
+    snprintf(e.payload, sizeof e.payload, "%s", payload != nullptr ? payload : "{}");
+    e.sent = !outgoing;
+    seq = e.seq;
+    snprintf(nameCopy, sizeof nameCopy, "%s", e.name);
+    xSemaphoreGive(_lock);
+
+    Serial.printf("party: #%u %s %s %s\n", (unsigned)seq, kindName(kind), nameCopy,
+                  outgoing ? "(sent)" : "(heard)");
+}
+
+void TrainerParty::emit(uint8_t kind, const char *name, const char *payload)
+{
+    /* A lone trainer has no party, so the game loop's calls cost one flag read and stop. */
+    if (!_cfg.enabled || name == nullptr || name[0] == '\0')
+        return;
+    if (_cfg.mode == Mode::Off)
+        return;
+    append(kind, name, payload, true);
+}
+
+void TrainerParty::emitPush(const char *name, const char *payloadJson)
+{
+    emit(kKindPush, name, payloadJson);
+}
+
+void TrainerParty::emitReward(const char *name, const char *payloadJson)
+{
+    emit(kKindReward, name, payloadJson);
+}
+
+void TrainerParty::setGameMode(const char *mode)
+{
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    snprintf(_mode, sizeof _mode, "%s", mode != nullptr ? mode : "idle");
+    xSemaphoreGive(_lock);
+}
+
+void TrainerParty::pumpEvents()
+{
+    Event batch[4];
+    size_t count = 0;
+
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    for (size_t i = 0; i < kMaxEvents && count < 4; ++i)
+    {
+        if (_events[i].seq != 0 && !_events[i].sent)
+        {
+            batch[count++] = _events[i];
+            _events[i].sent = true;
+        }
+    }
+    xSemaphoreGive(_lock);
+    if (count == 0)
+        return;
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        /* Built as text: ArduinoJson 7 has no overload that parses into a nested JsonObject,
+         * and the payload is already a validated object string. */
+        char buf[320];
+        const int written = snprintf(
+            buf, sizeof buf,
+            "{\"v\":1,\"ts\":%u,\"from\":\"%s\",\"party\":\"%s\",\"mode\":\"%s\","
+            "\"kind\":\"%s\",\"name\":\"%s\",\"payload\":%s}",
+            (unsigned)batch[i].ms, _id, _cfg.name, _mode, kindName(batch[i].kind),
+            batch[i].name, batch[i].payload);
+        if (written > 0 && (size_t)written < sizeof buf)
+            sendPacket(buf, (size_t)written);
+    }
+}
+
+void TrainerParty::takeEvent(JsonDocument &doc, const String &fromIp)
+{
+    const char *from = doc["from"] | "";
+    const char *partyName = doc["party"] | "";
+    const char *name = doc["name"] | "";
+    if (from[0] == '\0' || strcmp(from, _id) == 0)
+        return; /* our own event on the broadcast address */
+    if (strcmp(partyName, _cfg.name) != 0 || name[0] == '\0')
+        return;
+
+    char payload[kEventPayload];
+    payload[0] = '\0';
+    if (!doc["payload"].isNull())
+        serializeJson(doc["payload"], payload, sizeof payload);
+    if (payload[0] == '\0')
+        snprintf(payload, sizeof payload, "{}");
+
+    const char *kind = doc["kind"] | "";
+    append(strcmp(kind, "reward") == 0 ? kKindReward : kKindPush, name, payload, false);
+}
+
+bool TrainerParty::inject(const char *json)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json) != DeserializationError::Ok)
+        return false;
+
+    const char *name = doc["name"] | "";
+    if (name[0] == '\0')
+        return false;
+
+    char payload[kEventPayload];
+    payload[0] = '\0';
+    if (!doc["payload"].isNull())
+        serializeJson(doc["payload"], payload, sizeof payload);
+    if (payload[0] == '\0')
+        snprintf(payload, sizeof payload, "{}");
+
+    const char *kind = doc["kind"] | "";
+    emit(strcmp(kind, "reward") == 0 ? kKindReward : kKindPush, name, payload);
+    return true;
+}
+
+String TrainerParty::eventsJson(uint32_t sinceSeq)
+{
+    String out = "{";
+    String body;
+    uint32_t last = 0;
+
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    for (size_t i = 0; i < kMaxEvents; ++i)
+    {
+        const Event &e = _events[i];
+        if (e.seq == 0 || e.seq <= sinceSeq)
+            continue;
+        if (body.length() > 0)
+            body += ",";
+        body += "{\"seq\":";
+        body += String(e.seq);
+        body += ",\"ts\":";
+        body += String(e.ms);
+        body += ",\"kind\":\"";
+        body += kindName(e.kind);
+        body += "\",\"name\":\"";
+        body += e.name;
+        body += "\",\"payload\":";
+        body += e.payload;
+        body += "}";
+        if (e.seq > last)
+            last = e.seq;
+    }
+    xSemaphoreGive(_lock);
+
+    out += "\"events\":[";
+    out += body;
+    out += "],\"last\":";
+    out += String(last);
+    out += "}";
+    return out;
+}
+
+} // namespace party

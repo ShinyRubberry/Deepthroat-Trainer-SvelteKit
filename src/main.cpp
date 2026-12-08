@@ -20,6 +20,7 @@
  */
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <WiFi.h>
 #include <esp_log.h>
 #include <esp_wifi.h>
@@ -34,6 +35,7 @@
 #include "TrainerSettingsService.h"
 #include "TrainerStateService.h"
 #include "TrainerTouch.h"
+#include "TrainerParty.h"
 #include "VL6180Sensor.h"
 #include "trainer_math.h"
 
@@ -65,6 +67,8 @@ PsychicHttpServer server;
 ESP32SvelteKit esp32sveltekit(&server, NUMBER_OF_ENDPOINTS);
 
 TrainerSettingsService trainerSettingsService(&server, &esp32sveltekit);
+/* Party mode: discovery and events. Reads its own NVS config, so it starts after WiFi. */
+party::TrainerParty partyService;
 TrainerStateService trainerStateService(&server, &esp32sveltekit);
 
 TrainerDisplay display;
@@ -1018,6 +1022,56 @@ static void buildSnapshot()
     portEXIT_CRITICAL(&snapshotMux);
 }
 
+/* ----------------------------------------------------------- party ticks ---- */
+
+/* Party mode sends only what changed what the player has to do: a push while it is still
+ * undone, a reward when it is done. Rules are in docs/party-mode.md, and both are rate
+ * limited so a long miss is a reminder, not a stream. A lone trainer returns at the first
+ * line: party mode off must behave exactly as before. */
+static void partyTicks(bool atGoal)
+{
+    if (!partyService.enabled())
+        return;
+
+    partyService.setGameMode(playModeReps() ? "reps" : "hold");
+    const uint32_t now = millis();
+
+    /* Out of the band for longer than a wobble is a push, at most every 5 s. */
+    static uint32_t outSinceMs = 0;
+    static uint32_t lastOutPushMs = 0;
+    if (session.active() && !atGoal)
+    {
+        if (outSinceMs == 0)
+            outSinceMs = now == 0 ? 1 : now;
+        if ((uint32_t)(now - outSinceMs) > 1500 && (uint32_t)(now - lastOutPushMs) >= 5000)
+        {
+            lastOutPushMs = now;
+            char payload[80];
+            snprintf(payload, sizeof(payload), "{\"level\":%d,\"zone\":false}", lastGoalLevel);
+            partyService.emitPush("out_of_range", payload);
+        }
+    }
+    else
+    {
+        outSinceMs = 0;
+    }
+
+    /* Rep mode: the last 3 s of the rest are the sign to get ready again, once per rest. */
+    static bool breakPushDone = false;
+    const uint16_t breakLeft = repBreak.left(now, cfg().break_seconds);
+    if (!playModeReps() || !session.active() || breakLeft == 0)
+    {
+        breakPushDone = false;
+    }
+    else if (breakLeft <= 3 && !breakPushDone)
+    {
+        breakPushDone = true;
+        char payload[64];
+        snprintf(payload, sizeof(payload), "{\"seconds_left\":%u}", (unsigned)breakLeft);
+        partyService.emitPush("break_ending", payload);
+    }
+}
+
 /* --------------------------------------------------------------- publish ---- */
 
 static void publishState()
@@ -1598,12 +1652,21 @@ void trainerTask(void *pvParameters)
                 const trainer::LevelBand band = currentBand();
                 const bool atGoal = session.active() && trainer::inBand(depthMm, band);
                 holdTracker.update(atGoal, dt);
+                partyTicks(atGoal);
 
                 if (holdTracker.complete() && !holdCounted)
                 {
                     holdCounted = true;
                     holdTracker.acknowledge();
                     session.countHold(cfg().hold_seconds);
+
+                    if (!playModeReps())
+                    {
+                        char payload[80];
+                        snprintf(payload, sizeof(payload), "{\"seconds\":%.1f,\"level\":%d}",
+                                 (double)cfg().hold_seconds, lastGoalLevel);
+                        partyService.emitReward("hold_complete", payload);
+                    }
 
                     if (playModeReps())
                     {
@@ -1629,10 +1692,21 @@ void trainerTask(void *pvParameters)
                             /* The big one on the panel: the count, and the reminder to
                              * come all the way back out before the next rep. */
                             startPanelEffect(1, repCounter.count, nullptr);
+                            {
+                                char payload[64];
+                                snprintf(payload, sizeof(payload), "{\"count\":%u,\"target\":%u}",
+                                         (unsigned)repCounter.count, (unsigned)target);
+                                partyService.emitReward("rep", payload);
+                            }
 
                             if (repCounter.targetReached)
                             {
                                 const uint16_t done = repCounter.count;
+                                {
+                                    char payload[48];
+                                    snprintf(payload, sizeof(payload), "{\"count\":%u}", (unsigned)done);
+                                    partyService.emitReward("set_done", payload);
+                                }
                                 /* With climbing on, the set is followed by the next level
                                  * and another set; the run ends on the last level, with the
                                  * praise. Without climbing, every set is the whole thing. */
@@ -1895,6 +1969,10 @@ void setup()
     esp32sveltekit.setMDNSAppName("DTT Trainer");
     esp32sveltekit.begin();
 
+    /* Needs WiFi up for infra mode. Reads stored config; does nothing when no party is on. */
+    partyService.begin(APP_VERSION);
+
+
     /* The radio settings need a started station interface, and the framework
      * switches the radio off and on while it starts, so they are not applied here
      * but from the retry loop in trainerTask(). Only a fresh driver session needs
@@ -1987,6 +2065,85 @@ void setup()
         const esp_err_t sent = response.send();
         free(copy);
         return sent; });
+
+    esp32sveltekit.getServer()->on("/rest/party", HTTP_GET,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            String body = partyService.statusJson();
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    esp32sveltekit.getServer()->on("/rest/party/peers", HTTP_GET,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            String body = partyService.peersJson();
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    /* Storing a config restarts the device: the radio mode changes, and there is no safe way
+       to swap WiFi mode under a live socket. The reply is sent first. */
+    esp32sveltekit.getServer()->on(
+        "/rest/party/config", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest(
+            [](PsychicRequest *request)
+            {
+                JsonDocument doc;
+                if (deserializeJson(doc, request->body()) != DeserializationError::Ok)
+                    return request->reply(400, "text/plain", "bad json");
+
+                party::Config next = partyService.config();
+                if (!doc["enabled"].isNull())
+                    next.enabled = doc["enabled"].as<bool>();
+
+                const char *mode = doc["mode"] | "";
+                if (mode[0] != '\0')
+                {
+                    if (strcmp(mode, "off") == 0)
+                        next.mode = party::Mode::Off;
+                    else if (strcmp(mode, "infra") == 0)
+                        next.mode = party::Mode::Infra;
+                    else if (strcmp(mode, "adhoc") == 0)
+                        next.mode = party::Mode::Adhoc;
+                    else
+                        return request->reply(400, "text/plain", "mode is off, infra or adhoc");
+                }
+
+                const char *partyName = doc["party"] | "";
+                if (partyName[0] != '\0')
+                    snprintf(next.name, sizeof next.name, "%s", partyName);
+                const char *deviceName = doc["device"] | "";
+                snprintf(next.device, sizeof next.device, "%s", deviceName);
+
+                if (!partyService.apply(next))
+                    return request->reply(400, "text/plain", "rejected");
+
+                const esp_err_t sent = request->reply(200, "application/json", "{\"restart\":true}");
+                RestartService::restartNow();
+                return sent;
+            },
+            AuthenticationPredicates::IS_ADMIN));
+
+    /* Event history. A consumer polls ?since=<last> and gets only what came after it: no
+       stream to hold open, and a phone that sleeps loses nothing. */
+    esp32sveltekit.getServer()->on("/rest/party/events", HTTP_GET,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            const String url = request->query();
+            const uint32_t since = (uint32_t)queryInt(url, "since", 0);
+            String body = partyService.eventsJson(since);
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    /* A consumer, a phone or another device hands in an event. It enters the same pipeline
+       as a local trigger, so it reaches the peers and the history like a native event. */
+    esp32sveltekit.getServer()->on("/rest/party/event", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            const String body = request->body();
+            if (!partyService.inject(body.c_str()))
+                return request->reply(400, "text/plain", "need kind and name");
+            return request->reply(202, "application/json", "{\"queued\":true}");
+        }, AuthenticationPredicates::IS_ADMIN));
 
     /* The cached copy must exist before the tasks start. */
     refreshSettings(true);
