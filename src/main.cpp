@@ -592,10 +592,17 @@ static void i2cBusScan()
             continue;
         }
         const char *who = "";
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+        if (address == TRAINER_EXPANDER_ADDR)
+        {
+            who = " TCA9554 (panel/touch/card expander)";
+        }
+#else
         if (address == TRAINER_XL9535_ADDR)
         {
             who = " XL9535 (panel expander)";
         }
+#endif
         else if (address == TRAINER_SENSOR_ADDR)
         {
             who = " VL6180X / VL6180 (distance sensor)";
@@ -1860,7 +1867,20 @@ void setup()
 
     Wire.setClock(TRAINER_I2C_SPEED);
     sensor.begin(Wire);
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    /* Touch has its own bus on this board (SDA 1 / SCL 3) and its reset line is on the
+     * TCA9554, which display.begin() brought up. It is pulsed here, before the controller is
+     * probed, because the CST816 holds its last state through a warm reset. */
+    Wire1.begin(TRAINER_TOUCH_SDA, TRAINER_TOUCH_SCL, TRAINER_I2C_SPEED);
+    Wire1.setClock(TRAINER_I2C_SPEED);
+    if (display.expander()->present())
+    {
+        display.expander()->pulse(TRAINER_EXP_TP_RST, 10, 50);
+    }
+    touch.begin(Wire1, nullptr);
+#else
     touch.begin(Wire, display.bus());
+#endif
 
     Serial.printf("[trainer] display %s, sensor %s (id 0x%02X) %s, touch %s\n",
                   display.present() ? "ok" : "MISSING",

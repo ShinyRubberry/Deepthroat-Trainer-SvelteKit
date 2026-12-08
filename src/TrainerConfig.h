@@ -1,5 +1,13 @@
 #pragma once
 
+/* Two boards, one tree. The Waveshare 1.85 build selects its own pin, panel and
+ * expander layer here and TrainerConfig.h then leaves its T-RGB blocks out, so
+ * the T-RGB build keeps byte-identical settings. Board facts and where they came
+ * from: docs/hardware-waveshare-185.md. */
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+#include "TrainerBoardWaveshare185.h"
+#endif
+
 /*
  *   Board and build configuration for the DTT-Trainer on the LilyGo T-RGB
  *   2.1 inch round board (ESP32-S3R8, 16 MB flash, 8 MB OPI PSRAM).
@@ -17,6 +25,8 @@
  */
 
 /* ------------------------------------------------------------------ panel -- */
+
+#if !defined(TRAINER_BOARD_WAVESHARE_185)
 
 #define TRAINER_TFT_WIDTH 480
 #define TRAINER_TFT_HEIGHT 480
@@ -136,6 +146,10 @@
  * hiccup on a bus that the sensor shares. */
 #define TRAINER_TOUCH_FAIL_LIMIT 4
 
+/* End of the board block. Panel, expander and touch pins come from the board
+ * layer above on the Waveshare build; the shared settings below do not. */
+#endif /* !TRAINER_BOARD_WAVESHARE_185 */
+
 /* Rep mode: the depth must come back to this before the next rep can count. "Fully
  * back to 0" in practice, with room for the sensor's own noise floor. */
 #define TRAINER_REP_RELEASE_MM 8.0f
@@ -170,9 +184,11 @@ struct TrainerColours
 
 /* ---------------------------------------------------------------- battery -- */
 
+#if !defined(TRAINER_BOARD_WAVESHARE_185)
 /* 100k/100k divider on the board, so the ADC sees half the cell voltage. */
 #define TRAINER_BAT_ADC_PIN 4
 #define TRAINER_BAT_DIVIDER 2.0f
+#endif
 
 /* ----------------------------------------------------------------- sensor -- */
 
@@ -234,5 +250,7 @@ struct TrainerColours
 #define TRAINER_MENU_NOTICE_MS 2500 /* how long a refused menu tap shows its reason */
 #define TRAINER_PRAISE_FX_MS 8000  /* the set is finished: the praise animation */
 #define TRAINER_FX_RINGS 3         /* rings in the burst, each a little later than the last */
+#if !defined(TRAINER_BOARD_WAVESHARE_185)
 #define TRAINER_FX_BURST_RADIUS 205
 #define TRAINER_FX_TEXT_WIDTH 300  /* the widest the words may be at the larger size */
+#endif

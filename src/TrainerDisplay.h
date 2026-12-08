@@ -22,6 +22,7 @@
 #include <Arduino_GFX_Library.h>
 
 #include "TrainerConfig.h"
+#include "TrainerExpander.h"
 #include "trainer_math.h"
 
 struct TrainerScreen
@@ -129,8 +130,16 @@ public:
     static void setCentre(int16_t x, int16_t y);
 
     /* The XL9535 expander bus, so the touch driver can reset its controller
-     * through the same object instead of building a second one. */
+     * through the same object instead of building a second one. Null on the QSPI board,
+     * which has no XL9535 and resets its touch controller through TrainerExpander. */
     Arduino_XL9535SWSPI *bus() const { return _bus; }
+
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    /* The TCA9554 that holds this board's LCD reset, touch reset and card line. It is
+     * brought up in begin(), because the panel cannot be released without it. */
+    TrainerExpander *expander() { return &_expander; }
+    TrainerExpander _expander;
+#endif
 
     uint32_t frames() const { return _frames; }
 
@@ -174,13 +183,24 @@ private:
     char _calDrawnNote[32] = "";
 
     Arduino_XL9535SWSPI *_bus = nullptr;
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    /* QSPI board: one data bus into the panel's own GRAM. No RGB panel object, and no PSRAM
+     * canvas either - the panel holds the frame and the drawing writes straight into it. */
+    Arduino_DataBus *_qspi = nullptr;
+    Arduino_ST77916 *_panel = nullptr;
+#else
     Arduino_ESP32RGBPanel *_panel = nullptr;
+#endif
     /* The canvas when there is one, which is the normal case, otherwise the panel itself: every
      * draw call goes through _gfx. _display is the panel underneath, which only the framebuffer
      * dump needs. */
     Arduino_GFX *_gfx = nullptr;
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    Arduino_ST77916 *_display = nullptr;
+#else
     Arduino_RGB_Display *_display = nullptr;
     Arduino_Canvas *_canvas = nullptr;
+#endif
 
     bool _present = false;
     bool _valid = false;

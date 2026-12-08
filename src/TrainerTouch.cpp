@@ -101,11 +101,18 @@ void TrainerTouch::reset()
     {
         return;
     }
+#if !defined(TRAINER_BOARD_WAVESHARE_185)
     _xl9535->pinMode(TRAINER_XL9535_PIN_TOUCH_RST, OUTPUT);
     _xl9535->digitalWrite(TRAINER_XL9535_PIN_TOUCH_RST, 0);
     delay(TOUCH_RESET_LOW_MS);
     _xl9535->digitalWrite(TRAINER_XL9535_PIN_TOUCH_RST, 1);
     delay(TOUCH_RESET_SETTLE_MS);
+#else
+    /* This board's touch reset is on the TCA9554 and the display has already pulsed it
+     * before the touch driver is built (GPIO1/3 bus, EXIO1 reset), so there is nothing to
+     * drive here. The caller passes no expander on that build. */
+    (void)_xl9535;
+#endif
 }
 
 /* A reset, a chip id read and the configuration. Used at start-up and as the last

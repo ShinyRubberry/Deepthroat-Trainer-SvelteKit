@@ -1,5 +1,9 @@
 #include "TrainerDisplay.h"
 
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+#include "TrainerSt77916Init.h"
+#endif
+
 #include <math.h>
 
 /* Vendored Adafruit GFX fonts (BSD, see src/fonts/FONT-LICENSE.txt). Arduino_GFX
@@ -120,6 +124,8 @@ public:
     }
 };
 
+#if !defined(TRAINER_BOARD_WAVESHARE_185)
+
 static Arduino_ESP32RGBPanel *makePanel(size_t bouncePixels)
 {
     return new Arduino_ESP32RGBPanel(
@@ -151,16 +157,25 @@ static Arduino_RGB_Display *makeDisplay(Arduino_ESP32RGBPanel *panel, Arduino_XL
 #endif
 }
 
+#endif /* !TRAINER_BOARD_WAVESHARE_185: the RGB panel path */
+
 /* The panel's own scanout buffer. With the canvas in place this holds the last frame pushed to the
  * panel, which is what the dump wants: the canvas is what the drawing goes into, the panel is what
  * the glass is actually showing. */
 uint16_t *TrainerDisplay::frameBuffer()
 {
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    /* The ST77916 holds the frame in its own GRAM behind QSPI and the driver keeps no
+     * readback copy, so there is nothing to hand out. The REST crop endpoint reports the
+     * missing picture instead of a stale one. */
+    return nullptr;
+#else
     if (_display == nullptr)
     {
         return nullptr;
     }
     return _display->getFramebuffer();
+#endif
 }
 
 bool TrainerDisplay::begin()
@@ -169,6 +184,45 @@ bool TrainerDisplay::begin()
      * the bus must be up before the panel is built. */
     Wire.begin(TRAINER_I2C_SDA, TRAINER_I2C_SCL, TRAINER_I2C_SPEED);
 
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    /* The expander is a boot dependency: it holds this board's panel reset, its touch reset
+     * and the card's D3 line, and none of the three is a free ESP32 pin. Nothing below works
+     * until it answers, so a silent expander is reported here rather than as a black screen. */
+    if (!_expander.begin(Wire))
+    {
+        Serial.println("[display] expander did not answer: the panel cannot be released");
+        return false;
+    }
+
+    /* Reset shape from the vendor demo: LCD_RST low for 10 ms, high, then 50 ms settle.
+     * begin() already left every output low, so the pulse only has to raise the line. */
+    if (!_expander.pulse(TRAINER_EXP_LCD_RST, 10, 50))
+    {
+        Serial.println("[display] panel reset did not land");
+        return false;
+    }
+
+    _qspi = new Arduino_ESP32QSPI(TRAINER_QSPI_CS, TRAINER_QSPI_SCK,
+                                  TRAINER_QSPI_D0, TRAINER_QSPI_D1,
+                                  TRAINER_QSPI_D2, TRAINER_QSPI_D3);
+    /* rst is GFX_NOT_DEFINED on purpose: the reset line is on the expander, not a GPIO, and it
+     * is already released by the pulse above. The panel's reset pin is therefore never touched
+     * by the driver. */
+    /* The init sequence is the vendor's own, translated into this library's operation form
+     * (src/TrainerSt77916Init.h). It is neither library table: st77916_150_init_operations belongs
+     * to a different panel of the family (B0 0x69 against 0x56 here) and the constructor default
+     * is the 180. ips stays false because that sequence already ends with 0x21, and a second
+     * inversion would undo it. */
+    _panel = new Arduino_ST77916(_qspi, GFX_NOT_DEFINED, 0 /* rotation */, false /* ips */,
+                                 TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT,
+                                 0 /* col_offset1 */, 0 /* row_offset1 */,
+                                 0 /* col_offset2 */, 0 /* row_offset2 */,
+                                 trainer_st77916_185_init_operations,
+                                 sizeof(trainer_st77916_185_init_operations));
+    _display = _panel;
+    _gfx = _display;
+    _present = _display->begin();
+#else
     _bus = new Arduino_XL9535SWSPI(TRAINER_I2C_SDA, TRAINER_I2C_SCL,
                                    TRAINER_XL9535_PIN_POWER_EN, TRAINER_XL9535_PIN_CS,
                                    TRAINER_XL9535_PIN_SCLK, TRAINER_XL9535_PIN_MOSI);
@@ -190,6 +244,7 @@ bool TrainerDisplay::begin()
         _gfx = _display;
         _present = _display->begin();
     }
+#endif
     if (!_present)
     {
         Serial.println("[display] panel did not start");
@@ -200,6 +255,13 @@ bool TrainerDisplay::begin()
      * is then only ever written by that push, never by a half drawn frame - which is what the one
      * pixel stripes were - and nothing survives between frames, so nothing has to be erased by
      * hand either. If there is no room for the buffer, drawing goes straight to the panel. */
+#if defined(TRAINER_BOARD_WAVESHARE_185)
+    /* The canvas exists on the T-RGB because an RGB panel is fed continuously from PSRAM and a
+     * half drawn frame is visible. This panel is not: it owns its GRAM behind QSPI and takes a
+     * completed window write, so the drawing goes straight to it and no 260 kB frame copy is
+     * made. That also frees the touch from competing with a per-frame PSRAM to panel copy. */
+    Serial.println("[display] GRAM panel: drawing straight to the panel, no canvas");
+#else
     PsramCanvas *canvas = new PsramCanvas(TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT, _display);
     if (canvas != nullptr && canvas->reservePsram() && canvas->begin(GFX_SKIP_OUTPUT_BEGIN))
     {
@@ -214,6 +276,7 @@ bool TrainerDisplay::begin()
         Serial.println("[display] no canvas in PSRAM, drawing straight to the panel");
         _canvas = nullptr;
     }
+#endif
 
     _gfx->fillScreen(COL_BG);
     _gfx->setTextWrap(false);
