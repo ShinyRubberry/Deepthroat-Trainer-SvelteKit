@@ -1,8 +1,11 @@
 # DTT-Trainer
 
-A deepthroat trainer with a live depth readout, built on the
-[LilyGo T-RGB](https://www.lilygo.cc/products/t-rgb) 2.1 inch round display board
-(ESP32-S3R8) and a **VL6180X** time-of-flight sensor.
+A deepthroat trainer with a live depth readout, built on the Waveshare
+**ESP32-S3-Touch-LCD-1.85** (SKU 28514, touch) round display board and a
+**VL53L4CD** time-of-flight sensor.
+
+> The earlier LilyGo T-RGB board is retired. Its firmware is frozen on branch
+> `t-rgb-legacy` (tag `t-rgb-0.41.0`) and is not built from this tree any more.
 
 The trainer in the shops is a passive board with a dildo on it: the depth is a
 matter of guesswork. This one measures it. A time-of-flight sensor watches the
@@ -41,50 +44,40 @@ the device in access point mode on the first start).
 
 | Part | Detail |
 | --- | --- |
-| Board | LilyGo T-RGB 2.1 inch full circle: ESP32-S3R8, 16 MB flash, 8 MB OPI PSRAM, ST7701S 480x480 RGB panel, CST820 touch, XL9535 I/O expander |
-| Sensor | VL6180X time-of-flight distance sensor breakout (0x29 on I2C), 3.3 V |
+| Board | Waveshare ESP32-S3-Touch-LCD-1.85 (SKU 28514, touch): ESP32-S3R8, 16 MB flash, 8 MB PSRAM, ST77916 360x360 panel over QSPI, CST816 touch, TCA9554 I/O expander, PCM5101 audio DAC, TF card slot |
+| Sensor | VL53L4CD time-of-flight distance sensor breakout (0x29 on I2C), 3.3 V. The driver is not written yet; `src/TrainerSensor.h` holds the interface and reports the sensor as missing |
 | Power | USB-C, or the on-board battery connector (the panel shows nothing about the cell; the web UI reports it) |
 | Optional | 3D printed bracket to hold the sensor at the reference plane (see [Roadmap](#roadmap)) |
 
-A **T-RGB 2.8 inch** board also works: set `-D TRAINER_PANEL_2_8_INCH=1` in
-`platformio.ini` (only the panel init sequence differs). The 2.1 inch *half
-circle* board uses a different touch controller (FT3267) and a different panel
-init; it is not supported yet.
+Only the touch variant is supported: the non-touch SKU has no CST816 and no
+touch reset line on the expander.
 
 ### Which sensor, exactly
 
-Both parts are sold under almost the same name, and both answer at I2C address
-0x29:
-
-- **VL6180X** (model id `0xB4`) &mdash; the current part, ~0 to 200 mm, the one to
-  use. The firmware uses the Adafruit driver for it, which writes the tuning
-  registers ST recommends.
-- **VL6180** without the X (model id `0xB3`) &mdash; the older part, shorter range.
-  The firmware falls back to plain register access, so it does measure, but its
-  accuracy is worse and it is not what this project is built for.
-
-The firmware reads the model id before anything else and reports it: on the
-serial port, on the panel footer and on the *Sensor and board* card of the web
-UI. So there is no need to guess what is on the board.
+The board carries a **VL53L4CD**: 1 to 1300 mm, 18 degree field of view, I2C
+address 0x29 on the external header bus. Its driver is the next piece of work.
+Until it lands, `src/TrainerSensor.h` keeps the interface the trainer code uses
+and reports the sensor as missing: no I2C traffic, no samples, and the panel
+footer says so.
 
 ## Wiring
 
-The T-RGB has **no free GPIO** and one I2C bus, shared by the touch controller and
-the XL9535 expander, brought out on the I2C connector. The sensor goes on that
-same bus:
+The sensor goes on the external header bus, which the expander (0x20), the RTC
+(0x51) and the IMU (0x6A) already share. Touch is on its own bus (GPIO 1 / 3) and
+must not be moved to the header pins:
 
 | Sensor | Board | Note |
 | --- | --- | --- |
-| VIN / 3V3 | 3V3 | the breakout and the expander are the only devices on the bus that tolerate 3.3 V; do not feed the sensor from 5 V |
+| VIN / 3V3 | 3V3 | 3.3 V only; do not feed the sensor from 5 V |
 | GND | GND | |
-| SDA | GPIO 8 | shared with the touch controller |
-| SCL | GPIO 48 | shared with the touch controller |
+| SDA | GPIO 11 | header bus, shared with the expander, RTC and IMU |
+| SCL | GPIO 10 | header bus, shared with the expander, RTC and IMU |
 | (no other pin) | | the sensor has no interrupt line in this design |
 
-There is nothing to configure: the address 0x29 does not collide with the touch
-controller (0x15) or the expander (0x20). The firmware polls the sensor from one
-task together with the touch controller, because the Arduino `Wire` library has no
-locking and two tasks on one bus corrupt each other's transactions.
+There is nothing to configure: 0x29 does not collide with the expander (0x20), the
+RTC (0x51) or the IMU (0x6A). The firmware polls the sensor and the expander from
+one task, because the Arduino `Wire` library has no locking and two tasks on one
+bus corrupt each other's transactions.
 
 Resolution: the sensor reports whole millimetres, one sample per 25 ms, and the
 firmware smooths the value with a filter whose time constant is a setting
@@ -113,7 +106,7 @@ The first time, the board is programmed over USB from a browser. Nothing needs t
 be installed.
 
 1. Build the firmware, or take the merged image from a release:
-   `build/merged/DTT-Trainer_t-rgb_0-1-0_webflash.bin`
+   `build/merged/DTT-Trainer_waveshare-185_0-52-0_webflash.bin`
 2. Open <https://espressif.github.io/esptool-js/> (or any other ESP Web Tools
    page) in Chrome, Edge or Opera.
 3. Connect the board with a USB-C cable, press **Connect** and pick the serial
@@ -152,13 +145,13 @@ With `FT_UPLOAD_FIRMWARE=1` the device updates itself over HTTP; there is no
 espota and no ArduinoOTA in this firmware.
 
 From the browser: **System → Update**, choose
-`build/release/DTT-Trainer_t-rgb_0-1-0.bin`, upload. The device reports progress
+`build/release/DTT-Trainer_waveshare-185_0-52-0.bin`, upload. The device reports progress
 and reboots by itself.
 
 From the command line:
 
 ```sh
-scripts/ota-upload.py --device <ip> build/release/DTT-Trainer_t-rgb_0-1-0.bin
+scripts/ota-upload.py --device <ip> build/release/DTT-Trainer_waveshare-185_0-52-0.bin
 scripts/ota-upload.py --device <ip> --check      # login and report the running build only
 ```
 
@@ -243,9 +236,9 @@ the panel reads its picture out of PSRAM and a flash erase stops that memory.
 ## Build from source
 
 ```sh
-pio run -e t-rgb            # firmware + front end, ~4 minutes the first time
-pio run -e t-rgb -t size    # flash and RAM budget
-pio run -e t-rgb -t upload  # over USB
+pio run -e waveshare-185            # firmware + front end, ~4 minutes the first time
+pio run -e waveshare-185 -t size    # flash and RAM budget
+pio run -e waveshare-185 -t upload  # over USB
 pio device list             # serial ports
 ```
 
@@ -253,8 +246,8 @@ Artifacts of a successful build:
 
 | File | Use |
 | --- | --- |
-| `build/merged/DTT-Trainer_t-rgb_0-1-0_webflash.bin` | ESP Web Tools, the whole device in one file |
-| `build/release/DTT-Trainer_t-rgb_0-1-0.bin` (+ `.md5`) | OTA from the browser or with `scripts/ota-upload.py` |
+| `build/merged/DTT-Trainer_waveshare-185_0-52-0_webflash.bin` | ESP Web Tools, the whole device in one file |
+| `build/release/DTT-Trainer_waveshare-185_0-52-0.bin` (+ `.md5`) | OTA from the browser or with `scripts/ota-upload.py` |
 | `lib/framework/WWWData.h` | the gzipped front end, embedded in the binary |
 
 The front end is rebuilt by `scripts/build_interface.py` when a file under
@@ -451,7 +444,7 @@ because it is built on ESP32-SvelteKit, which is LGPL-3.0 (see `LICENSE`).
 | [GFX Library for Arduino](https://github.com/moononournation/Arduino_GFX) | MIT | the ST7701S RGB panel and the drawing primitives |
 | [Adafruit_VL6180X](https://github.com/adafruit/Adafruit_VL6180X) | MIT | sensor detection and the VL6180X tuning registers |
 | [Adafruit GFX](https://github.com/adafruit/Adafruit-GFX-Library) FreeSans fonts | BSD | the two fonts on the panel (`src/fonts/`, license next to them) |
-| [LilyGo T-RGB examples](https://github.com/Xinyuan-LilyGO/LilyGo-T-RGB) | MIT | the panel init sequence, the pin map and the expander wiring this port is based on |
+| [Waveshare ESP32-S3-Touch-LCD-1.85 demo](https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.85) | vendor demo, see docs/hardware-waveshare-185.md | the panel init sequence, the pin map and the expander wiring this port is based on |
 
 The trainer this project is named after is
 [Research and Desire's Open Source Deepthroat Trainer](https://www.researchanddesire.com/products/deepthroat-trainer),

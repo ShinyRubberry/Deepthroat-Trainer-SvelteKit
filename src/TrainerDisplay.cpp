@@ -1,8 +1,6 @@
 #include "TrainerDisplay.h"
 
-#if defined(TRAINER_BOARD_WAVESHARE_185)
 #include "TrainerSt77916Init.h"
-#endif
 
 #include <math.h>
 
@@ -104,87 +102,19 @@ void TrainerDisplay::setColours(const TrainerColours &colours)
 
 /* ------------------------------------------------------------------- panel -- */
 
-/* The bounce buffer is given in pixels and must be a multiple of the panel width. */
-#define TRAINER_BOUNCE_PX ((size_t)(TRAINER_TFT_WIDTH * TRAINER_TFT_BOUNCE_LINES))
 
-/* A canvas whose pixels come from PSRAM. Arduino_Canvas::begin() allocates with aligned_alloc,
- * which on this chip means internal RAM - and a 480x480 frame is 450 kB, far more than fits there.
- * It only allocates when its own buffer is null, so handing it a PSRAM buffer first is enough, and
- * if that fails the display keeps drawing straight to the panel the way it always did. */
-class PsramCanvas : public Arduino_Canvas
-{
-public:
-    PsramCanvas(int16_t w, int16_t h, Arduino_G *output) : Arduino_Canvas(w, h, output) {}
-
-    bool reservePsram()
-    {
-        const size_t bytes = (size_t)_width * (size_t)_height * 2u;
-        _framebuffer = (uint16_t *)heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_SPIRAM);
-        return _framebuffer != nullptr;
-    }
-};
-
-#if !defined(TRAINER_BOARD_WAVESHARE_185)
-
-static Arduino_ESP32RGBPanel *makePanel(size_t bouncePixels)
-{
-    return new Arduino_ESP32RGBPanel(
-        TRAINER_TFT_DE, TRAINER_TFT_VSYNC, TRAINER_TFT_HSYNC, TRAINER_TFT_PCLK,
-        TRAINER_TFT_R0, TRAINER_TFT_R1, TRAINER_TFT_R2, TRAINER_TFT_R3, TRAINER_TFT_R4,
-        TRAINER_TFT_G0, TRAINER_TFT_G1, TRAINER_TFT_G2, TRAINER_TFT_G3, TRAINER_TFT_G4, TRAINER_TFT_G5,
-        TRAINER_TFT_B0, TRAINER_TFT_B1, TRAINER_TFT_B2, TRAINER_TFT_B3, TRAINER_TFT_B4,
-        TRAINER_TFT_HSYNC_POLARITY, TRAINER_TFT_HSYNC_FRONT_PORCH, TRAINER_TFT_HSYNC_PULSE_WIDTH, TRAINER_TFT_HSYNC_BACK_PORCH,
-        TRAINER_TFT_VSYNC_POLARITY, TRAINER_TFT_VSYNC_FRONT_PORCH, TRAINER_TFT_VSYNC_PULSE_WIDTH, TRAINER_TFT_VSYNC_BACK_PORCH,
-        TRAINER_TFT_PCLK_ACTIVE_NEG,
-        TRAINER_TFT_PCLK_HZ /* prefer_speed: below the vendor's 8 MHz, see TrainerConfig.h */,
-        false /* useBigEndian */,
-        0 /* de_idle_high */, 0 /* pclk_idle_high */,
-        bouncePixels);
-}
-
-static Arduino_RGB_Display *makeDisplay(Arduino_ESP32RGBPanel *panel, Arduino_XL9535SWSPI *bus)
-{
-#ifdef TRAINER_PANEL_2_8_INCH
-    return new Arduino_RGB_Display(TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT, panel, 0 /* rotation */,
-                                   true /* auto flush */, bus, GFX_NOT_DEFINED /* RST */,
-                                   st7701_type20_init_operations, sizeof(st7701_type20_init_operations));
-#else
-    /* The 2.1 inch full circle board (st7701_type4). Half circle boards use
-     * another sequence; see the LilyGo repository for the pin table. */
-    return new Arduino_RGB_Display(TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT, panel, 0 /* rotation */,
-                                   true /* auto flush */, bus, GFX_NOT_DEFINED /* RST */,
-                                   st7701_type4_init_operations, sizeof(st7701_type4_init_operations));
-#endif
-}
-
-#endif /* !TRAINER_BOARD_WAVESHARE_185: the RGB panel path */
-
-/* The panel's own scanout buffer. With the canvas in place this holds the last frame pushed to the
- * panel, which is what the dump wants: the canvas is what the drawing goes into, the panel is what
- * the glass is actually showing. */
+/* The ST77916 holds the frame in its own GRAM behind QSPI and the driver keeps no
+ * readback copy, so there is nothing to hand out. The REST crop endpoint reports the
+ * missing picture instead of a stale one. */
 uint16_t *TrainerDisplay::frameBuffer()
 {
-#if defined(TRAINER_BOARD_WAVESHARE_185)
-    /* The ST77916 holds the frame in its own GRAM behind QSPI and the driver keeps no
-     * readback copy, so there is nothing to hand out. The REST crop endpoint reports the
-     * missing picture instead of a stale one. */
     return nullptr;
-#else
-    if (_display == nullptr)
-    {
-        return nullptr;
-    }
-    return _display->getFramebuffer();
-#endif
 }
 
 bool TrainerDisplay::begin()
 {
-    /* The XL9535 data bus talks over I2C, and it does not start Wire itself:
-     * the bus must be up before the panel is built. */
     Wire.begin(TRAINER_I2C_SDA, TRAINER_I2C_SCL, TRAINER_I2C_SPEED);
 
-#if defined(TRAINER_BOARD_WAVESHARE_185)
     /* The expander is a boot dependency: it holds this board's panel reset, its touch reset
      * and the card's D3 line, and none of the three is a free ESP32 pin. Nothing below works
      * until it answers, so a silent expander is reported here rather than as a black screen. */
@@ -222,61 +152,15 @@ bool TrainerDisplay::begin()
     _display = _panel;
     _gfx = _display;
     _present = _display->begin();
-#else
-    _bus = new Arduino_XL9535SWSPI(TRAINER_I2C_SDA, TRAINER_I2C_SCL,
-                                   TRAINER_XL9535_PIN_POWER_EN, TRAINER_XL9535_PIN_CS,
-                                   TRAINER_XL9535_PIN_SCLK, TRAINER_XL9535_PIN_MOSI);
-
-    _panel = makePanel(TRAINER_BOUNCE_PX);
-    _display = makeDisplay(_panel, _bus);
-    _gfx = _display;
-    _present = _display->begin();
-
-    if (!_present && TRAINER_TFT_BOUNCE_LINES > 0)
-    {
-        /* A driver that refuses the bounce buffer setting would leave the panel
-         * dark, and a dark panel is worse than a torn picture. Build the panel
-         * again without it. Both failed objects stay allocated: freeing a half
-         * built display is a bigger risk than losing a few hundred bytes. */
-        Serial.println("[display] panel refused the bounce buffer, retrying without it");
-        _panel = makePanel(0);
-        _display = makeDisplay(_panel, _bus);
-        _gfx = _display;
-        _present = _display->begin();
-    }
-#endif
     if (!_present)
     {
         Serial.println("[display] panel did not start");
         return false;
     }
 
-    /* Compose the frame in PSRAM and push it to the panel in one transfer. The panel's own buffer
-     * is then only ever written by that push, never by a half drawn frame - which is what the one
-     * pixel stripes were - and nothing survives between frames, so nothing has to be erased by
-     * hand either. If there is no room for the buffer, drawing goes straight to the panel. */
-#if defined(TRAINER_BOARD_WAVESHARE_185)
-    /* The canvas exists on the T-RGB because an RGB panel is fed continuously from PSRAM and a
-     * half drawn frame is visible. This panel is not: it owns its GRAM behind QSPI and takes a
-     * completed window write, so the drawing goes straight to it and no 260 kB frame copy is
-     * made. That also frees the touch from competing with a per-frame PSRAM to panel copy. */
+    /* No canvas here: the panel owns its GRAM behind QSPI and takes a completed window
+     * write, so the drawing goes straight to it and no frame copy is made. */
     Serial.println("[display] GRAM panel: drawing straight to the panel, no canvas");
-#else
-    PsramCanvas *canvas = new PsramCanvas(TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT, _display);
-    if (canvas != nullptr && canvas->reservePsram() && canvas->begin(GFX_SKIP_OUTPUT_BEGIN))
-    {
-        _canvas = canvas;
-        _gfx = canvas;
-        Serial.printf("[display] canvas %dx%d in PSRAM (%u kB): frames are composed, then pushed\n",
-                      TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT,
-                      (unsigned)((size_t)TRAINER_TFT_WIDTH * TRAINER_TFT_HEIGHT * 2u / 1024u));
-    }
-    else
-    {
-        Serial.println("[display] no canvas in PSRAM, drawing straight to the panel");
-        _canvas = nullptr;
-    }
-#endif
 
     _gfx->fillScreen(COL_BG);
     _gfx->setTextWrap(false);
@@ -286,8 +170,7 @@ bool TrainerDisplay::begin()
     ledcAttach(TRAINER_TFT_BL, TRAINER_TFT_BL_PWM_HZ, TRAINER_TFT_BL_PWM_BITS);
     setBrightness(_brightness);
 
-    Serial.printf("[display] %dx%d ready, bounce buffer %u lines\n", (int)_gfx->width(), (int)_gfx->height(),
-                  (unsigned)TRAINER_TFT_BOUNCE_LINES);
+    Serial.printf("[display] %dx%d ready\n", (int)_gfx->width(), (int)_gfx->height());
     _valid = false;
     return true;
 }

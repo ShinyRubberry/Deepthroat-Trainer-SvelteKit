@@ -7,9 +7,10 @@ Copy everything between the rules into the new chat.
 Continue the **DTT-Trainer** project.
 
 Repo `/root/dtt-trainer`, GitHub `ortlof/Deepthroat-Trainer-SvelteKit` (push with `/usr/local/bin/dtt-gh`).
-Target: LilyGo T-RGB (ESP32-S3, 480x480 round LCD), ESP32-SvelteKit firmware plus a SvelteKit web UI.
+Target: Waveshare ESP32-S3-Touch-LCD-1.85 (SKU 28514, touch), 360x360 ST77916 over QSPI, ESP32-SvelteKit firmware plus a SvelteKit web UI.
+The LilyGo T-RGB board is retired and frozen on branch `t-rgb-legacy` (tag `t-rgb-0.41.0`).
 
-**Load the skill first: `skill_view(name='t-rgb-round-display-firmware')`.** It carries the whole
+**Load the skill first: `skill_view(name='t-rgb-round-display-firmware')`** (the T-RGB half of it is now history). It carries the whole
 hard-won procedure — flashing, the serial console, the PSRAM canvas, the "draw once" guard trap, the
 fx/palette coupling, the crop-verification recipe, and the traps below. Do not guess at any of it.
 

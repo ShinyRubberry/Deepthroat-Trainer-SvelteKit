@@ -3,12 +3,12 @@
 /*
  *   CST820 / CST816 capacitive touch on the T-RGB.
  *
- *   The touch controller shares the I2C bus with the sensor and the XL9535
+ *   The touch controller shares the I2C bus with the sensor and the expander
  *   expander, and it must be polled from the same task as the sensor: the
  *   Arduino Wire library has no locking, so two tasks on one bus corrupt each
  *   other's transactions.
  *
- *   The controller is reset through the XL9535 expander (pin 1), because the
+ *   The controller is reset through the TCA9554 expander (EXIO1), because the
  *   T-RGB has no free ESP32 pin for it. GPIO1 is the interrupt line.
  *
  *   Two behaviours of this chip family shape the driver:
@@ -48,7 +48,7 @@ public:
     /* xl9535 may be null: then the controller is used without a reset, which
      * works on a board that has just powered up. The concrete expander type is
      * used, not the Arduino_DataBus base: the base class has no pinMode(). */
-    bool begin(TwoWire &wire, Arduino_XL9535SWSPI *xl9535, uint8_t address = TRAINER_TOUCH_ADDR);
+    bool begin(TwoWire &wire, uint8_t address = TRAINER_TOUCH_ADDR);
 
     /* One non-blocking read of the controller, gated on the interrupt line. */
     void poll();
@@ -101,7 +101,6 @@ private:
     void applyBlock(uint32_t now, const uint8_t *block);
 
     TwoWire *_wire = nullptr;
-    Arduino_XL9535SWSPI *_xl9535 = nullptr;
     uint8_t _address = TRAINER_TOUCH_ADDR;
     bool _present = false;
     bool _asleep = false;

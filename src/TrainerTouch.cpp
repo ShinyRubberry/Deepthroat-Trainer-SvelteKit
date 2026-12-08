@@ -67,10 +67,9 @@ static void IRAM_ATTR touchIrqTrampoline()
     }
 }
 
-bool TrainerTouch::begin(TwoWire &wire, Arduino_XL9535SWSPI *xl9535, uint8_t address)
+bool TrainerTouch::begin(TwoWire &wire, uint8_t address)
 {
     _wire = &wire;
-    _xl9535 = xl9535;
     _address = address;
 
     /* The interrupt line is read as a level and as an edge. The edge catches the
@@ -97,22 +96,10 @@ bool TrainerTouch::begin(TwoWire &wire, Arduino_XL9535SWSPI *xl9535, uint8_t add
 
 void TrainerTouch::reset()
 {
-    if (!_xl9535)
-    {
-        return;
-    }
-#if !defined(TRAINER_BOARD_WAVESHARE_185)
-    _xl9535->pinMode(TRAINER_XL9535_PIN_TOUCH_RST, OUTPUT);
-    _xl9535->digitalWrite(TRAINER_XL9535_PIN_TOUCH_RST, 0);
-    delay(TOUCH_RESET_LOW_MS);
-    _xl9535->digitalWrite(TRAINER_XL9535_PIN_TOUCH_RST, 1);
-    delay(TOUCH_RESET_SETTLE_MS);
-#else
-    /* This board's touch reset is on the TCA9554 and the display has already pulsed it
-     * before the touch driver is built (GPIO1/3 bus, EXIO1 reset), so there is nothing to
-     * drive here. The caller passes no expander on that build. */
-    (void)_xl9535;
-#endif
+    /* The controller's reset line is EXIO1 on the TCA9554, and the display pulses it
+     * before the touch driver is built. There is no GPIO to drive here, so a probe
+     * retry cannot reset the part itself: it re-reads the chip id and re-applies the
+     * configuration, which is what a warm controller needs. */
 }
 
 /* A reset, a chip id read and the configuration. Used at start-up and as the last

@@ -1,9 +1,9 @@
 /*
- *   DTT-Trainer -- deepthroat trainer on the LilyGo T-RGB round display.
+ *   DTT-Trainer -- deepthroat trainer on the Waveshare ESP32-S3-Touch-LCD-1.85.
  *
- *   The board measures how close the trainer is with a VL6180X time-of-flight
- *   sensor, turns that distance into a depth in millimetres, and shows the depth
- *   on the round panel as a ring gauge. A session counts time, peak, average
+ *   The board measures how close the trainer is with a time-of-flight sensor,
+ *   turns that distance into a depth in millimetres, and shows the depth on the
+ *   round panel as a ring gauge. A session counts time, peak, average
  *   depth and completed holds; the browser UI shows the same data and holds the
  *   configuration.
  *
@@ -11,9 +11,9 @@
  *     core 0: ESP32-SvelteKit (WiFi, HTTP, WebSocket, the web server)
  *     core 1: trainerTask (sensor, session, touch) and displayTask (panel)
  *
- *   Only ONE task touches I2C: the sensor, the touch controller and the panel's
- *   XL9535 expander all share one bus, and the Arduino Wire library has no
- *   locking. That task is trainerTask.
+ *   Only ONE task touches each I2C bus: the sensor and the panel's TCA9554
+ *   expander share the header bus, the touch controller has its own, and the
+ *   Arduino Wire library has no locking. That task is trainerTask.
  *
  *   Every rule that turns a distance into a depth, a level and a hold lives in
  *   src/trainer_math.h and is tested on the host (test/host/run.sh).
@@ -36,7 +36,7 @@
 #include "TrainerStateService.h"
 #include "TrainerTouch.h"
 #include "TrainerParty.h"
-#include "VL6180Sensor.h"
+#include "TrainerSensor.h"
 #include "trainer_math.h"
 
 #define SERIAL_BAUD_RATE 115200
@@ -73,7 +73,7 @@ TrainerStateService trainerStateService(&server, &esp32sveltekit);
 
 TrainerDisplay display;
 TrainerTouch touch;
-VL6180Sensor sensor;
+TrainerSensor sensor;
 
 /* ------------------------------------------------------- trainer state ------ */
 
@@ -596,24 +596,17 @@ static void i2cBusScan()
             continue;
         }
         const char *who = "";
-#if defined(TRAINER_BOARD_WAVESHARE_185)
         if (address == TRAINER_EXPANDER_ADDR)
         {
             who = " TCA9554 (panel/touch/card expander)";
         }
-#else
-        if (address == TRAINER_XL9535_ADDR)
-        {
-            who = " XL9535 (panel expander)";
-        }
-#endif
         else if (address == TRAINER_SENSOR_ADDR)
         {
-            who = " VL6180X / VL6180 (distance sensor)";
+            who = " VL53L4CD (distance sensor)";
         }
         else if (address == TRAINER_TOUCH_ADDR)
         {
-            who = " CST820 / CST816 (touch)";
+            who = " CST816 (touch)";
         }
         else if (address == 0x38)
         {
@@ -1943,20 +1936,16 @@ void setup()
 
     Wire.setClock(TRAINER_I2C_SPEED);
     sensor.begin(Wire);
-#if defined(TRAINER_BOARD_WAVESHARE_185)
-    /* Touch has its own bus on this board (SDA 1 / SCL 3) and its reset line is on the
-     * TCA9554, which display.begin() brought up. It is pulsed here, before the controller is
-     * probed, because the CST816 holds its last state through a warm reset. */
+    /* Touch has its own bus (SDA 1 / SCL 3) and its reset line is on the TCA9554, which
+     * display.begin() brought up. It is pulsed here, before the controller is probed,
+     * because the CST816 holds its last state through a warm reset. */
     Wire1.begin(TRAINER_TOUCH_SDA, TRAINER_TOUCH_SCL, TRAINER_I2C_SPEED);
     Wire1.setClock(TRAINER_I2C_SPEED);
     if (display.expander()->present())
     {
         display.expander()->pulse(TRAINER_EXP_TP_RST, 10, 50);
     }
-    touch.begin(Wire1, nullptr);
-#else
-    touch.begin(Wire, display.bus());
-#endif
+    touch.begin(Wire1);
 
     Serial.printf("[trainer] display %s, sensor %s (id 0x%02X) %s, touch %s\n",
                   display.present() ? "ok" : "MISSING",
