@@ -17,10 +17,17 @@ LCD-1.85 board was a dead end (panel init never settled) and is gone from the tr
 history). It carries the hard-won procedure — flashing, the serial console, the PSRAM canvas, the
 "draw once" guard trap, the fx/palette coupling, the crop-verification recipe, and the traps below.
 
-Running firmware is **0.55.4**, flashed over serial.
+Running firmware is **0.56.2**, flashed over serial.
 
-**Temporary bring-up code still in the tree:** none as of 0.55.4. The `[x29]` register dump and the
+**Temporary bring-up code still in the tree:** none as of 0.56.2. The `[x29]` register dump and the
 `sensor` diagnostic print are removed; the status line carries the diagnostic numbers instead.
+
+**The panel has no readable memory: the frame lives in PSRAM.** CO5300 GRAM cannot be read back, so
+`TrainerDisplay` composes every frame into an `Arduino_Canvas` (466x466, 434 kB of PSRAM, allocated
+with `GFX_SKIP_OUTPUT_BEGIN` so the panel is not initialised twice) and blits it once. `frameBuffer()`
+returns that canvas, and `/rest/frame` copies out of it under the same semaphore `render()` holds
+(`lockFrame()` / `unlockFrame()`); without the lock a crop lands between the `fillScreen` and the
+redraw and comes back as a half-erased frame that looks like a clipped glyph.
 
 **Flashing — Basti's standing rule: always over serial, and reset over serial. Never OTA.**
 
@@ -92,6 +99,9 @@ password, then `Authorization: Bearer <access_token>`; cookies alone answer `Una
   notice are drawn once and then wiped by `fillScreen`.
 - **`#202020` is invisible on an AMOLED** — the track colour defaults to `#383838`, and stored
   `#202020` is migrated on load.
+- **A crop read without the compose lock tears.** `render()` repaints from scratch every frame, so a
+  `memcpy` of the canvas without the semaphore catches a frame mid-erase: the first capture of the
+  readout came back as half a "0" and read exactly like a font bug. Take the lock, or re-capture.
 - **The board is often off the network** — weak radio, around -67 to -82 dBm. An offline board looks
   exactly like a brick and is not one.
 - **A bench depth needs a goal level.** `lastGoalLevel` is only auto-set in rep mode:
@@ -101,13 +111,16 @@ password, then `Authorization: Bearer <access_token>`; cookies alone answer `Una
 
 **Open items:**
 
-1. **The 466 px layout is not verified on the glass.** The arc split, the cache resets and the new
-   track colour are flashed (0.54.6 onwards) but the last verdict from Basti was "it shows the umber
-   battery and nothign" for an older build. Everything measurable is fine: render runs, the panel
-   draws, touch and the sensor are found. His eyes or a pixel crop settle it.
-2. **The sensor measures but the trainer still shows no depth**, because the target in front of it is
-   at 1739 mm and the part stops at 1300 mm (`range status 4`, signal 400-576 kcps, sigma 14 mm).
-   Bring a surface inside 1.3 m and the depth line should move; nothing else is needed.
+1. **The frame in the buffer is complete; whether the glass shows it is not verified.** Since 0.56.0
+   `/rest/frame` returns real pixels, and a depth injection of 88 mm draws a full ACCENT arc over 60.7 %
+   of the sweep, a complete "88", the track, PEAK, the level line, the session line, the hold bar, the
+   chip, the battery and the footer. Rendered reference: `/root/dtt-frame-0.56.2.png`. The last verdict
+   from Basti was "it shows the umber battery and nothign" for 0.54.6, which drew straight to the panel;
+   the canvas blit is new since then, so ask for one look at the glass versus that PNG.
+2. **The sensor measures but the trainer shows no depth**, because the target in front of it is at
+   1739 mm and the part stops at 1300 mm (`range status 4`, signal 400-576 kcps, sigma 14 mm).
+   Bring a surface inside 1.3 m, or inject one: `d 88` in the serial console runs the whole chain
+   (depth, gauge, peak, session maths) with nothing in front of the sensor.
 3. **ES8311 audio is not implemented.** Audio must come from LittleFS or the network — there is no
    card slot. WAV 16-bit PCM is the default format.
 4. **Party mode is committed but not bench-tested** (two units needed). It is off by default.

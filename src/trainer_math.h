@@ -731,8 +731,10 @@ constexpr float kMenuButtonCentreY = 158.0f;
 
 /* The battery symbol moves out of the top corner and sits beside the menu button, where the
  * eye already goes for the controls. Its centre is this far left of the panel centre, clear of
- * the chip's touch target so a tap there is not a tap on the button. */
-constexpr float kPanelBatteryCentreDx = -100.0f;
+ * the chip's touch target so a tap there is not a tap on the button, and far enough left that
+ * the body and its nub end 10 px short of the chip's drawn edge: at -100 the nub landed exactly
+ * on the chip's outline, which read as the battery cutting into the button. */
+constexpr float kPanelBatteryCentreDx = -110.0f;
 
 /* The panel's absolute bottom band, kept here so it has one home. The footer sits below the
  * menu chip, and the two must not overlap: the footer erases a box around itself before it

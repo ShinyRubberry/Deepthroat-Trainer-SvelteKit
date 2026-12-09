@@ -3,13 +3,17 @@
 /*
  *   Round trainer display on the Waveshare AMOLED-1.32 (CO5300, 466x466, QSPI).
  *
- *   The panel owns its own GRAM behind QSPI, so the drawing goes straight into
- *   it: there is no PSRAM canvas and no RGB scanout to tear. The reset line is a
- *   plain GPIO (8) and there is no backlight pin - an AMOLED sets its brightness
- *   through the panel's own register.
+ *   The panel's GRAM is behind QSPI and cannot be read back, so every frame is
+ *   composed into a PSRAM canvas (Arduino_Canvas, 466x466x2 = 435 kB) and flushed
+ *   to the CO5300 as one blit. That single blit is also what makes /rest/frame
+ *   possible: the canvas is the only readable copy of what the panel shows.
  *
- *   Drawing is still incremental on purpose: a full repaint at 10 Hz costs more
- *   than the changed regions do.
+ *   Because the canvas is wiped and rebuilt on every render(), a crop request that
+ *   reads it mid-compose sees a half erased frame. The REST handler therefore takes
+ *   lockFrame() around its copy, and render() takes the same lock around the compose.
+ *
+ *   The reset line is a plain GPIO (8) and there is no backlight pin - an AMOLED
+ *   sets its brightness through the panel's own register.
  *
  *   A view of what to draw is passed in, so the display never reads the state
  *   service itself and never blocks on the network.
@@ -104,6 +108,11 @@ public:
      * out continuously. */
     uint16_t *frameBuffer();
 
+    /* Serialises /rest/frame against render(): the crop must not land between the
+     * clear and the redraw. Returns false if the compose did not finish in time. */
+    bool lockFrame(uint32_t waitMs = 400);
+    void unlockFrame();
+
     bool present() const { return _present; }
 
     void setBrightness(uint8_t percent);
@@ -116,6 +125,7 @@ public:
     /* Draws the frame. Only the parts that changed since the previous call are
      * painted. */
     void render(const TrainerScreen &screen);
+    void renderLocked(const TrainerScreen &screen);
 
     /* fillArc() in this library draws the sector on the other side of the line once
      * the span passes 180 degrees, so a long sweep is drawn in pieces. */
@@ -184,6 +194,13 @@ private:
      * dump needs. */
     Arduino_GFX *_gfx = nullptr;
     Arduino_CO5300 *_display = nullptr;
+    /* The frame is composed in this PSRAM canvas and then blitted to the panel. It is
+     * also the only readable copy of the picture: the panel holds its frame in GRAM
+     * behind QSPI and cannot be read back, so /rest/frame dumps this buffer. Null when
+     * the allocation failed, in which case drawing goes straight to the panel and the
+     * crop endpoint answers 503. */
+    Arduino_Canvas *_canvas = nullptr;
+    SemaphoreHandle_t _frameMux = nullptr; /* render() vs /rest/frame */
 
     bool _present = false;
     bool _valid = false;

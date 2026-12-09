@@ -101,12 +101,11 @@ void TrainerDisplay::setColours(const TrainerColours &colours)
 /* ------------------------------------------------------------------- panel -- */
 
 
-/* The CO5300 holds the frame in its own GRAM behind QSPI and the driver keeps no
- * readback copy, so there is nothing to hand out. The REST crop endpoint reports the
- * missing picture instead of a stale one. */
+/* The readable copy is the canvas the frame is composed in. Without it (allocation
+ * failed) the panel's GRAM cannot be read back at all, and the crop endpoint says so. */
 uint16_t *TrainerDisplay::frameBuffer()
 {
-    return nullptr;
+    return (_canvas != nullptr) ? _canvas->getFramebuffer() : nullptr;
 }
 
 bool TrainerDisplay::begin()
@@ -136,9 +135,32 @@ bool TrainerDisplay::begin()
         return false;
     }
 
-    /* No canvas here: the panel owns its GRAM behind QSPI and takes a completed window
-     * write, so the drawing goes straight to it and no frame copy is made. */
-    Serial.println("[display] GRAM panel: drawing straight to the panel, no canvas");
+    /* The frame is composed in a PSRAM canvas first and blitted to the panel by the
+     * flush() calls in render(). Two reasons: the panel never shows a half drawn frame,
+     * and a canvas is the only picture that can be read back, which is what /rest/frame
+     * dumps to settle a drawing question without eyes on the glass. 466*466*2 is 425 kB
+     * of the 8 MB PSRAM. GFX_SKIP_OUTPUT_BEGIN stops Canvas::begin() from running the
+     * panel init a second time. */
+    _canvas = new Arduino_Canvas(TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT, _display);
+    if (_canvas != nullptr && _canvas->begin(GFX_SKIP_OUTPUT_BEGIN))
+    {
+        _gfx = _canvas;
+        Serial.printf("[display] canvas %dx%d in PSRAM, %u kB, blitted to the panel\n",
+                      (int)_canvas->width(), (int)_canvas->height(),
+                      (unsigned)(TRAINER_TFT_WIDTH * TRAINER_TFT_HEIGHT * 2 / 1024));
+    }
+    else
+    {
+        delete _canvas;
+        _canvas = nullptr;
+        _gfx = _display;
+        Serial.println("[display] no PSRAM canvas: drawing straight to the panel, /rest/frame is off");
+    }
+
+    if (_frameMux == nullptr)
+    {
+        _frameMux = xSemaphoreCreateMutex();
+    }
 
     _gfx->fillScreen(COL_BG);
     _gfx->setTextWrap(false);
@@ -1004,7 +1026,37 @@ void TrainerDisplay::panelTest(const char *tag)
     Serial.printf("[pt] %s: done\n", tag);
 }
 
+bool TrainerDisplay::lockFrame(uint32_t waitMs)
+{
+    if (_frameMux == nullptr)
+    {
+        return false;
+    }
+    return xSemaphoreTake(_frameMux, pdMS_TO_TICKS(waitMs)) == pdTRUE;
+}
+
+void TrainerDisplay::unlockFrame()
+{
+    if (_frameMux != nullptr)
+    {
+        xSemaphoreGive(_frameMux);
+    }
+}
+
 void TrainerDisplay::render(const TrainerScreen &screen)
+{
+    /* The compose is serialised against /rest/frame: a crop that read the canvas between
+     * the fillScreen and the redraw came back with half the readout erased, which looked
+     * like a clipping bug in the font. */
+    if (!lockFrame())
+    {
+        return;
+    }
+    renderLocked(screen);
+    unlockFrame();
+}
+
+void TrainerDisplay::renderLocked(const TrainerScreen &screen)
 {
     if (!_present)
     {

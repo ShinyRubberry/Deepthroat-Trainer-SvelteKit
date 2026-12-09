@@ -2068,12 +2068,20 @@ void setup()
         {
             return request->reply(503, "text/plain", "no room for the crop");
         }
+        /* Hold the display's compose lock for the copy: read without it, a crop lands
+         * between the canvas clear and its redraw and returns a half erased frame. */
+        if (!display.lockFrame())
+        {
+            free(copy);
+            return request->reply(503, "text/plain", "display busy");
+        }
         for (int row = 0; row < h; ++row)
         {
             memcpy(copy + (size_t)row * (size_t)w * 2u,
                    frame + (size_t)(y + row) * (size_t)TRAINER_TFT_WIDTH + (size_t)x,
                    (size_t)w * 2u);
         }
+        display.unlockFrame();
 
         PsychicResponse response(request);
         response.setCode(200);
