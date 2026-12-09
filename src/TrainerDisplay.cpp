@@ -1,7 +1,5 @@
 #include "TrainerDisplay.h"
 
-#include "TrainerSt77916Init.h"
-
 #include <math.h>
 
 /* Vendored Adafruit GFX fonts (BSD, see src/fonts/FONT-LICENSE.txt). Arduino_GFX
@@ -17,14 +15,14 @@
  * constant, because the window is not always glued on straight: see setCentre(). Every
  * drawing call in this file goes through CX and CY, so one pair of values moves the whole
  * layout. */
-static int16_t g_centreX = 240;
-static int16_t g_centreY = 240;
+static int16_t g_centreX = TRAINER_PANEL_CENTRE_X;
+static int16_t g_centreY = TRAINER_PANEL_CENTRE_Y;
 static bool g_centreChanged = false;
 
 #define CX g_centreX
 #define CY g_centreY
-#define R_OUT 212
-#define R_IN 184
+#define R_OUT 206
+#define R_IN 178
 
 #define GAUGE_START 135.0f
 #define GAUGE_SWEEP 270.0f
@@ -32,10 +30,10 @@ static bool g_centreChanged = false;
  * ring instead, so every span keeps a hair of width. */
 #define ANGLE_EPSILON 0.08f
 
-#define TICK_GOAL_R_OUT 224
-#define TICK_GOAL_R_IN 216
-#define TICK_PEAK_R_OUT 234
-#define TICK_PEAK_R_IN 227
+#define TICK_GOAL_R_OUT 218
+#define TICK_GOAL_R_IN 210
+#define TICK_PEAK_R_OUT 226
+#define TICK_PEAK_R_IN 219
 
 #define READOUT_CY 200
 #define READOUT_SCALE 2
@@ -57,7 +55,7 @@ static bool g_centreChanged = false;
  * straight chord of black across each crossing ring, flickering as the rings grew. The radius is
  * the gauge's own inner radius, so the disc exactly fills the hole the gauge leaves and the words
  * still fit (their old 150x100 box reached only 180 at the corners). */
-#define FX_CLEAR_RADIUS 182
+#define FX_CLEAR_RADIUS 176
 
 /* Battery symbol: beside the menu button, where the controls are. It used to sit in the top
  * left, where it competed with the peak readout. */
@@ -103,7 +101,7 @@ void TrainerDisplay::setColours(const TrainerColours &colours)
 /* ------------------------------------------------------------------- panel -- */
 
 
-/* The ST77916 holds the frame in its own GRAM behind QSPI and the driver keeps no
+/* The CO5300 holds the frame in its own GRAM behind QSPI and the driver keeps no
  * readback copy, so there is nothing to hand out. The REST crop endpoint reports the
  * missing picture instead of a stale one. */
 uint16_t *TrainerDisplay::frameBuffer()
@@ -113,45 +111,25 @@ uint16_t *TrainerDisplay::frameBuffer()
 
 bool TrainerDisplay::begin()
 {
-    Wire.begin(TRAINER_I2C_SDA, TRAINER_I2C_SCL, TRAINER_I2C_SPEED);
-
-    /* The expander is a boot dependency: it holds this board's panel reset, its touch reset
-     * and the card's D3 line, and none of the three is a free ESP32 pin. Nothing below works
-     * until it answers, so a silent expander is reported here rather than as a black screen. */
-    if (!_expander.begin(Wire))
-    {
-        Serial.println("[display] expander did not answer: the panel cannot be released");
-        return false;
-    }
-
-    /* Reset shape from the vendor demo: LCD_RST low for 10 ms, high, then 50 ms settle.
-     * begin() already left every output low, so the pulse only has to raise the line. */
-    if (!_expander.pulse(TRAINER_EXP_LCD_RST, 10, 50))
-    {
-        Serial.println("[display] panel reset did not land");
-        return false;
-    }
-
+    /* This board has no expander and no backlight pin. The panel's reset is a plain
+     * GPIO (TRAINER_TFT_RST) and the driver pulses it itself; brightness goes to the
+     * panel register, not to a PWM line. */
     _qspi = new Arduino_ESP32QSPI(TRAINER_QSPI_CS, TRAINER_QSPI_SCK,
                                   TRAINER_QSPI_D0, TRAINER_QSPI_D1,
                                   TRAINER_QSPI_D2, TRAINER_QSPI_D3);
-    /* rst is GFX_NOT_DEFINED on purpose: the reset line is on the expander, not a GPIO, and it
-     * is already released by the pulse above. The panel's reset pin is therefore never touched
-     * by the driver. */
-    /* The init sequence is the vendor's own, translated into this library's operation form
-     * (src/TrainerSt77916Init.h). It is neither library table: st77916_150_init_operations belongs
-     * to a different panel of the family (B0 0x69 against 0x56 here) and the constructor default
-     * is the 180. ips stays false because that sequence already ends with 0x21, and a second
-     * inversion would undo it. */
-    _panel = new Arduino_ST77916(_qspi, GFX_NOT_DEFINED, 0 /* rotation */, false /* ips */,
-                                 TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT,
-                                 0 /* col_offset1 */, 0 /* row_offset1 */,
-                                 0 /* col_offset2 */, 0 /* row_offset2 */,
-                                 trainer_st77916_185_init_operations,
-                                 sizeof(trainer_st77916_185_init_operations));
+
+    /* 466x466 window inside a 480x480 GRAM: the vendor demo adds 0x06 to every x
+     * coordinate, which is what the column offset expresses here. The init sequence
+     * is the library's CO5300 table (sleep out, SPIMODECTL 0x80, 16 bit/pixel,
+     * brightness, display on) and needs no vendor translation: the vendor demo runs
+     * a SH8601 driver against the same panel and the register set lines up. */
+    _panel = new Arduino_CO5300(_qspi, TRAINER_TFT_RST, 0 /* rotation */,
+                                TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT,
+                                TRAINER_TFT_COL_OFFSET, 0 /* row_offset1 */,
+                                0 /* col_offset2 */, 0 /* row_offset2 */);
     _display = _panel;
     _gfx = _display;
-    _present = _display->begin();
+    _present = _display->begin(TRAINER_QSPI_HZ);
     if (!_present)
     {
         Serial.println("[display] panel did not start");
@@ -164,10 +142,6 @@ bool TrainerDisplay::begin()
 
     _gfx->fillScreen(COL_BG);
     _gfx->setTextWrap(false);
-
-    /* Backlight: PWM so the brightness can be set, and the panel is dark until
-     * the first frame is drawn. */
-    ledcAttach(TRAINER_TFT_BL, TRAINER_TFT_BL_PWM_HZ, TRAINER_TFT_BL_PWM_BITS);
     setBrightness(_brightness);
 
     Serial.printf("[display] %dx%d ready\n", (int)_gfx->width(), (int)_gfx->height());
@@ -182,9 +156,10 @@ void TrainerDisplay::setBrightness(uint8_t percent)
     {
         return;
     }
-    const uint32_t steps = (1u << TRAINER_TFT_BL_PWM_BITS) - 1u;
-    const uint32_t duty = (uint32_t)_brightness * steps / 100u;
-    ledcWrite(TRAINER_TFT_BL, duty);
+    /* An AMOLED has no backlight to dim: 0x51 scales the emitted brightness. The
+     * panel takes 0..255; percent maps onto the top of that range, because a lower
+     * ceiling makes the lowest setting grey instead of off. */
+    _panel->setBrightness((uint8_t)((uint32_t)_brightness * 255u / 100u));
 }
 
 /* ------------------------------------------------------------------ drawing -- */
@@ -233,7 +208,7 @@ void TrainerDisplay::drawStatic()
     _gfx->fillScreen(COL_BG);
 
     /* The ring track: 270 degrees from the lower left, clockwise over the top. */
-    _gfx->fillArc(CX, CY, R_OUT, R_IN, GAUGE_START, GAUGE_START + GAUGE_SWEEP - ANGLE_EPSILON, COL_TRACK);
+    fillArcSafe(GAUGE_START, GAUGE_START + GAUGE_SWEEP - ANGLE_EPSILON, COL_TRACK);
 
     _gfx->fillRoundRect(HOLD_BAR_X, HOLD_BAR_Y, HOLD_BAR_W, HOLD_BAR_H, HOLD_BAR_H / 2, COL_TRACK);
 
@@ -255,9 +230,37 @@ void TrainerDisplay::drawStatic()
     _drawnInZone = false;
     _lastSessionActive = false;
     _batteryBucket = -2; /* the screen is black again: the symbol has to be redrawn */
+    /* Every line that keeps a "already drawn" cache has to forget it here, or frame 0
+     * draws it and the next fillScreen wipes it for good. _lastPeakLine, its width and
+     * the menu notice width were missing from this list, which is why the PEAK caption
+     * and the notice disappeared while the rest of the screen kept drawing. */
+    _lastPeakLine = "";
+    _lastPeakWidth = 0;
+    _lastMenuNoticeWidth = 0;
     _menuButtonLocked = -1; /* so is the menu chip, in whichever state it is now */
     _calDrawn = false;      /* and the calibration page, when it next runs */
     _calDrawnStep = 0xFF;
+}
+
+/* Arduino_GFX::fillArc() folds both angles into 0..360 with fmodf and then asks
+ * writeFillArcHelper(), whose "reversed" test (start + 180 < end, or end < start with
+ * start < end + 180) flips the sector it fills. A 135 -> 405 degree sweep therefore came
+ * out as the 90 degree wedge between 45 and 135 instead of the 270 degree ring, which is
+ * why the ring track was invisible: it was drawn in COL_TRACK, a near black, in the one
+ * place nobody looks. Pieces shorter than 180 degrees never trip that test, and they
+ * overlap by a tenth of a degree so no seam is left between them. */
+void TrainerDisplay::fillArcSafe(float start, float end, uint16_t color)
+{
+    const float kMaxSpan = 170.0f;
+    while (end - start > kMaxSpan)
+    {
+        _gfx->fillArc(CX, CY, R_OUT, R_IN, start, start + kMaxSpan, color);
+        start += kMaxSpan - 0.1f;
+    }
+    if (end - start > 0.05f)
+    {
+        _gfx->fillArc(CX, CY, R_OUT, R_IN, start, end, color);
+    }
 }
 
 void TrainerDisplay::drawGauge(float gauge, bool inZone)
@@ -267,7 +270,7 @@ void TrainerDisplay::drawGauge(float gauge, bool inZone)
     if (inZone != _drawnInZone)
     {
         /* The colour changed, so the whole arc has to be repainted. */
-        _gfx->fillArc(CX, CY, R_OUT, R_IN, GAUGE_START, GAUGE_START + GAUGE_SWEEP - ANGLE_EPSILON, COL_TRACK);
+        fillArcSafe(GAUGE_START, GAUGE_START + GAUGE_SWEEP - ANGLE_EPSILON, COL_TRACK);
         _drawnGauge = 0.0f;
         _drawnInZone = inZone;
     }
@@ -281,7 +284,7 @@ void TrainerDisplay::drawGauge(float gauge, bool inZone)
         const float span = targetAngle - fromAngle;
         if (span > ANGLE_EPSILON)
         {
-            _gfx->fillArc(CX, CY, R_OUT, R_IN, fromAngle, targetAngle, color);
+            fillArcSafe(fromAngle, targetAngle, color);
         }
     }
     else if (target < _drawnGauge - 0.0005f)
@@ -293,10 +296,10 @@ void TrainerDisplay::drawGauge(float gauge, bool inZone)
         const float oldAngle = GAUGE_START + GAUGE_SWEEP * _drawnGauge;
         if ((oldAngle - newAngle) > ANGLE_EPSILON)
         {
-            _gfx->fillArc(CX, CY, R_OUT, R_IN, newAngle - GAUGE_SEAM, oldAngle + GAUGE_SEAM, COL_TRACK);
+            fillArcSafe(newAngle - GAUGE_SEAM, oldAngle + GAUGE_SEAM, COL_TRACK);
             if ((newAngle - GAUGE_START) > ANGLE_EPSILON)
             {
-                _gfx->fillArc(CX, CY, R_OUT, R_IN, newAngle - GAUGE_SEAM, newAngle, color);
+                fillArcSafe(newAngle - GAUGE_SEAM, newAngle, color);
             }
         }
     }
@@ -974,6 +977,33 @@ void TrainerDisplay::drawCalibration(const TrainerScreen &screen)
     }
 }
 
+void TrainerDisplay::panelTest(const char *tag)
+{
+    if (!_present)
+    {
+        Serial.printf("[pt] %s: panel not present\n", tag);
+        return;
+    }
+    Serial.printf("[pt] %s: red\n", tag);
+    _gfx->fillScreen(0xF800);
+    delay(1200);
+    Serial.printf("[pt] %s: bars\n", tag);
+    _gfx->fillScreen(0x0000);
+    const uint16_t bars[6] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x07FF, 0xFD20};
+    for (int i = 0; i < 6; i++)
+    {
+        _gfx->fillRect(0, i * 40, 466, 40, bars[i]);
+    }
+    _gfx->drawRect(0, 0, 466, 466, 0xFFFF);
+    _gfx->setTextColor(0xFFFF);
+    _gfx->setTextSize(5);
+    _gfx->setCursor(150, 220);
+    _gfx->print(tag);
+    delay(2000);
+    _valid = false;
+    Serial.printf("[pt] %s: done\n", tag);
+}
+
 void TrainerDisplay::render(const TrainerScreen &screen)
 {
     if (!_present)
@@ -993,6 +1023,18 @@ void TrainerDisplay::render(const TrainerScreen &screen)
      * PSRAM, one after the other, before anything reaches the glass. */
     drawStatic();
     _valid = true;
+
+    {
+        static uint32_t markerFrames = 0;
+        if (markerFrames < 3)
+        {
+            Serial.printf("[display] frame %u centre %d,%d gauge %.1f fx %d menu %d cal %d text %04X accent %04X dim %04X\n",
+                          (unsigned)markerFrames, (int)CX, (int)CY, (double)screen.gauge,
+                          (int)screen.fx, (int)screen.menuOpen, (int)screen.calStep,
+                          (unsigned)COL_TEXT, (unsigned)COL_ACCENT, (unsigned)COL_DIM);
+            markerFrames++;
+        }
+    }
 
     /* An animation owns the whole panel while it runs. It ends on its own clock, and
      * when it does, the static frame and every text box are drawn again from scratch:

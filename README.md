@@ -1,8 +1,8 @@
 # DTT-Trainer
 
 A deepthroat trainer with a live depth readout, built on the Waveshare
-**ESP32-S3-Touch-LCD-1.85** (SKU 28514, touch) round display board and a
-**VL53L4CD** time-of-flight sensor.
+**ESP32-S3-Touch-AMOLED-1.32** round display board and a **VL53L4CD**
+time-of-flight sensor.
 
 > The earlier LilyGo T-RGB board is retired. Its firmware is frozen on branch
 > `t-rgb-legacy` (tag `t-rgb-0.41.0`) and is not built from this tree any more.
@@ -44,40 +44,49 @@ the device in access point mode on the first start).
 
 | Part | Detail |
 | --- | --- |
-| Board | Waveshare ESP32-S3-Touch-LCD-1.85 (SKU 28514, touch): ESP32-S3R8, 16 MB flash, 8 MB PSRAM, ST77916 360x360 panel over QSPI, CST816 touch, TCA9554 I/O expander, PCM5101 audio DAC, TF card slot |
-| Sensor | VL53L4CD time-of-flight distance sensor breakout (0x29 on I2C), 3.3 V. The driver is not written yet; `src/TrainerSensor.h` holds the interface and reports the sensor as missing |
-| Power | USB-C, or the on-board battery connector (the panel shows nothing about the cell; the web UI reports it) |
+| Board | Waveshare ESP32-S3-Touch-AMOLED-1.32: ESP32-S3R8, 8 MB flash, 8 MB PSRAM, CO5300 466x466 AMOLED over QSPI at 80 MHz, CST820 touch, ES8311 audio codec, GPIO18 power latch, battery ADC, PWR and BOOT buttons (no reset button) |
+| Sensor | VL53L4CD time-of-flight distance sensor on the 12-pin header bus (0x29), 3.3 V |
+| Power | USB-C, or the on-board battery connector |
 | Optional | 3D printed bracket to hold the sensor at the reference plane (see [Roadmap](#roadmap)) |
 
-Only the touch variant is supported: the non-touch SKU has no CST816 and no
-touch reset line on the expander.
+The board has no I/O expander, no TF card slot and no reset button: a reset is a
+power cycle, and audio comes from LittleFS in flash rather than from a card. Pins
+and panel init are in `src/TrainerBoardAmoled132.h`; `docs/hardware-amoled-132.md`
+records where each number came from.
 
 ### Which sensor, exactly
 
-The board carries a **VL53L4CD**: 1 to 1300 mm, 18 degree field of view, I2C
-address 0x29 on the external header bus. Its driver is the next piece of work.
-Until it lands, `src/TrainerSensor.h` keeps the interface the trainer code uses
-and reports the sensor as missing: no I2C traffic, no samples, and the panel
-footer says so.
+A **VL53L4CD**: 1 to 1300 mm, 18 degree field of view, I2C address 0x29 on the
+12-pin header bus. The board itself carries no ranging chip - its documentation
+lists the panel, the touch controller and the audio codec, and nothing else - so
+the 0x29 device is the external sensor.
+
+Test the part with register `0x010F`, which reads `0xEBAA` on a VL53L4CD. Do not
+use register `0x000`: on this part that is `SOFT_RESET` and returns a device-info
+block, so a VL6180X-style model-ID probe there reports nonsense.
+
+Past 1.3 m the part still returns a distance but flags the sample
+(`range status 4`). The firmware rejects those samples and the serial status line
+shows both numbers, `range -1/1739 mm`: no usable range, 1739 mm measured.
 
 ## Wiring
 
-The sensor goes on the external header bus, which the expander (0x20), the RTC
-(0x51) and the IMU (0x6A) already share. Touch is on its own bus (GPIO 1 / 3) and
-must not be moved to the header pins:
+The sensor goes on the 12-pin header bus, which the touch controller (0x15) and
+the audio codec (0x18) also use:
 
 | Sensor | Board | Note |
 | --- | --- | --- |
 | VIN / 3V3 | 3V3 | 3.3 V only; do not feed the sensor from 5 V |
 | GND | GND | |
-| SDA | GPIO 11 | header bus, shared with the expander, RTC and IMU |
-| SCL | GPIO 10 | header bus, shared with the expander, RTC and IMU |
+| SDA | GPIO 47 | header bus, shared with the CST820 and the ES8311 |
+| SCL | GPIO 48 | header bus, shared with the CST820 and the ES8311 |
 | (no other pin) | | the sensor has no interrupt line in this design |
 
-There is nothing to configure: 0x29 does not collide with the expander (0x20), the
-RTC (0x51) or the IMU (0x6A). The firmware polls the sensor and the expander from
-one task, because the Arduino `Wire` library has no locking and two tasks on one
-bus corrupt each other's transactions.
+There is nothing to configure: 0x29 collides with nothing on the bus. The firmware
+polls the sensor and the touch controller from one task, because the Arduino
+`Wire` library has no locking and two tasks on one bus corrupt each other's
+transactions. The driver retries detection every 5 s, so a sensor connected after
+boot starts to work without a reset.
 
 Resolution: the sensor reports whole millimetres, one sample per 25 ms, and the
 firmware smooths the value with a filter whose time constant is a setting
@@ -106,24 +115,29 @@ The first time, the board is programmed over USB from a browser. Nothing needs t
 be installed.
 
 1. Build the firmware, or take the merged image from a release:
-   `build/merged/DTT-Trainer_waveshare-185_0-52-0_webflash.bin`
+   `build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin`
 2. Open <https://espressif.github.io/esptool-js/> (or any other ESP Web Tools
    page) in Chrome, Edge or Opera.
 3. Connect the board with a USB-C cable, press **Connect** and pick the serial
    port (on Linux `/dev/ttyACM0`, on Windows a `COM` port).
 4. Select the `..._webflash.bin` file and press **Program**.
-5. If the port never appears, put the board in download mode: hold **BOOT**, tap
-   **RST**, release **RST**, then release **BOOT**.
+5. The board has no reset button. If a port never appears, put the board in
+   download mode: hold **BOOT**, unplug the USB cable, plug it back in, then
+   release **BOOT**.
 
 After the flash the board restarts and has no WiFi credentials, so it comes up as
 an access point:
 
 | | |
 | --- | --- |
-| Network | `DTT-Trainer-<id>` |
-| Password | `dtt-trainer` |
+| Network | `ESP32-SvelteKit-<last 12 hex of the WiFi MAC>` |
+| Password | `esp-sveltekit` (the framework default, `FACTORY_AP_PASSWORD`) |
 | Address | <http://192.168.4.1> |
 | Login | `admin` / `admin` |
+
+The password is the framework default until the AP settings are changed; if
+`esp-sveltekit` is refused, the AP password was set earlier and the form at
+<http://192.168.4.1/#/wifi> needs entering over the station address instead.
 
 Join that network, open the address, log in, and set the WiFi credentials on
 **WiFi → WiFi Station**. The device then joins the network and is reachable at
@@ -141,17 +155,25 @@ network that other people use.
 
 ## Every flash after that: the network
 
-With `FT_UPLOAD_FIRMWARE=1` the device updates itself over HTTP; there is no
-espota and no ArduinoOTA in this firmware.
-
-From the browser: **System → Update**, choose
-`build/release/DTT-Trainer_waveshare-185_0-52-0.bin`, upload. The device reports progress
-and reboots by itself.
-
-From the command line:
+This project flashes over the USB serial line, always. The network path exists in
+the framework (`FT_UPLOAD_FIRMWARE=1`) but the trainer does not use it: an HTTP
+update leaves the running system on the old image when the transfer fails late,
+and the serial line is the path that always works. There is no espota and no
+ArduinoOTA in this firmware.
 
 ```sh
-scripts/ota-upload.py --device <ip> build/release/DTT-Trainer_waveshare-185_0-52-0.bin
+esptool --chip esp32s3 -p /dev/ttyACM0 -b 460800 write_flash 0x0 \
+    build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin
+```
+
+The merged image starts at 0x0 and carries the bootloader, the partition table
+and the application, so one command is the whole device.
+
+The framework's HTTP update page (**System → Update**) and `scripts/ota-upload.py`
+still work if a network flash is ever wanted:
+
+```sh
+scripts/ota-upload.py --device <ip> build/release/DTT-Trainer_amoled-132_<version>.bin
 scripts/ota-upload.py --device <ip> --check      # login and report the running build only
 ```
 
@@ -164,7 +186,7 @@ fault.
 
 ## WiFi range
 
-The radio of this board is its weakest part: a small printed antenna on a 480x480
+The radio of this board is its weakest part: a small printed antenna on a 466x466
 display board. Software cannot put an antenna back, but four settings decide how
 much of the link budget is used, and this firmware sets all four:
 
@@ -236,9 +258,9 @@ the panel reads its picture out of PSRAM and a flash erase stops that memory.
 ## Build from source
 
 ```sh
-pio run -e waveshare-185            # firmware + front end, ~4 minutes the first time
-pio run -e waveshare-185 -t size    # flash and RAM budget
-pio run -e waveshare-185 -t upload  # over USB
+pio run -e amoled-132               # firmware + front end, ~90 s the first time
+pio run -e amoled-132 -t size       # flash and RAM budget
+pio run -e amoled-132 -t upload     # over USB
 pio device list             # serial ports
 ```
 
@@ -246,8 +268,8 @@ Artifacts of a successful build:
 
 | File | Use |
 | --- | --- |
-| `build/merged/DTT-Trainer_waveshare-185_0-52-0_webflash.bin` | ESP Web Tools, the whole device in one file |
-| `build/release/DTT-Trainer_waveshare-185_0-52-0.bin` (+ `.md5`) | OTA from the browser or with `scripts/ota-upload.py` |
+| `build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin` | ESP Web Tools or `esptool write_flash 0x0`, the whole device in one file |
+| `build/release/DTT-Trainer_amoled-132_<version>.bin` (+ `.md5`) | the application alone, for an HTTP update |
 | `lib/framework/WWWData.h` | the gzipped front end, embedded in the binary |
 
 The front end is rebuilt by `scripts/build_interface.py` when a file under
@@ -280,9 +302,10 @@ configuration.
 | Tap | start a session. A tap during a session ends it and stores its totals |
 | Long press (1.5 s) | set the zero reference at the distance in front of the sensor |
 
-The touch controller (CST820) is driven by this project's own driver: it is reset
-through the XL9535 expander, because the board has no free pin for it. If the web
-UI says the touch is *not found*, the panel still works; use the UI.
+The touch controller (CST820) is driven by this project's own driver. It pulses
+the chip's reset on GPIO 7 and answers at 0x15 on the shared bus; the chip on this
+board reports id 0xB7. If the web UI says the touch is *not found*, the panel still
+works; use the UI.
 
 ### Web UI
 
@@ -444,7 +467,7 @@ because it is built on ESP32-SvelteKit, which is LGPL-3.0 (see `LICENSE`).
 | [GFX Library for Arduino](https://github.com/moononournation/Arduino_GFX) | MIT | the ST7701S RGB panel and the drawing primitives |
 | [Adafruit_VL6180X](https://github.com/adafruit/Adafruit_VL6180X) | MIT | sensor detection and the VL6180X tuning registers |
 | [Adafruit GFX](https://github.com/adafruit/Adafruit-GFX-Library) FreeSans fonts | BSD | the two fonts on the panel (`src/fonts/`, license next to them) |
-| [Waveshare ESP32-S3-Touch-LCD-1.85 demo](https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.85) | vendor demo, see docs/hardware-waveshare-185.md | the panel init sequence, the pin map and the expander wiring this port is based on |
+| [Waveshare ESP32-S3-Touch-AMOLED-1.32 demo](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.32) | vendor demo, see docs/hardware-amoled-132.md | the panel init sequence and the pin map this port is based on |
 
 The trainer this project is named after is
 [Research and Desire's Open Source Deepthroat Trainer](https://www.researchanddesire.com/products/deepthroat-trainer),

@@ -1,15 +1,15 @@
 #pragma once
 
 /*
- *   CST820 / CST816 capacitive touch on the T-RGB.
+ *   CST820 capacitive touch on the AMOLED-1.32 board.
  *
- *   The touch controller shares the I2C bus with the sensor and the expander
- *   expander, and it must be polled from the same task as the sensor: the
- *   Arduino Wire library has no locking, so two tasks on one bus corrupt each
- *   other's transactions.
+ *   The touch controller shares the I2C bus with the distance sensor and the
+ *   IMU, and it must be polled from the same task as the sensor: the Arduino
+ *   Wire library has no locking, so two tasks on one bus corrupt each other's
+ *   transactions.
  *
- *   The controller is reset through the TCA9554 expander (EXIO1), because the
- *   T-RGB has no free ESP32 pin for it. GPIO1 is the interrupt line.
+ *   The controller has its own reset GPIO (TRAINER_TOUCH_RST) and its own
+ *   interrupt line (TRAINER_TOUCH_IRQ).
  *
  *   Two behaviours of this chip family shape the driver:
  *
@@ -17,9 +17,9 @@
  *      and a sleeping chip stops answering I2C. Every poll of a sleeping chip is
  *      a NACK, and the ESP32 core logs five error lines per NACK, so a plain
  *      12 Hz poll fills the serial port with noise and hides everything else.
- *      This driver notices the sleep, wakes the controller with a reset through
- *      the expander, and keeps quiet while it is asleep.
- *   2. The interrupt line (GPIO1) goes low for a touch, so the I2C traffic is
+ *      This driver notices the sleep, wakes the controller with a reset on its
+ *      reset line, and keeps quiet while it is asleep.
+ *   2. The interrupt line goes low for a touch, so the I2C traffic is
  *      gated on it. A slow poll stays in place as a fallback for a board whose
  *      interrupt line is not connected.
  *
@@ -45,9 +45,8 @@ public:
         longPress
     };
 
-    /* xl9535 may be null: then the controller is used without a reset, which
-     * works on a board that has just powered up. The concrete expander type is
-     * used, not the Arduino_DataBus base: the base class has no pinMode(). */
+    /* The controller is reset on its own GPIO, so no external expander handle is
+     * needed: begin() pulses the line itself before the first probe. */
     bool begin(TwoWire &wire, uint8_t address = TRAINER_TOUCH_ADDR);
 
     /* One non-blocking read of the controller, gated on the interrupt line. */

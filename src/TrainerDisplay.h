@@ -1,11 +1,12 @@
 #pragma once
 
 /*
- *   Round trainer display on the Waveshare 1.85 (ST77916, 360x360, QSPI).
+ *   Round trainer display on the Waveshare AMOLED-1.32 (CO5300, 466x466, QSPI).
  *
  *   The panel owns its own GRAM behind QSPI, so the drawing goes straight into
- *   it: there is no PSRAM canvas and no RGB scanout to tear. The reset line is
- *   on the TCA9554 expander, which TrainerDisplay::begin() brings up first.
+ *   it: there is no PSRAM canvas and no RGB scanout to tear. The reset line is a
+ *   plain GPIO (8) and there is no backlight pin - an AMOLED sets its brightness
+ *   through the panel's own register.
  *
  *   Drawing is still incremental on purpose: a full repaint at 10 Hz costs more
  *   than the changed regions do.
@@ -19,7 +20,6 @@
 #include <Arduino_GFX_Library.h>
 
 #include "TrainerConfig.h"
-#include "TrainerExpander.h"
 #include "trainer_math.h"
 
 struct TrainerScreen
@@ -94,8 +94,8 @@ struct TrainerScreen
 class TrainerDisplay
 {
 public:
-    /* Builds the panel and the backlight. Returns false when the expander or
-     * the panel did not answer; the firmware then runs headless. */
+    /* Builds the panel. Returns false when the panel did not answer; the
+     * firmware then runs headless. */
     bool begin();
 
     /* Read-only access to the panel's own framebuffer, for the /rest/frame crop dump. It exists
@@ -117,6 +117,14 @@ public:
      * painted. */
     void render(const TrainerScreen &screen);
 
+    /* fillArc() in this library draws the sector on the other side of the line once
+     * the span passes 180 degrees, so a long sweep is drawn in pieces. */
+    void fillArcSafe(float start, float end, uint16_t color);
+
+    /* BRING-UP (temporary): paints a known pattern so a blank panel can be blamed on the
+     * panel path or on the trainer state, not guessed at. Remove with the port. */
+    void panelTest(const char *tag);
+
     /* Repaints everything on the next render() call. Needed after a unit change
      * or a session reset, when the whole layout shifts. */
     void invalidate() { _valid = false; }
@@ -125,11 +133,6 @@ public:
      * It is not always (240, 240): the window is glued on by hand, and a window 15 px off
      * is obvious on a ring this close to the edge. A change repaints the whole panel. */
     static void setCentre(int16_t x, int16_t y);
-
-    /* The TCA9554 that holds this board's LCD reset, touch reset and card line. It is
-     * brought up in begin(), because the panel cannot be released without it. */
-    TrainerExpander *expander() { return &_expander; }
-    TrainerExpander _expander;
 
     uint32_t frames() const { return _frames; }
 
@@ -175,12 +178,12 @@ private:
     /* One data bus into the panel's own GRAM. No RGB panel object, and no PSRAM
      * canvas either: the panel holds the frame and the drawing writes straight into it. */
     Arduino_DataBus *_qspi = nullptr;
-    Arduino_ST77916 *_panel = nullptr;
+    Arduino_CO5300 *_panel = nullptr;
     /* The canvas when there is one, which is the normal case, otherwise the panel itself: every
      * draw call goes through _gfx. _display is the panel underneath, which only the framebuffer
      * dump needs. */
     Arduino_GFX *_gfx = nullptr;
-    Arduino_ST77916 *_display = nullptr;
+    Arduino_CO5300 *_display = nullptr;
 
     bool _present = false;
     bool _valid = false;

@@ -11,9 +11,9 @@
  *     core 0: ESP32-SvelteKit (WiFi, HTTP, WebSocket, the web server)
  *     core 1: trainerTask (sensor, session, touch) and displayTask (panel)
  *
- *   Only ONE task touches each I2C bus: the sensor and the panel's TCA9554
- *   expander share the header bus, the touch controller has its own, and the
- *   Arduino Wire library has no locking. That task is trainerTask.
+ *   Only ONE task touches the I2C bus: the sensor, the touch controller and the
+ *   IMU share it on this board, and the Arduino Wire library has no locking.
+ *   That task is trainerTask.
  *
  *   Every rule that turns a distance into a depth, a level and a hold lives in
  *   src/trainer_math.h and is tested on the host (test/host/run.sh).
@@ -22,6 +22,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
+#include <LittleFS.h>
 #include <esp_log.h>
 #include <esp_wifi.h>
 
@@ -154,7 +155,12 @@ static void applyColours()
     const TrainerColours fallback;
     TrainerColours wanted = fallback;
     trainer::parseHexColour(cfg().colour_bg, &wanted.bg, fallback.bg);
-    trainer::parseHexColour(cfg().colour_track, &wanted.track, fallback.track);
+    /* The track shipped as #202020, a value chosen against the LCD panel. On the AMOLED
+     * that is the same grey as the black background, so a unit that still carries it gets
+     * the readable default instead. Any other stored value is the operator's own and is
+     * left exactly as it is. */
+    const char *trackHex = (strcmp(cfg().colour_track, "#202020") == 0) ? "#383838" : cfg().colour_track;
+    trainer::parseHexColour(trackHex, &wanted.track, fallback.track);
     trainer::parseHexColour(cfg().colour_accent, &wanted.accent, fallback.accent);
     trainer::parseHexColour(cfg().colour_zone, &wanted.zone, fallback.zone);
     trainer::parseHexColour(cfg().colour_done, &wanted.done, fallback.done);
@@ -318,7 +324,7 @@ static void refreshSettings(bool invalidateDisplay)
 
 static float readBatteryVolts()
 {
-    /* 100k/100k divider on the board, so the pin sees half the cell voltage.
+    /* 1:2 divider on the board, so the pin sees half the cell voltage.
      * While USB is connected the reading is the charging voltage and means
      * nothing; the UI says so. */
     const uint32_t millivolts = analogReadMilliVolts(TRAINER_BAT_ADC_PIN);
@@ -596,17 +602,21 @@ static void i2cBusScan()
             continue;
         }
         const char *who = "";
-        if (address == TRAINER_EXPANDER_ADDR)
+        if (address == TRAINER_SENSOR_ADDR)
         {
-            who = " TCA9554 (panel/touch/card expander)";
-        }
-        else if (address == TRAINER_SENSOR_ADDR)
-        {
-            who = " VL53L4CD (distance sensor)";
+            who = " VL53L4CD (distance sensor, header)";
         }
         else if (address == TRAINER_TOUCH_ADDR)
         {
-            who = " CST816 (touch)";
+            who = " CST820 (touch)";
+        }
+        else if (address == 0x6A)
+        {
+            who = " QMI8658 (IMU)";
+        }
+        else if (address == 0x18)
+        {
+            who = " ES8311 (audio codec)";
         }
         else if (address == 0x38)
         {
@@ -642,10 +652,13 @@ static void printStatusLine()
     char sensorText[80];
     if (sensor.present())
     {
-        snprintf(sensorText, sizeof(sensorText), "%s 0x%02X %s range %d mm depth %d mm",
-                 sensor.modelName(), sensor.modelId(), sensor.modeName(),
+        /* The raw number is what the chip measured even when it rejected the sample
+         * (status 4 past 1.3 m, for one), which is the only way to tell a sensor that
+         * sees nothing from one that sees too far. */
+        snprintf(sensorText, sizeof(sensorText), "%s 0x%04X %s range %d/%d mm depth %d mm",
+                 sensor.modelName(), (unsigned)sensor.modelId(), sensor.modeName(),
                  (int)lroundf(trainer::rangeIsUsable(sensor.rangeMm()) ? sensor.rangeMm() : -1.0f),
-                 (int)lroundf(depthMm));
+                 (int)lroundf(sensor.rawRangeMm()), (int)lroundf(depthMm));
     }
     else
     {
@@ -1906,6 +1919,14 @@ void displayTask(void *pvParameters)
 
         display.render(screen);
 
+        /* BRING-UP (temporary): the same pattern from inside the display task, which is
+         * where every real frame is drawn. */
+        static uint32_t taskFrames = 0;
+        if (++taskFrames == 40)
+        {
+            display.panelTest("TASK");
+        }
+
         vTaskDelayUntil(&lastWake, period);
     }
 }
@@ -1925,31 +1946,31 @@ void setup()
     esp_log_level_set("Wire", ESP_LOG_NONE);
     esp_log_level_set("esp32-hal-i2c-ng", ESP_LOG_NONE);
 
-    /* --- the panel first: it brings up the I2C bus the sensor and the touch
-     * controller need. --- */
-    /* The bus first, then a look at who answers on it: the sensor, the touch
-     * controller and the panel's expander all live on that one bus. */
+    /* The power latch first: without it the board runs from USB while the panel, the
+     * touch controller and every I2C part stay unpowered. The vendor demo's first act
+     * in setup() is the same line. */
+    pinMode(TRAINER_POWER_LATCH, OUTPUT);
+    digitalWrite(TRAINER_POWER_LATCH, HIGH);
+    pinMode(TRAINER_POWER_KEY, INPUT_PULLUP);
+    delay(50);
+
+    /* One bus carries the sensor, the touch controller and the IMU. */
     Wire.begin(TRAINER_I2C_SDA, TRAINER_I2C_SCL, TRAINER_I2C_SPEED);
     i2cBusScan();
 
     display.begin();
+    display.panelTest("SETUP");
 
     Wire.setClock(TRAINER_I2C_SPEED);
     sensor.begin(Wire);
-    /* Touch has its own bus (SDA 1 / SCL 3) and its reset line is on the TCA9554, which
-     * display.begin() brought up. It is pulsed here, before the controller is probed,
-     * because the CST816 holds its last state through a warm reset. */
-    Wire1.begin(TRAINER_TOUCH_SDA, TRAINER_TOUCH_SCL, TRAINER_I2C_SPEED);
-    Wire1.setClock(TRAINER_I2C_SPEED);
-    if (display.expander()->present())
-    {
-        display.expander()->pulse(TRAINER_EXP_TP_RST, 10, 50);
-    }
-    touch.begin(Wire1);
 
-    Serial.printf("[trainer] display %s, sensor %s (id 0x%02X) %s, touch %s\n",
+    /* The touch controller is on the same bus now, and its reset is a GPIO the driver
+     * pulses before it probes. */
+    touch.begin(Wire);
+
+    Serial.printf("[trainer] display %s, sensor %s (id 0x%04X) %s, touch %s\n",
                   display.present() ? "ok" : "MISSING",
-                  sensor.present() ? sensor.modelName() : "MISSING", sensor.modelId(),
+                  sensor.present() ? sensor.modelName() : "MISSING", (unsigned)sensor.modelId(),
                   sensor.present() ? sensor.modeName() : "-",
                   touch.present() ? "ok" : "MISSING");
 
@@ -1958,6 +1979,15 @@ void setup()
     bootRadioScan();
 
     esp32sveltekit.setMDNSAppName("DTT Trainer");
+    /* A unit that never had a filesystem carries an unformatted partition, and the
+     * framework's mount then fails with "Corrupted dir pair at {0x0, 0x1}". Formatting
+     * here costs nothing when the partition is already valid and gives the settings
+     * store - and later the audio files - somewhere to live. */
+    if (!LittleFS.begin(true))
+    {
+        Serial.println("[fs] LittleFS did not mount, even after a format");
+    }
+
     esp32sveltekit.begin();
 
     /* Needs WiFi up for infra mode. Reads stored config; does nothing when no party is on. */

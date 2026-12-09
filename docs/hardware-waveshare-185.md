@@ -1,5 +1,9 @@
 # Hardware record — DTT-Trainer board and sensor map
 
+> **Superseded 9 Dec 2026.** This records the Waveshare ESP32-S3-Touch-LCD-1.85, which is
+> retired: its panel init never settled. The current board is the AMOLED-1.32, documented in
+> `docs/hardware-amoled-132.md`. Keep this file for the pin map and vendor links only.
+
 Verified sources are named per section. Everything here is a fact from the vendor
 documentation, not an inference, unless a line says otherwise.
 

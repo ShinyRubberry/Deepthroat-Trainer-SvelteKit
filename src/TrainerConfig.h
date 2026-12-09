@@ -2,19 +2,18 @@
 
 /*
  *   Board and build configuration for the DTT-Trainer on the Waveshare
- *   ESP32-S3-Touch-LCD-1.85 (SKU 28514, touch version).
+ *   ESP32-S3-Touch-AMOLED-1.32.
  *
- *   Every pin, panel and expander fact comes from TrainerBoardWaveshare185.h,
- *   which is the vendor demo's own table; docs/hardware-waveshare-185.md records
- *   where each number came from and where the wiki table disagrees. The LilyGo
- *   T-RGB board is frozen on branch t-rgb-legacy (tag t-rgb-0.41.0): this tree
- *   builds one board.
+ *   Every pin, panel and power fact comes from TrainerBoardAmoled132.h, which is
+ *   the vendor demo's own table; the LilyGo T-RGB and the earlier LCD-1.85 target
+ *   are frozen on branch t-rgb-legacy (tag t-rgb-0.41.0): this tree builds one
+ *   board.
  *
  *   What this header carries is everything the board does not decide: the
  *   palette, the sample rates, the session and sensor behaviour, and the radio
  *   settings.
  */
-#include "TrainerBoardWaveshare185.h"
+#include "TrainerBoardAmoled132.h"
 
 /* Rep mode: the depth must come back to this before the next rep can count. "Fully
  * back to 0" in practice, with room for the sensor's own noise floor. */

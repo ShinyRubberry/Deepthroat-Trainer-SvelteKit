@@ -89,7 +89,7 @@ public:
      * directly. The defaults are the colours the panel shipped with, converted field by field, so
      * the look does not change until somebody chooses something. */
     char colour_bg[8] = "#000000";
-    char colour_track[8] = "#202020";
+    char colour_track[8] = "#383838";
     char colour_accent[8] = "#00ffff";
     char colour_zone[8] = "#00ff00";
     char colour_done[8] = "#ffffff";

@@ -96,10 +96,17 @@ bool TrainerTouch::begin(TwoWire &wire, uint8_t address)
 
 void TrainerTouch::reset()
 {
-    /* The controller's reset line is EXIO1 on the TCA9554, and the display pulses it
-     * before the touch driver is built. There is no GPIO to drive here, so a probe
-     * retry cannot reset the part itself: it re-reads the chip id and re-applies the
-     * configuration, which is what a warm controller needs. */
+    /* The controller's reset is a plain GPIO on this board, so a probe retry can cold
+     * start the part instead of only re-reading it. Same timing as the vendor demo:
+     * high, 200 ms, low, 200 ms, high, 200 ms - the CST820 needs the settle time
+     * before its first I2C access. */
+    pinMode(TRAINER_TOUCH_RST, OUTPUT);
+    digitalWrite(TRAINER_TOUCH_RST, HIGH);
+    delay(200);
+    digitalWrite(TRAINER_TOUCH_RST, LOW);
+    delay(200);
+    digitalWrite(TRAINER_TOUCH_RST, HIGH);
+    delay(200);
 }
 
 /* A reset, a chip id read and the configuration. Used at start-up and as the last
@@ -271,9 +278,8 @@ void TrainerTouch::poll()
             return;
         }
 
-        /* Asleep and still silent: reset it through the expander. The expander
-         * always answers while a sleeping controller does not, and no touch can be
-         * in flight while nothing answers. */
+        /* Asleep and still silent: cold start it on its own reset line. No touch can
+         * be in flight while nothing answers. */
         if (probe())
         {
             _asleep = false;
