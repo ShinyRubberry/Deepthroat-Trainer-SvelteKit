@@ -114,7 +114,10 @@ password, then `Authorization: Bearer <access_token>`; cookies alone answer `Una
 1. **The frame in the buffer is complete; whether the glass shows it is not verified.** Since 0.56.0
    `/rest/frame` returns real pixels, and a depth injection of 88 mm draws a full ACCENT arc over 60.7 %
    of the sweep, a complete "88", the track, PEAK, the level line, the session line, the hold bar, the
-   chip, the battery and the footer. Rendered reference: `/root/dtt-frame-0.56.2.png`. The last verdict
+   chip, the battery and the footer. A driven hold renders too: a countdown digit, `HOLD` as the unit,
+   the level line `Level 1: 40-60 mm`, `48 mm  hold 40 mm for 3.0s: 96%` and the bar filled in ACCENT
+   (21 holds counted in one run). References: `/root/dtt-frame-0.56.2.png` (88 mm, free play) and
+   `/root/dtt-frame-hold.png` (mid-hold). The last verdict
    from Basti was "it shows the umber battery and nothign" for 0.54.6, which drew straight to the panel;
    the canvas blit is new since then, so ask for one look at the glass versus that PNG.
 2. **The sensor measures but the trainer shows no depth**, because the target in front of it is at
