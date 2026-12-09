@@ -378,6 +378,7 @@ automations can do it too. All endpoints need the JWT from
 | GET | `/rest/trainerSettings` | the persisted configuration |
 | POST | `/rest/trainerSettings` | change configuration; one field is enough |
 | GET | `/rest/features` | firmware version, enabled features (no login) |
+| GET | `/rest/frame?x=&y=&w=&h=` | a crop of the panel as raw RGB565, 240x240 max (admin) |
 | WS | `/ws/events?access_token=<jwt>` | subscribe to the event `trainer` |
 
 Commands (`POST /rest/trainerState`):
@@ -390,6 +391,11 @@ Commands (`POST /rest/trainerState`):
 {"goal_level": 2}
 {"display_on": false}
 ```
+
+`goal_level` and the other commands are transient: a reboot clears them, so send the level again
+after a reset. `/rest/frame` reads the frame the firmware composed in PSRAM (the panel's own memory
+cannot be read back), so a crop always matches what the display drew; tile it with 240 px or less
+per side to cover the whole 466x466 panel.
 
 State and event fields of `/rest/trainerState` and the `trainer` event:
 
