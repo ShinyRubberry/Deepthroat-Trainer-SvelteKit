@@ -110,9 +110,44 @@ told apart from a sensor that sees nothing at all. A signal rate of 400 to 576 k
 with sigma 14 mm on that target proves the emitter, the detector and the I2C link all
 work.
 
-## 7. Open items
+## 7. The 433 MHz output on the header
+
+The shock output uses the same 12-pin header as the sensor. The complete net list,
+read from the schematic's own text layer (not from a picture of it):
+
+| Pin | Net | Pin | Net |
+| --- | --- | --- | --- |
+| 1 | GND | 7 | ESP_I2C_SCL (GPIO48) |
+| 2 | VSYS | 8 | ESP_I2C_SDA (GPIO47) |
+| 3 | VCC3V3 | 9 | D_N |
+| 4 | GP0 (GPIO0) | 10 | D_P |
+| 5 | GP1 (GPIO1) | 11 | U0TXD |
+| 6 | GP2 (GPIO2) | 12 | U0RXD |
+
+So the header offers three GPIOs, and one of them is not really spare: GP0 is the
+IO0 strap, tied to the BOOT button, so an output that pulls it at reset changes how
+the board boots. The transmitter data line goes to **GP2, pin 6**; the module is fed
+from **pin 2 VSYS** (the cell) rather than pin 3, because an OOK module draws its peak
+current in bursts and a 3V3 LDO output droops there.
+
+GP1 and GP2 are free by elimination: the vendor demo and this board layer claim
+neither, and no other net on the board reaches them. The schematic's GPIO allocation
+table was not read column by column, so this is an inference from the net list and
+not a written statement.
+
+The transmitter itself is a bare ASK/OOK module (FS1000A, WL102 class) with no chip
+of its own: the carrier is switched by the data line, and the pulse lengths come
+from the receiver family. `src/TrainerShockFrames.h` holds the five families ported
+from OpenShock's firmware (CaiXianlin, Petrainer, Petrainer 998DR, Wellturn T330,
+D80), and `src/TrainerShock.cpp` drives the line from one RMT channel at 1 MHz,
+which is how OpenShock does it and why the firmware needs no bit-banging loop.
+
+## 8. Open items
 
 - ES8311 audio: not implemented. The earlier plan of WAV files from a TF card cannot
   work on this board - there is no card slot. Audio must come from LittleFS or from
   the network, played through the ES8311.
-- The 466 px layout is drawn but not yet checked on the glass.
+- The 433 MHz path is proven as an API, not as radio: no module was on the bench, so
+  nothing has confirmed that a real receiver reacts to the frames.
+- The shocker model is unknown, so `shock_model` ships as a setting with `1`
+  (Petrainer) as the default; a wrong value is silently ignored by the receiver.

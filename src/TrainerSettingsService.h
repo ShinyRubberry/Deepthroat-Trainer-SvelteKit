@@ -107,6 +107,18 @@ public:
     float break_seconds = 0.0f;
     float break_depth_mm = 8.0f;
 
+    /* --- the 433 MHz shock output ---
+     * Off until it is switched on. The model is the receiver family: the frame format
+     * belongs to the receiver and cannot be detected. The intensity and duration caps are
+     * the safety net; no request from a game mode or from the API goes above them. */
+    bool shock_enabled = false;
+    uint8_t shock_model = 1; /* 0 caixianlin, 1 petrainer, 2 petrainer998dr, 3 t330, 4 d80 */
+    uint16_t shock_id = 1;
+    uint8_t shock_channel = 0;
+    uint8_t shock_max_intensity = 30;   /* percent */
+    uint16_t shock_max_duration_ms = 2000;
+    uint16_t shock_min_gap_ms = 500;
+
     /* The visible round window inside the 480x480 framebuffer. Basti measured the glass and asked
      * for the pair to be baked in (2 Dec 2026): the layout and the touch frame read the compiled
      * constants in TrainerConfig.h, so these two fields are a record for the web page only and no
@@ -168,6 +180,13 @@ public:
         root["display_timeout_s"] = settings.display_timeout_s;
         root["break_seconds"] = settings.break_seconds;
         root["break_depth_mm"] = settings.break_depth_mm;
+        root["shock_enabled"] = settings.shock_enabled;
+        root["shock_model"] = settings.shock_model;
+        root["shock_id"] = settings.shock_id;
+        root["shock_channel"] = settings.shock_channel;
+        root["shock_max_intensity"] = settings.shock_max_intensity;
+        root["shock_max_duration_ms"] = settings.shock_max_duration_ms;
+        root["shock_min_gap_ms"] = settings.shock_min_gap_ms;
         root["panel_centre_x"] = settings.panel_centre_x;
         root["panel_centre_y"] = settings.panel_centre_y;
 
@@ -299,6 +318,22 @@ public:
         float breakDepthMm = root["break_depth_mm"] | settings.break_depth_mm;
         breakDepthMm = constrain(breakDepthMm, 0.0f, 200.0f);
 
+        /* The shock output. The model is an index into the family list, and the caps are
+         * clamped here so a bad value in the browser cannot make a command long or strong. */
+        bool shockEnabled = root["shock_enabled"] | settings.shock_enabled;
+        int shockModel = root["shock_model"] | (int)settings.shock_model;
+        shockModel = constrain(shockModel, 0, 4);
+        int shockId = root["shock_id"] | (int)settings.shock_id;
+        shockId = constrain(shockId, 0, 65535);
+        int shockChannel = root["shock_channel"] | (int)settings.shock_channel;
+        shockChannel = constrain(shockChannel, 0, 3);
+        int shockMaxIntensity = root["shock_max_intensity"] | (int)settings.shock_max_intensity;
+        shockMaxIntensity = constrain(shockMaxIntensity, 0, 100);
+        int shockMaxDuration = root["shock_max_duration_ms"] | (int)settings.shock_max_duration_ms;
+        shockMaxDuration = constrain(shockMaxDuration, 50, 5000);
+        int shockMinGap = root["shock_min_gap_ms"] | (int)settings.shock_min_gap_ms;
+        shockMinGap = constrain(shockMinGap, 0, 10000);
+
         /* the palette: one loop, so ten colours need one copy of the same six lines */
         ColourField colourFields[] = {
             {"colour_bg", settings.colour_bg, sizeof(settings.colour_bg)},
@@ -388,6 +423,12 @@ public:
             !ladderChanged && !coloursChanged &&
             fabsf(breakSeconds - settings.break_seconds) < 0.01f &&
             fabsf(breakDepthMm - settings.break_depth_mm) < 0.01f &&
+            shockEnabled == settings.shock_enabled &&
+            shockModel == (int)settings.shock_model && shockId == (int)settings.shock_id &&
+            shockChannel == (int)settings.shock_channel &&
+            shockMaxIntensity == (int)settings.shock_max_intensity &&
+            shockMaxDuration == (int)settings.shock_max_duration_ms &&
+            shockMinGap == (int)settings.shock_min_gap_ms &&
             strcmp(praise, settings.praise) == 0)
         {
             return StateUpdateResult::UNCHANGED;
@@ -415,6 +456,13 @@ public:
         settings.display_timeout_s = (uint16_t)timeout;
         settings.break_seconds = breakSeconds;
         settings.break_depth_mm = breakDepthMm;
+        settings.shock_enabled = shockEnabled;
+        settings.shock_model = (uint8_t)shockModel;
+        settings.shock_id = (uint16_t)shockId;
+        settings.shock_channel = (uint8_t)shockChannel;
+        settings.shock_max_intensity = (uint8_t)shockMaxIntensity;
+        settings.shock_max_duration_ms = (uint16_t)shockMaxDuration;
+        settings.shock_min_gap_ms = (uint16_t)shockMinGap;
         settings.panel_centre_x = (int16_t)centreX;
         settings.panel_centre_y = (int16_t)centreY;
         settings.ladder_base = ladderBase;

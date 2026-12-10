@@ -38,6 +38,7 @@
 #include "TrainerTouch.h"
 #include "TrainerParty.h"
 #include "TrainerSensor.h"
+#include "TrainerShock.h"
 #include "trainer_math.h"
 
 #define SERIAL_BAUD_RATE 115200
@@ -45,7 +46,7 @@
 /* The framework allocates the HTTP endpoints statically, so this count must
  * cover every server.on() in the framework, in the front end data routes and in
  * this project, plus spare. */
-#define NUMBER_OF_ENDPOINTS 60
+#define NUMBER_OF_ENDPOINTS 64
 
 /* How often the browser is pushed a new state. The panel runs faster, at
  * TRAINER_DISPLAY_TASK_HZ, and reads the shared snapshot directly. */
@@ -71,6 +72,9 @@ TrainerSettingsService trainerSettingsService(&server, &esp32sveltekit);
 /* Party mode: discovery and events. Reads its own NVS config, so it starts after WiFi. */
 party::TrainerParty partyService;
 TrainerStateService trainerStateService(&server, &esp32sveltekit);
+
+/* The 433 MHz shock output. Dormant until the settings enable it. */
+shock::TrainerShock trainerShock;
 
 TrainerDisplay display;
 TrainerTouch touch;
@@ -309,6 +313,18 @@ static void refreshSettings(bool invalidateDisplay)
 
     holdTracker.retarget(cfg().hold_seconds);
     display.setBrightness(cfg().display_brightness);
+
+    /* The transmitter takes its model, its id and its caps from the settings on every
+     * change, so it cannot run with a cap that was lowered after it last looked. */
+    shock::Config shockConfig;
+    shockConfig.enabled = cfg().shock_enabled;
+    shockConfig.model = (shock::Model)cfg().shock_model;
+    shockConfig.id = cfg().shock_id;
+    shockConfig.channel = cfg().shock_channel;
+    shockConfig.max_intensity = cfg().shock_max_intensity;
+    shockConfig.max_duration_ms = cfg().shock_max_duration_ms;
+    shockConfig.min_gap_ms = cfg().shock_min_gap_ms;
+    trainerShock.applyConfig(shockConfig);
 
     /* The visible round window is not always centred on the panel, so the whole layout is
      * moved to match. setCentre decides for itself whether anything changed. Basti asked for the
@@ -1968,6 +1984,10 @@ void setup()
      * pulses before it probes. */
     touch.begin(Wire);
 
+    /* The 433 MHz output owns one header pin. It starts before the settings are loaded,
+     * so it is enabled and configured by the first refreshSettings(). */
+    trainerShock.begin(TRAINER_SHOCK_TX_PIN);
+
     Serial.printf("[trainer] display %s, sensor %s (id 0x%04X) %s, touch %s\n",
                   display.present() ? "ok" : "MISSING",
                   sensor.present() ? sensor.modelName() : "MISSING", (unsigned)sensor.modelId(),
@@ -2172,6 +2192,59 @@ void setup()
             if (!partyService.inject(body.c_str()))
                 return request->reply(400, "text/plain", "need kind and name");
             return request->reply(202, "application/json", "{\"queued\":true}");
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    /* ------------------------------------------------------------ /rest/shock -------
+     * The 433 MHz output. A game mode calls trainerShock.fire() directly; this is the same
+     * door over HTTP, so a script, a phone or the party layer can drive it without a
+     * firmware change. The model, the receiver id and the caps live in the settings, so
+     * they are not part of a fire request. */
+    esp32sveltekit.getServer()->on("/rest/shock", HTTP_GET,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            String body = trainerShock.statusJson();
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    esp32sveltekit.getServer()->on("/rest/shock/fire", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            JsonDocument doc;
+            if (deserializeJson(doc, request->body()) != DeserializationError::Ok)
+            {
+                return request->reply(400, "text/plain", "bad json");
+            }
+
+            shock::Cmd cmd = shock::Cmd::Shock;
+            if (!shock::cmdFromName(doc["type"] | "shock", cmd))
+            {
+                return request->reply(400, "text/plain", "type is shock, vibrate, sound or stop");
+            }
+
+            int intensity = doc["intensity"] | 0;
+            intensity = constrain(intensity, 0, 100);
+            int durationMs = doc["duration_ms"] | 300;
+            durationMs = constrain(durationMs, 0, (int)shock::kHardMaxDurationMs);
+
+            String why;
+            const int status = trainerShock.fire(cmd, (uint8_t)intensity, (uint16_t)durationMs, why);
+            if (status != 0)
+            {
+                JsonDocument error;
+                error["error"] = why;
+                error["status"] = status;
+                String body;
+                serializeJson(error, body);
+                return request->reply(status, "application/json", body.c_str());
+            }
+            return request->reply(200, "application/json", "{\"queued\":true}");
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    esp32sveltekit.getServer()->on("/rest/shock/stop", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            trainerShock.stopAll();
+            return request->reply(200, "application/json", "{\"stopped\":true}");
         }, AuthenticationPredicates::IS_ADMIN));
 
     /* The cached copy must exist before the tasks start. */

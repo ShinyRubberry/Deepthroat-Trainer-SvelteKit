@@ -379,6 +379,9 @@ automations can do it too. All endpoints need the JWT from
 | POST | `/rest/trainerSettings` | change configuration; one field is enough |
 | GET | `/rest/features` | firmware version, enabled features (no login) |
 | GET | `/rest/frame?x=&y=&w=&h=` | a crop of the panel as raw RGB565, 240x240 max (admin) |
+| GET | `/rest/shock` | the 433 MHz output: model, caps, pin, frame count, last refusal |
+| POST | `/rest/shock/fire` | `{"type": "shock", "intensity": 40, "duration_ms": 300}` (admin) |
+| POST | `/rest/shock/stop` | drop the queue and send the zero-intensity terminator (admin) |
 | WS | `/ws/events?access_token=<jwt>` | subscribe to the event `trainer` |
 
 Commands (`POST /rest/trainerState`):
@@ -414,15 +417,60 @@ The event socket is the efficient way to follow a session: subscribe to `trainer
 and the device pushes the state when something really changed (at most 5 times per
 second), instead of a client polling.
 
+## The 433 MHz output
+
+The board can drive a shock collar's receiver through a raw OOK transmitter module
+(FS1000A, WL102 or the like). The module takes one data line; the frame format is
+the receiver's, so the firmware carries the encoders of five remote families.
+
+Wiring, on the 12 pin header:
+
+| Module | Header pin | Note |
+| --- | --- | --- |
+| DATA | pin 6, `GP2` | GPIO2, driven by the RMT peripheral |
+| VCC | pin 2, `VSYS` | the cell; better peak current than 3V3, so better range |
+| GND | pin 1, `GND` | |
+| ANT | - | 17 cm of wire is a quarter wave at 433 MHz |
+
+GP0 (pin 4) is the IO0 strap shared with the BOOT button and is not used. GP1
+(pin 5) is free as well; the pin is set by `TRAINER_SHOCK_TX_PIN` in
+`src/TrainerBoardAmoled132.h`.
+
+The output is **off by default** and stays off until `shock_enabled` is set. These
+settings are the whole control surface:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `shock_enabled` | `false` | the master switch; a refused command answers 409 |
+| `shock_model` | `1` | `0` caixianlin, `1` petrainer, `2` petrainer998dr, `3` t330, `4` d80 |
+| `shock_id` | `1` | the receiver's id, as it was paired |
+| `shock_channel` | `0` | `0` CH1, `1` CH2 where the family has channels |
+| `shock_max_intensity` | `30` | percent cap; no request can go above it |
+| `shock_max_duration_ms` | `2000` | cap on one command |
+| `shock_min_gap_ms` | `500` | quiet time before the next command is accepted |
+
+A game mode is meant to call `trainerShock.fire(shock::Cmd::Shock, percent, ms, why)`
+from `main.cpp`; the HTTP door is `/rest/shock/fire` with the same clamps. Both paths
+return the same refusals: 409 when off, 429 inside the gap, 503 when the radio is
+not ready or the queue is full. Every command ends with a zero-intensity frame, so
+an interrupted command also leaves the receiver silent.
+
+The frame builders live in `src/TrainerShockFrames.h` with no ESP32 dependency, and
+`test/host/test_frames.cpp` repeats OpenShock's own layout assertions for all five
+families, so a change in the pulse timings fails on a PC before it reaches a radio.
+The receiver family cannot be detected: it is a property of the shocker, so it is a
+setting, and a wrong value sends a frame that the receiver ignores.
+
 ## Host tests
 
 The rules that turn a distance into a depth, a depth into a level and a level into
 a completed hold are in `src/trainer_math.h`, with no hardware dependency, and are
-tested on a PC:
+tested on a PC together with the 433 MHz frame builders:
 
 ```sh
 test/host/run.sh
-# PASS: 49 checks, 0 failures
+# PASS: 289 checks, 0 failures
+# 77 checks, 0 failures
 ```
 
 That is where a change to the maths should be checked first: it takes a second

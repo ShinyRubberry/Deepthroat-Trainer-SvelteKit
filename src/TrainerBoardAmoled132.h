@@ -95,3 +95,30 @@
  * reach the glass edge without leaving it. */
 #define TRAINER_FX_BURST_RADIUS 200
 #define TRAINER_FX_TEXT_WIDTH 280
+
+/* ------------------------------------------------------------- header pins --
+ * The 12 pin SH1.0 header (J1) is the only place a wire can leave the board. Its
+ * nets, read from the schematic's own text layer, are:
+ *
+ *   pin 1  GND          pin 7  ESP_I2C_SCL (GPIO48)
+ *   pin 2  VSYS         pin 8  ESP_I2C_SDA (GPIO47)
+ *   pin 3  VCC3V3       pin 9  D_N   (native USB)
+ *   pin 4  GP0  (GPIO0) pin 10 D_P   (native USB)
+ *   pin 5  GP1  (GPIO1) pin 11 U0TXD
+ *   pin 6  GP2  (GPIO2) pin 12 U0RXD
+ *
+ * Only three pins are general purpose: GP0, GP1 and GP2. GP0 is the IO0 strap
+ * shared with the BOOT button, so it is not a usable output. GP1 and GP2 are not
+ * claimed by the vendor demo or by this board layer. The schematic's own GPIO
+ * allocation table was not read column by column, so GP1 and GP2 are free by
+ * elimination, not by a written statement; check against the glass before
+ * trusting them with something that must not glitch.
+ *
+ * The 433 MHz transmitter data line goes to GP2 (pin 6). The module is powered
+ * from pin 3 (VCC3V3) or pin 2 (VSYS): VSYS is the cell, so it holds the peak
+ * current better and gives the module its full range. */
+#define TRAINER_HEADER_GP0 0
+#define TRAINER_HEADER_GP1 1
+#define TRAINER_HEADER_GP2 2
+#define TRAINER_SHOCK_TX_PIN TRAINER_HEADER_GP2
+
