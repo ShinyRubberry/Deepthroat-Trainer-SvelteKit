@@ -7,6 +7,7 @@
 	import Ladder from '~icons/tabler/list-numbers';
 	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Sparkles from '~icons/tabler/sparkles';
+	import Bolt from '~icons/tabler/bolt';
 
 	interface TrainerSettings {
 		max_depth_mm: number;
@@ -20,7 +21,31 @@
 		break_depth_mm: number;
 		praise: string;
 		session_stop_s: number;
+		shock_enabled: boolean;
+		shock_model: number;
+		shock_id: number;
+		shock_channel: number;
+		shock_max_intensity: number;
+		shock_max_duration_ms: number;
+		shock_min_gap_ms: number;
 		[key: string]: number | boolean | string;
+	}
+
+	/* What /rest/shock answers: the state of the 433 MHz output, with the model as a name. */
+	interface ShockStatus {
+		enabled: boolean;
+		model: string;
+		id: number;
+		channel: number;
+		max_intensity: number;
+		max_duration_ms: number;
+		min_gap_ms: number;
+		pin: number;
+		ready: boolean;
+		active: boolean;
+		frames: number;
+		rejects: number;
+		last_reason: string;
 	}
 
 	interface TrainerState {
@@ -46,7 +71,30 @@
 		break_seconds: 0,
 		break_depth_mm: 8,
 		praise: 'GOOD THING',
-		session_stop_s: 8
+		session_stop_s: 8,
+		shock_enabled: false,
+		shock_model: 1,
+		shock_id: 1,
+		shock_channel: 0,
+		shock_max_intensity: 30,
+		shock_max_duration_ms: 2000,
+		shock_min_gap_ms: 500
+	});
+
+	let shock: ShockStatus = $state({
+		enabled: false,
+		model: 'petrainer',
+		id: 1,
+		channel: 0,
+		max_intensity: 30,
+		max_duration_ms: 2000,
+		min_gap_ms: 500,
+		pin: 2,
+		ready: false,
+		active: false,
+		frames: 0,
+		rejects: 0,
+		last_reason: ''
 	});
 
 	let state: TrainerState = $state({
@@ -252,20 +300,36 @@
 		}
 	}
 
-	async function saveSettings(patch: Partial<TrainerSettings>) {
-		try {
-			const response = await fetch('/rest/trainerSettings', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify(patch)
-			});
-			if (response.ok) {
-				settings = { ...settings, ...(await response.json()) };
-			} else {
-				notifications.error('Setting rejected (' + response.status + ')', 3000);
+	/* One writer at a time. Two controls moved in the same second used to race: every reply
+	 * carries the whole settings object, so the slower answer put the older value of the
+	 * other field back. Patches wait in line instead, and a caller can await the drain. */
+	let pending: Record<string, number | boolean | string> = {};
+	let drain: Promise<void> | null = null;
+
+	function saveSettings(patch: Partial<TrainerSettings>) {
+		Object.assign(pending, patch);
+		if (!drain) drain = flushSettings().finally(() => (drain = null));
+		return drain;
+	}
+
+	async function flushSettings(): Promise<void> {
+		while (Object.keys(pending).length > 0) {
+			const patch = pending;
+			pending = {};
+			try {
+				const response = await fetch('/rest/trainerSettings', {
+					method: 'POST',
+					headers: authHeader(),
+					body: JSON.stringify(patch)
+				});
+				if (response.ok) {
+					settings = { ...settings, ...(await response.json()) };
+				} else {
+					notifications.error('Setting rejected (' + response.status + ')', 3000);
+				}
+			} catch (error) {
+				console.error('Error:', error);
 			}
-		} catch (error) {
-			console.error('Error:', error);
 		}
 	}
 
@@ -282,13 +346,269 @@
 		}
 	}
 
+	/* ------------------------------------------------------------ shock output ---
+	 * The 433 MHz transmitter on the header. Off unless it is switched on here: the
+	 * firmware refuses every command while shock_enabled is false, and every command
+	 * ends with a zero-intensity terminator, so one lost packet cannot hold a shock on.
+	 */
+	const SHOCK_MODELS = ['CaiXianlin', 'Petrainer', 'Petrainer 998DR', 'Wellturn T330', 'D80'];
+	/* A test shot needs two clicks within this window. One click only arms the button,
+	 * because a shock is a thing that happens to a person. */
+	const ARM_MS = 6000;
+	let testArmedUntil = $state(0);
+	let now = $state(Date.now());
+	const testArmed = $derived(now < testArmedUntil);
+
+	async function loadShock() {
+		try {
+			const response = await fetch('/rest/shock', { method: 'GET', headers: authHeader() });
+			if (response.ok) shock = await response.json();
+		} catch (error) {
+			console.error('Error:', error);
+		}
+	}
+
+	/* One shocker setting, written to the device and read back from /rest/shock. */
+	function setShock(patch: Record<string, number | boolean>) {
+		Object.assign(settings, patch);
+		saveSettings(patch as Partial<TrainerSettings>).then(loadShock);
+	}
+
+	/* The panic control: switch the output off first, then empty the queue. Never the
+	 * other way round - a queued command could otherwise go out after the switch. It goes
+	 * straight to the device instead of waiting behind a slider in the writer queue, and
+	 * any queued write of its own is overwritten with the same "off". */
+	async function postOff() {
+		try {
+			await fetch('/rest/trainerSettings', {
+				method: 'POST',
+				headers: authHeader(),
+				body: JSON.stringify({ shock_enabled: false })
+			});
+		} catch (error) {
+			console.error('Error:', error);
+		}
+	}
+
+	async function disableAllShocks() {
+		pending.shock_enabled = false;
+		settings.shock_enabled = false;
+		await postOff();
+		await loadShock();
+		if (shock.enabled) await postOff(); /* the device did not take it the first time */
+		try {
+			await fetch('/rest/shock/stop', { method: 'POST', headers: authHeader() });
+			notifications.success('All shocks are off, the queue is empty', 3000);
+		} catch (error) {
+			console.error('Error:', error);
+			notifications.error('The stop did not get through', 3000);
+		}
+		loadShock();
+	}
+
+	/* A test shot at the cap or 30 %, whichever is lower, for 300 ms. */
+	async function testFire() {
+		if (!testArmed) {
+			testArmedUntil = Date.now() + ARM_MS;
+			now = Date.now();
+			return;
+		}
+		testArmedUntil = 0;
+		try {
+			const response = await fetch('/rest/shock/fire', {
+				method: 'POST',
+				headers: authHeader(),
+				body: JSON.stringify({
+					type: 'shock',
+					intensity: Math.min(30, Number(settings.shock_max_intensity)),
+					duration_ms: 300
+				})
+			});
+			const body = await response.json();
+			if (response.ok) notifications.success('Test shot sent', 2000);
+			else notifications.error(body.error ?? 'Refused (' + response.status + ')', 3000);
+		} catch (error) {
+			console.error('Error:', error);
+		}
+		loadShock();
+	}
+
 	onMount(() => {
 		loadSettings();
 		loadState();
-		const timer = setInterval(loadState, 1000);
-		return () => clearInterval(timer);
+		loadShock();
+		const timer = setInterval(() => {
+			loadState();
+			now = Date.now();
+		}, 1000);
+		const shockTimer = setInterval(loadShock, 2000);
+		return () => {
+			clearInterval(timer);
+			clearInterval(shockTimer);
+		};
 	});
 </script>
+
+<SettingsCard collapsible={false}>
+	{#snippet icon()}
+		<Bolt class="mr-2 h-6 w-6 shrink-0 self-end" />
+	{/snippet}
+	{#snippet title()}
+		<span>The shock output</span>
+	{/snippet}
+
+	<!-- The panic control is first on the page, so a hand finds it without scrolling. It is
+	     never disabled: pressing it while the output is already off is harmless, and a button
+	     that greys itself out in an emergency is a button nobody trusts. -->
+	<div class="rounded-box bg-base-100 flex flex-wrap items-center gap-3 p-3">
+		<button class="btn btn-error btn-lg" onclick={disableAllShocks}>DISABLE ALL SHOCKS</button>
+		<div class="label">
+			{#if shock.enabled}
+				Armed: {shock.model}, at most {shock.max_intensity} % for {shock.max_duration_ms} ms, one
+				command every {shock.min_gap_ms} ms.
+			{:else}
+				Off. Nothing is transmitted.
+			{/if}
+			Data on GPIO {shock.pin}. {shock.frames} frames sent, {shock.rejects} refused{shock.last_reason
+				? ' (last: ' + shock.last_reason + ')'
+				: ''}.
+		</div>
+	</div>
+
+	<div class="mt-2 grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+		<div class="fieldset">
+			<label class="label cursor-pointer justify-start" for="shockenabled">
+				<input
+					id="shockenabled"
+					type="checkbox"
+					class="toggle toggle-error mr-3"
+					checked={settings.shock_enabled}
+					onchange={(event) => setShock({ shock_enabled: event.currentTarget.checked })}
+				/>
+				<span class="text-base">Shocks are allowed</span>
+			</label>
+			<div class="label">
+				While this is off the firmware refuses every command with 409. On, a game mode or the test
+				button can transmit, within the caps below. The switch is stored, so it survives a restart:
+				press DISABLE ALL SHOCKS when the session ends.
+			</div>
+		</div>
+
+		<div class="fieldset">
+			<label class="label" for="shockmodel">Shocker model</label>
+			<select
+				id="shockmodel"
+				class="select select-bordered"
+				value={settings.shock_model}
+				onchange={(event) => setShock({ shock_model: Number(event.currentTarget.value) })}
+			>
+				{#each SHOCK_MODELS as name, index (name)}
+					<option value={index}>{name}</option>
+				{/each}
+			</select>
+			<div class="label">
+				The receiver family cannot be heard over the air, so this must match the shocker in the room.
+			</div>
+		</div>
+
+		<div class="fieldset">
+			<label class="label" for="shockid">Receiver id ({settings.shock_id})</label>
+			<input
+				id="shockid"
+				type="number"
+				min="0"
+				max="65535"
+				step="1"
+				class="input input-bordered"
+				bind:value={settings.shock_id}
+				onchange={() => setShock({ shock_id: Number(settings.shock_id) })}
+			/>
+			<div class="label">The pair code of the receiver. Most shockers ship at 1.</div>
+		</div>
+
+		<div class="fieldset">
+			<label class="label" for="shockchannel">Channel ({settings.shock_channel})</label>
+			<select
+				id="shockchannel"
+				class="select select-bordered"
+				value={settings.shock_channel}
+				onchange={(event) => setShock({ shock_channel: Number(event.currentTarget.value) })}
+			>
+				{#each [0, 1, 2, 3] as channel (channel)}
+					<option value={channel}>{channel}</option>
+				{/each}
+			</select>
+			<div class="label">Which output of a multi-channel receiver the command goes to.</div>
+		</div>
+
+		<div class="fieldset">
+			<label class="label" for="shockintensity">Highest intensity ({settings.shock_max_intensity} %)</label>
+			<input
+				id="shockintensity"
+				type="range"
+				class="range range-error"
+				min="0"
+				max="100"
+				step="1"
+				bind:value={settings.shock_max_intensity}
+				onchange={() => setShock({ shock_max_intensity: Number(settings.shock_max_intensity) })}
+			/>
+			<div class="label">
+				The firmware clamps every request to this, so a game mode cannot go past the number set here.
+			</div>
+		</div>
+
+		<div class="fieldset">
+			<label class="label" for="shockduration">Longest command ({settings.shock_max_duration_ms} ms)</label>
+			<input
+				id="shockduration"
+				type="range"
+				class="range range-error"
+				min="50"
+				max="5000"
+				step="50"
+				bind:value={settings.shock_max_duration_ms}
+				onchange={() => setShock({ shock_max_duration_ms: Number(settings.shock_max_duration_ms) })}
+			/>
+			<div class="label">
+				Longer requests are shortened to this. Every command ends with a zero-intensity terminator, so
+				one lost packet cannot hold a shock on.
+			</div>
+		</div>
+
+		<div class="fieldset">
+			<label class="label" for="shockgap">Shortest pause between commands ({settings.shock_min_gap_ms} ms)</label>
+			<input
+				id="shockgap"
+				type="range"
+				class="range range-error"
+				min="100"
+				max="5000"
+				step="50"
+				bind:value={settings.shock_min_gap_ms}
+				onchange={() => setShock({ shock_min_gap_ms: Number(settings.shock_min_gap_ms) })}
+			/>
+			<div class="label">
+				A command that arrives sooner is refused with 429. This keeps a fast game from streaming
+				commands at the receiver.
+			</div>
+		</div>
+	</div>
+
+	<div class="mt-2 flex flex-wrap items-center gap-2">
+		<button
+			class="btn btn-sm {testArmed ? 'btn-error' : 'btn-outline'}"
+			onclick={testFire}
+			disabled={!shock.enabled || !shock.ready}
+		>
+			{testArmed ? 'CLICK AGAIN TO SEND' : 'Test shot'}
+		</button>
+		<span class="label">
+			One shock of at most 30 % for 300 ms. Two clicks within six seconds. Nothing happens while the
+			output is off.
+		</span>
+	</div>
+</SettingsCard>
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}

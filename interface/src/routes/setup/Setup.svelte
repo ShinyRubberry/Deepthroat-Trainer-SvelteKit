@@ -8,6 +8,7 @@
 	import Ruler from '~icons/tabler/ruler-measure';
 	import Sparkles from '~icons/tabler/sparkles';
 	import Palette from '~icons/tabler/palette';
+	import Bolt from '~icons/tabler/bolt';
 
 	/* The panel's palette. The fallbacks are the same values the firmware ships with, so the page
 	 * shows the colours actually in use even before anything has been chosen. */
@@ -114,6 +115,67 @@
 	 * picks the panel is sized for; anything shorter fits too. */
 	const PRAISE_PICKS = ['GOOD GIRL', 'GOOD BOY', 'GOOD THING'];
 
+	/* The 433 MHz output as the firmware reports it. The full set of controls lives on the
+	 * Game page; this page shows the state and carries the same panic button, so the switch
+	 * can be turned off from wherever the operator happens to be. */
+	interface ShockStatus {
+		enabled: boolean;
+		model: string;
+		id: number;
+		channel: number;
+		max_intensity: number;
+		max_duration_ms: number;
+		min_gap_ms: number;
+		pin: number;
+		ready: boolean;
+		active: boolean;
+		frames: number;
+		rejects: number;
+		last_reason: string;
+	}
+
+	let shock: ShockStatus = $state({
+		enabled: false,
+		model: 'petrainer',
+		id: 1,
+		channel: 0,
+		max_intensity: 30,
+		max_duration_ms: 2000,
+		min_gap_ms: 500,
+		pin: 2,
+		ready: false,
+		active: false,
+		frames: 0,
+		rejects: 0,
+		last_reason: ''
+	});
+
+	async function loadShock() {
+		try {
+			const response = await fetch('/rest/shock', { method: 'GET', headers: authHeader() });
+			if (response.ok) shock = await response.json();
+		} catch (error) {
+			console.error('Error:', error);
+		}
+	}
+
+	/* Switch the output off, then empty the queue - never the other way round. */
+	async function disableAllShocks() {
+		try {
+			await fetch('/rest/trainerSettings', {
+				method: 'POST',
+				headers: authHeader(),
+				body: JSON.stringify({ shock_enabled: false })
+			});
+			await fetch('/rest/shock/stop', { method: 'POST', headers: authHeader() });
+			notifications.success('All shocks are off, the queue is empty', 3000);
+		} catch (error) {
+			console.error('Error:', error);
+			notifications.error('The stop did not get through', 3000);
+		}
+		loadShock();
+	}
+
 	function authHeader() {
 		return {
 			Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
@@ -177,8 +239,13 @@
 	onMount(() => {
 		loadSettings();
 		loadState();
+		loadShock();
 		const timer = setInterval(loadState, 2000);
-		return () => clearInterval(timer);
+		const shockTimer = setInterval(loadShock, 3000);
+		return () => {
+			clearInterval(timer);
+			clearInterval(shockTimer);
+		};
 	});
 </script>
 
@@ -375,5 +442,38 @@
 
 	<div class="mt-3">
 		<button class="btn btn-sm" onclick={resetColours}>RESET TO DEFAULTS</button>
+	</div>
+</SettingsCard>
+
+<SettingsCard collapsible={false} open={false}>
+	{#snippet icon()}
+		<Bolt class="mr-2 h-6 w-6 shrink-0 self-end" />
+	{/snippet}
+	{#snippet title()}
+		<span>The 433 MHz output</span>
+	{/snippet}
+
+	<div class="label">
+		The game can send one shock command to a collar receiver through the module on GPIO {shock.pin}.
+		Switch it on, choose the model and set the caps on the Game page; this page only shows the
+		state and carries the panic button.
+	</div>
+
+	<div class="rounded-box bg-base-100 p-3">
+		{#if shock.enabled}
+			<span class="text-error font-bold">ARMED</span>
+			- {shock.model}, at most {shock.max_intensity} % for {shock.max_duration_ms} ms, one command
+			every {shock.min_gap_ms} ms.
+		{:else}
+			<span class="font-bold">Off.</span> Nothing is transmitted.
+		{/if}
+		<span class="text-base-content/60 ml-2"
+			>{shock.frames} frames sent, {shock.rejects} refused.</span
+		>
+	</div>
+
+	<div class="mt-3 flex flex-wrap gap-2">
+		<button class="btn btn-error" onclick={disableAllShocks}>DISABLE ALL SHOCKS</button>
+		<a class="btn btn-sm" href="/game">Open the controls</a>
 	</div>
 </SettingsCard>

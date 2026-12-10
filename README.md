@@ -461,6 +461,15 @@ families, so a change in the pulse timings fails on a PC before it reaches a rad
 The receiver family cannot be detected: it is a property of the shocker, so it is a
 setting, and a wrong value sends a frame that the receiver ignores.
 
+The Game page carries the controls, in a card called "The shock output": the master
+switch, the model, the receiver id and channel, the three caps, and a two-click test
+shot at 30 % for 300 ms. The first thing on that card is a red **DISABLE ALL
+SHOCKS** button. It writes `shock_enabled: false` straight to the device (not
+through the page's write queue, so it never waits behind a slider), empties the
+transmit queue, and reads the switch back; if the device did not take it, it sends
+the off once more. The switch is stored, so it survives a restart - press the button
+when a session ends.
+
 ## Host tests
 
 The rules that turn a distance into a depth, a depth into a level and a level into
@@ -481,8 +490,11 @@ instead of a build and a flash.
 - The VL6180X is a **Class 1 laser** product: the emitter is safe to look at, as
   the class says. Do not take the optics apart and do not aim a bare light source
   into an eye.
-- This device **never moves anything**. It measures and it displays. There is no
-  motor, no actuator and no output that can drive one.
+- This device **never moves anything**. It measures, it displays, and it can send one
+  433 MHz command to a shock receiver. There is no motor and no actuator other than
+  that radio: the output is off by default, its intensity and duration are capped by
+  a stored setting, every command ends with a zero-intensity frame, and the Game page
+  carries a single-click DISABLE ALL SHOCKS button.
 - The level display is a game, not a target to force. Hold and depth are meant to
   be increased slowly, and pain means stop, not continue.
 - The board and the sensor are **not watertight**. Keep fluids away from them,
