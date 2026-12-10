@@ -111,19 +111,18 @@ password, then `Authorization: Bearer <access_token>`; cookies alone answer `Una
 
 **Open items:**
 
-1. **The frame in the buffer is complete; whether the glass shows it is not verified.** Since 0.56.0
-   `/rest/frame` returns real pixels, and a depth injection of 88 mm draws a full ACCENT arc over 60.7 %
-   of the sweep, a complete "88", the track, PEAK, the level line, the session line, the hold bar, the
-   chip, the battery and the footer. A driven hold renders too: a countdown digit, `HOLD` as the unit,
-   the level line `Level 1: 40-60 mm`, `48 mm  hold 40 mm for 3.0s: 96%` and the bar filled in ACCENT
-   (21 holds counted in one run). References: `/root/dtt-frame-0.56.2.png` (88 mm, free play) and
-   `/root/dtt-frame-hold.png` (mid-hold). The last verdict
-   from Basti was "it shows the umber battery and nothign" for 0.54.6, which drew straight to the panel;
-   the canvas blit is new since then, so ask for one look at the glass versus that PNG.
-2. **The sensor measures but the trainer shows no depth**, because the target in front of it is at
-   1739 mm and the part stops at 1300 mm (`range status 4`, signal 400-576 kcps, sigma 14 mm).
-   Bring a surface inside 1.3 m, or inject one: `d 88` in the serial console runs the whole chain
-   (depth, gauge, peak, session maths) with nothing in front of the sensor.
+1. **Closed on 10 Dec 2026: the display renders correctly on the glass.** Verdict from Basti on
+   0.56.2, with a photograph: "Display rendes fine. Depth test works." The photo shows an 80 mm
+   readout, `PEAK 110`, `free play - Level 2`, `79 mm` on the session line, a green battery, the MENU
+   chip and `192.168.2.208 -77dBm`, all legible and uncrowded at arm's length. The canvas blit at
+   10 fps does not show a tear in use, so the earlier verdict for 0.54.6 ("it shows the umber battery
+   and nothign") was the direct-to-panel build, not this one. Buffer references:
+   `/root/dtt-frame-0.56.2.png` (88 mm, free play) and `/root/dtt-frame-hold.png` (mid-hold).
+2. **Closed on 10 Dec 2026: the depth chain works with a real target.** The sensor had measured no
+   depth only because the target was at 1739 mm, past the 1300 mm limit of the VL53L4CD (`status 4`).
+   On 0.56.2 a depth inside the range gives a live readout, gauge and peak. A serial injection
+   (`d 88` in the console) still runs the whole chain with nothing in front of the sensor, which is
+   how the 88 mm and mid-hold frames were captured.
 3. **ES8311 audio is not implemented.** Audio must come from LittleFS or the network — there is no
    card slot. WAV 16-bit PCM is the default format.
 4. **Party mode is committed but not bench-tested** (two units needed). It is off by default.
