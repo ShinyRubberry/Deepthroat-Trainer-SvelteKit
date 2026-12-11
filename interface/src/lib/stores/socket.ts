@@ -25,7 +25,7 @@ function createWebSocket() {
 		clearTimeout(unresponsiveTimeoutId);
 		clearTimeout(reconnectTimeoutId);
 		listeners.get(reason)?.forEach((listener) => listener(event));
-		reconnectTimeoutId = setTimeout(connect, 1000);
+		reconnectTimeoutId = window.setTimeout(connect, 1000);
 	}
 
 	function connect() {
@@ -77,7 +77,7 @@ function createWebSocket() {
 
 	function resetUnresponsiveCheck() {
 		clearTimeout(unresponsiveTimeoutId);
-		unresponsiveTimeoutId = setTimeout(() => disconnect('unresponsive'), 2000);
+		unresponsiveTimeoutId = window.setTimeout(() => disconnect('unresponsive'), 2000);
 	}
 
 	function send(msg: unknown) {
