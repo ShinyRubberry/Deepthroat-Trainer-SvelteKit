@@ -104,8 +104,9 @@ characters). Supply `secret` to the authenticated config endpoint on each device
 the endpoint never returns it. Ad-hoc Wi-Fi uses this as its password, and party
 packets carry an HMAC-SHA256 authentication tag. Existing configurations without
 a secret remain off until configured. Update all party members together; older
-firmware cannot join. The current protocol does not prevent replay of a previously
-captured valid packet, so use party mode only on a trusted network.
+firmware cannot join. Each device uses a fresh boot challenge and checks packet
+counters to reject replayed commands. Party configuration uses HTTP, so configure
+the secret only on a trusted network.
 
 ## Event envelope
 
