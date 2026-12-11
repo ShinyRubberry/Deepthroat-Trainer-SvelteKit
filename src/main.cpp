@@ -21,6 +21,8 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <esp_partition.h>
+#include "FlashSafety.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <esp_log.h>
@@ -1999,13 +2001,25 @@ void setup()
     bootRadioScan();
 
     esp32sveltekit.setMDNSAppName("DTT Trainer");
-    /* A unit that never had a filesystem carries an unformatted partition, and the
-     * framework's mount then fails with "Corrupted dir pair at {0x0, 0x1}". Formatting
-     * here costs nothing when the partition is already valid and gives the settings
-     * store - and later the audio files - somewhere to live. */
-    if (!LittleFS.begin(true))
+    if (!LittleFS.begin(false))
     {
-        Serial.println("[fs] LittleFS did not mount, even after a format");
+        const esp_partition_t *partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                                                   ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
+                                                                   "spiffs");
+        bool blank = partition != nullptr;
+        uint8_t block[256];
+        for (size_t offset = 0; blank && offset < partition->size; offset += sizeof block)
+        {
+            const size_t remaining = static_cast<size_t>(partition->size) - offset;
+            const size_t count = remaining < sizeof block ? remaining : sizeof block;
+            blank = esp_partition_read(partition, offset, block, count) == ESP_OK &&
+                    isErasedFlash(block, count);
+        }
+        if (!blank || !LittleFS.begin(true))
+        {
+            Serial.println("[fs] LittleFS mount failed; settings preserved, services stopped");
+            return;
+        }
     }
 
     esp32sveltekit.begin();
