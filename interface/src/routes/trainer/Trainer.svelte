@@ -96,7 +96,7 @@
 		[key: string]: number | boolean | string;
 	}
 
-	let state: TrainerState = $state({
+	let trainerState: TrainerState = $state({
 		session_start: false,
 		session_stop: false,
 		zero: false,
@@ -192,22 +192,22 @@
 	const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 	const RING_ARC = RING_CIRCUMFERENCE * 0.75;
 
-	let ringValue = $derived(Math.max(0, Math.min(1, state.gauge)) * RING_ARC);
-	let ringPeak = $derived(Math.max(0, Math.min(1, state.peak_mm / (settings.max_depth_mm || 1))) * RING_ARC);
+	let ringValue = $derived(Math.max(0, Math.min(1, trainerState.gauge)) * RING_ARC);
+	let ringPeak = $derived(Math.max(0, Math.min(1, trainerState.peak_mm / (settings.max_depth_mm || 1))) * RING_ARC);
 	let ringGoal = $derived(
-		settings.max_depth_mm > 0 ? Math.max(0, Math.min(1, state.goal_mm / settings.max_depth_mm)) * RING_ARC : 0
+		settings.max_depth_mm > 0 ? Math.max(0, Math.min(1, trainerState.goal_mm / settings.max_depth_mm)) * RING_ARC : 0
 	);
 	/* -135 puts the start of the dash pattern at the lower left, and the arc then
 	 * runs clockwise over the top, the same way the panel draws it. */
-	let peakAngle = $derived(135 + 270 * (settings.max_depth_mm > 0 ? state.peak_mm / settings.max_depth_mm : 0));
-	let goalAngle = $derived(135 + 270 * (settings.max_depth_mm > 0 ? state.goal_mm / settings.max_depth_mm : 0));
+	let peakAngle = $derived(135 + 270 * (settings.max_depth_mm > 0 ? trainerState.peak_mm / settings.max_depth_mm : 0));
+	let goalAngle = $derived(135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_mm / settings.max_depth_mm : 0));
 	let limitAngle = $derived(
-		135 + 270 * (settings.max_depth_mm > 0 ? state.goal_limit_mm / settings.max_depth_mm : 0)
+		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_limit_mm / settings.max_depth_mm : 0)
 	);
 	let displayDepth = $derived(
-		state.units === 1 ? state.depth_mm / 10 : state.units === 2 ? state.depth_mm / 25.4 : state.depth_mm
+		trainerState.units === 1 ? trainerState.depth_mm / 10 : trainerState.units === 2 ? trainerState.depth_mm / 25.4 : trainerState.depth_mm
 	);
-	let displayDepthText = $derived(state.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1));
+	let displayDepthText = $derived(trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1));
 
 	function authHeader() {
 		return {
@@ -219,7 +219,7 @@
 	async function loadState() {
 		try {
 			const response = await fetch('/rest/trainerState', { method: 'GET', headers: authHeader() });
-			if (response.ok) state = await response.json();
+			if (response.ok) trainerState = await response.json();
 		} catch (error) {
 			console.error('Error:', error);
 		}
@@ -242,7 +242,7 @@
 				body: JSON.stringify(patch)
 			});
 			if (response.ok) {
-				state = await response.json();
+				trainerState = await response.json();
 			} else {
 				notifications.error('Command rejected (' + response.status + ')', 3000);
 			}
@@ -336,34 +336,34 @@
 	let lastLevel = '';
 	$effect(() => {
 		if (!soundOn) {
-			lastRep = state.rep_count;
-			wasActive = state.session_active;
-			wasInZone = state.in_zone;
-			lastLevel = state.level_name;
+			lastRep = trainerState.rep_count;
+			wasActive = trainerState.session_active;
+			wasInZone = trainerState.in_zone;
+			lastLevel = trainerState.level_name;
 			return;
 		}
-		if (state.session_active && !wasActive) {
+		if (trainerState.session_active && !wasActive) {
 			chirp([660, 880]);
 			spoken = '';
 		}
-		if (state.rep_count > lastRep) tone(880, 80);
-		if (state.level_name !== lastLevel) say(state.level_name);
-		if (state.session_active && !state.in_zone && wasInZone) tone(280, 200);
-		if (!state.session_active && wasActive) {
+		if (trainerState.rep_count > lastRep) tone(880, 80);
+		if (trainerState.level_name !== lastLevel) say(trainerState.level_name);
+		if (trainerState.session_active && !trainerState.in_zone && wasInZone) tone(280, 200);
+		if (!trainerState.session_active && wasActive) {
 			chirp([880, 660, 440]);
-			say(state.notice);
+			say(trainerState.notice);
 		}
-		lastRep = state.rep_count;
-		wasActive = state.session_active;
-		wasInZone = state.in_zone;
-		lastLevel = state.level_name;
+		lastRep = trainerState.rep_count;
+		wasActive = trainerState.session_active;
+		wasInZone = trainerState.in_zone;
+		lastLevel = trainerState.level_name;
 	});
 
 	onMount(() => {
 		loadState();
 		loadSettings();
 		socket.on<TrainerState>('trainer', (data) => {
-			state = data;
+			trainerState = data;
 		});
 	});
 
@@ -400,13 +400,13 @@
 					cy="110"
 					r={RING_RADIUS}
 					fill="none"
-					stroke={state.in_zone ? 'var(--color-success)' : 'var(--color-info)'}
+					stroke={trainerState.in_zone ? 'var(--color-success)' : 'var(--color-info)'}
 					stroke-width="16"
 					stroke-linecap="round"
 					stroke-dasharray="{ringValue} {RING_CIRCUMFERENCE}"
 				/>
 			</g>
-			{#if state.goal_mm > 0}
+			{#if trainerState.goal_mm > 0}
 				<line
 					x1="110"
 					y1="8"
@@ -417,7 +417,7 @@
 					transform="rotate({goalAngle} 110 110)"
 				/>
 			{/if}
-			{#if state.goal_limit_mm > 0}
+			{#if trainerState.goal_limit_mm > 0}
 				<!-- The top of the goal's band: past this the depth is no longer the goal. -->
 				<line
 					x1="110"
@@ -430,7 +430,7 @@
 					transform="rotate({limitAngle} 110 110)"
 				/>
 			{/if}
-			{#if state.peak_mm > 0}
+			{#if trainerState.peak_mm > 0}
 				<line
 					x1="110"
 					y1="2"
@@ -445,10 +445,10 @@
 				{displayDepthText}
 			</text>
 			<text x="110" y="130" text-anchor="middle" class="fill-current text-xl">
-				{UNIT_NAMES[state.units]}
+				{UNIT_NAMES[trainerState.units]}
 			</text>
 			<text x="110" y="154" text-anchor="middle" class="fill-current text-sm opacity-70">
-				{state.level_name}
+				{trainerState.level_name}
 			</text>
 		</svg>
 
@@ -457,46 +457,46 @@
 				<div class="stat">
 					<div class="stat-title">Distance</div>
 					<div class="stat-value text-2xl">
-						{state.range_mm >= 0 ? state.range_mm.toFixed(0) + ' mm' : '--'}
+						{trainerState.range_mm >= 0 ? trainerState.range_mm.toFixed(0) + ' mm' : '--'}
 					</div>
 					<div class="stat-desc">
-						{state.sensor_model}{state.sensor_model_id > 0 ? ' (0x' + state.sensor_model_id.toString(16).toUpperCase() + ')' : ''}
-						&middot; {state.sensor_mode}
+						{trainerState.sensor_model}{trainerState.sensor_model_id > 0 ? ' (0x' + trainerState.sensor_model_id.toString(16).toUpperCase() + ')' : ''}
+						&middot; {trainerState.sensor_mode}
 					</div>
-					<div class="stat-desc">{state.sensor_status_text} ({state.sensor_status})</div>
+					<div class="stat-desc">{trainerState.sensor_status_text} ({trainerState.sensor_status})</div>
 				</div>
 				<div class="stat">
 					<div class="stat-title">Peak</div>
-					<div class="stat-value text-2xl">{state.peak_mm.toFixed(0)} mm</div>
-					<div class="stat-desc">session holds: {state.session_holds}</div>
+					<div class="stat-value text-2xl">{trainerState.peak_mm.toFixed(0)} mm</div>
+					<div class="stat-desc">session holds: {trainerState.session_holds}</div>
 				</div>
 				<div class="stat">
-					<div class="stat-title">{state.session_active ? 'Session' : 'Last session'}</div>
+					<div class="stat-title">{trainerState.session_active ? 'Session' : 'Last session'}</div>
 					<div class="stat-value text-2xl">
-						{formatSeconds(state.session_active ? state.session_seconds : state.last_session_seconds)}
+						{formatSeconds(trainerState.session_active ? trainerState.session_seconds : trainerState.last_session_seconds)}
 					</div>
 					<div class="stat-desc">
-						avg {(state.session_active ? state.session_avg_mm : state.last_session_avg_mm).toFixed(0)} mm &middot;
+						avg {(trainerState.session_active ? trainerState.session_avg_mm : trainerState.last_session_avg_mm).toFixed(0)} mm &middot;
 						peak
-						{(state.session_active ? state.peak_mm : state.last_session_peak_mm).toFixed(0)} mm
+						{(trainerState.session_active ? trainerState.peak_mm : trainerState.last_session_peak_mm).toFixed(0)} mm
 					</div>
 					<div class="stat-desc">
-						{state.session_active ? 'live' : state.last_session_holds + ' holds'}
+						{trainerState.session_active ? 'live' : trainerState.last_session_holds + ' holds'}
 					</div>
 				</div>
 				<div class="stat">
 					<div class="stat-title">Reps</div>
 					<div class="stat-value text-2xl">
-						{state.rep_target > 0 ? state.reps_left : state.rep_count}
+						{trainerState.rep_target > 0 ? trainerState.reps_left : trainerState.rep_count}
 					</div>
 					<div class="stat-desc">
-						{state.rep_target > 0
-							? state.rep_target + ' in the set, ' + state.reps_left + ' left'
-							: 'counting up, ' + state.rep_count + ' done'}
+						{trainerState.rep_target > 0
+							? trainerState.rep_target + ' in the set, ' + trainerState.reps_left + ' left'
+							: 'counting up, ' + trainerState.rep_count + ' done'}
 					</div>
 					<div class="stat-desc">
-						{state.play_mode === 1
-							? state.rep_armed
+						{trainerState.play_mode === 1
+							? trainerState.rep_armed
 								? 'back at the start, ready'
 								: 'release to count the next one'
 							: 'hold mode: pick Reps in the settings'}
@@ -514,10 +514,10 @@
 				</span>
 			</div>
 
-			{#if state.notice}
-				<div class="alert alert-info py-2 shadow">{state.notice}</div>
+			{#if trainerState.notice}
+				<div class="alert alert-info py-2 shadow">{trainerState.notice}</div>
 			{/if}
-			{#if !state.sensor_present}
+			{#if !trainerState.sensor_present}
 				<div class="alert alert-error py-2 shadow">
 					No distance sensor on the I2C bus (SDA {8}, SCL {48}, address 0x29). Check the wiring.
 				</div>
@@ -526,14 +526,14 @@
 			<div class="flex flex-wrap gap-2">
 				<button
 					class="btn btn-primary inline-flex items-center"
-					disabled={state.session_active}
+					disabled={trainerState.session_active}
 					onclick={() => command({ session_start: true })}
 				>
 					<Play class="mr-2 h-5 w-5" /><span>Start session</span>
 				</button>
 				<button
 					class="btn btn-error inline-flex items-center"
-					disabled={!state.session_active}
+					disabled={!trainerState.session_active}
 					onclick={() => command({ session_stop: true })}
 				>
 					<Stop class="mr-2 h-5 w-5" /><span>Stop session</span>
@@ -554,7 +554,7 @@
 					<select
 						id="goal"
 						class="select select-primary"
-						value={state.goal_level}
+						value={trainerState.goal_level}
 						onchange={(event) => command({ goal_level: Number(event.currentTarget.value) })}
 					>
 						<option value={0}>Free play</option>
@@ -567,20 +567,20 @@
 				</div>
 				<div class="grow">
 					<div class="label">
-						Hold {state.hold_seconds_needed.toFixed(1)} s between {state.goal_mm.toFixed(0)} and
-						{state.goal_limit_mm.toFixed(0)} mm: {(state.hold_progress * 100).toFixed(0)} %
+						Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(0)} and
+						{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(0)} %
 					</div>
 					<progress
 						class="progress progress-primary w-full"
-						value={state.hold_progress * 100}
+						value={trainerState.hold_progress * 100}
 						max="100"
 					></progress>
 					<div class="label">
-						{state.hold_complete
+						{trainerState.hold_complete
 							? 'Hold complete'
-							: state.in_zone
-								? state.hold_seconds_held.toFixed(1) + ' s in the goal'
-								: state.goal_level > 0
+							: trainerState.in_zone
+								? trainerState.hold_seconds_held.toFixed(1) + ' s in the goal'
+								: trainerState.goal_level > 0
 									? 'Reach the goal, and stay under its upper limit'
 									: 'Pick a level, or leave it on free play'}
 					</div>
@@ -612,7 +612,7 @@
 				onchange={() => saveSettings({ display_brightness: settings.display_brightness })}
 			/>
 			<div class="label">
-				Panel: {state.display_present ? 'present' : 'not found'}, {state.display_frames} frames drawn
+				Panel: {trainerState.display_present ? 'present' : 'not found'}, {trainerState.display_frames} frames drawn
 			</div>
 		</div>
 
@@ -653,13 +653,13 @@
 					id="displayon"
 					type="checkbox"
 					class="toggle toggle-primary mr-3"
-					bind:checked={state.display_on}
-					onchange={() => command({ display_on: state.display_on })}
+					bind:checked={trainerState.display_on}
+					onchange={() => command({ display_on: trainerState.display_on })}
 				/>
 				<span class="text-base">Panel on</span>
 			</label>
 			<div class="label">
-				Touch: {state.touch_present ? 'present' : 'not found'}, {state.touch_presses} presses. A tap
+				Touch: {trainerState.touch_present ? 'present' : 'not found'}, {trainerState.touch_presses} presses. A tap
 				starts or stops a session, a long press sets the zero reference.
 			</div>
 		</div>
@@ -677,28 +677,28 @@
 	<div class="stats stats-vertical shadow sm:stats-horizontal">
 		<div class="stat">
 			<div class="stat-title">Sensor</div>
-			<div class="stat-value text-xl">{state.sensor_model}</div>
-			<div class="stat-desc">model id 0x{state.sensor_model_id.toString(16).toUpperCase()}</div>
-			<div class="stat-desc">{state.sensor_mode}</div>
+			<div class="stat-value text-xl">{trainerState.sensor_model}</div>
+			<div class="stat-desc">model id 0x{trainerState.sensor_model_id.toString(16).toUpperCase()}</div>
+			<div class="stat-desc">{trainerState.sensor_mode}</div>
 		</div>
 		<div class="stat">
 			<div class="stat-title">Samples</div>
-			<div class="stat-value text-xl">{state.sensor_good}</div>
-			<div class="stat-desc">{state.sensor_bad} rejected</div>
-			<div class="stat-desc">{state.sensor_status_text}</div>
+			<div class="stat-value text-xl">{trainerState.sensor_good}</div>
+			<div class="stat-desc">{trainerState.sensor_bad} rejected</div>
+			<div class="stat-desc">{trainerState.sensor_status_text}</div>
 		</div>
 		<div class="stat">
 			<div class="stat-title">Raw depth</div>
 			<div class="stat-value text-xl">
-				{state.depth_raw_mm >= 0 ? state.depth_raw_mm.toFixed(0) + ' mm' : '--'}
+				{trainerState.depth_raw_mm >= 0 ? trainerState.depth_raw_mm.toFixed(0) + ' mm' : '--'}
 			</div>
-			<div class="stat-desc">filtered {state.depth_mm.toFixed(1)} mm</div>
-			<div class="stat-desc">reference {state.reference_mm.toFixed(0)} mm</div>
+			<div class="stat-desc">filtered {trainerState.depth_mm.toFixed(1)} mm</div>
+			<div class="stat-desc">reference {trainerState.reference_mm.toFixed(0)} mm</div>
 		</div>
 		<div class="stat">
 			<div class="stat-title">Battery</div>
 			<div class="stat-value text-xl">
-				{state.battery_known ? state.battery_v.toFixed(2) + ' V' : '--'}
+				{trainerState.battery_known ? trainerState.battery_v.toFixed(2) + ' V' : '--'}
 			</div>
 			<div class="stat-desc">meaningless while USB is connected</div>
 		</div>

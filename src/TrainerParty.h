@@ -24,6 +24,7 @@
 #include <WiFiUdp.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include "PartyReplayGuard.h"
 
 namespace party
 {
@@ -54,6 +55,7 @@ struct Config
     Mode mode = Mode::Off;
     char name[24] = "party"; /* the party's name, shared by all its members */
     char device[24] = "";    /* this device's name; empty means use the id */
+    char secret[64] = "";    /* shared by party members, never returned by the API */
 };
 
 struct Peer
@@ -65,6 +67,7 @@ struct Peer
     char fw[16] = "";
     bool host = false;
     uint32_t lastSeenMs = 0;
+    ReplayGuard replay;
 };
 
 struct Event
@@ -121,6 +124,7 @@ private:
     void startServices();
     void sendBeacon();
     void pollBeacon();
+    bool acceptPacket(JsonDocument &doc, const String &fromIp);
     void pollBrowse();
     void prunePeers();
     void addPeer(JsonDocument &doc, const String &fromIp);
@@ -129,6 +133,7 @@ private:
     void emit(uint8_t kind, const char *name, const char *payload);
     void pumpEvents();
     void sendPacket(const char *buf, size_t size);
+    void sendSigned(JsonDocument &doc, IPAddress target);
     void setRole(const char *value);
 
     Config _cfg;
@@ -141,6 +146,8 @@ private:
     WiFiUDP _udp;
     Event _events[kMaxEvents];
     uint32_t _seq = 0;
+    uint32_t _packetSeq = 0;
+    char _session[33] = "";
     char _mode[12] = "idle";
     uint32_t _lastBeaconMs = 0;
     uint32_t _lastBrowseMs = 0;
