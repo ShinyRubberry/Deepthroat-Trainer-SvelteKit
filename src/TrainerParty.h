@@ -54,6 +54,7 @@ struct Config
     Mode mode = Mode::Off;
     char name[24] = "party"; /* the party's name, shared by all its members */
     char device[24] = "";    /* this device's name; empty means use the id */
+    char secret[64] = "";    /* shared by party members, never returned by the API */
 };
 
 struct Peer

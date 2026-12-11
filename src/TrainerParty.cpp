@@ -4,6 +4,7 @@
 #include <ESPmDNS.h>
 #include <esp_mac.h>
 #include <mdns.h>
+#include <mbedtls/md.h>
 
 namespace party
 {
@@ -56,7 +57,7 @@ void TrainerParty::begin(const char *firmware)
     snprintf(_id, sizeof _id, "dtt-%02x%02x%02x", mac[3], mac[4], mac[5]);
 
     loadConfig();
-    if (!_cfg.enabled || _cfg.mode == Mode::Off)
+    if (!_cfg.enabled || _cfg.mode == Mode::Off || strlen(_cfg.secret) < 16)
     {
         setRole("off");
         return;
@@ -168,7 +169,7 @@ void TrainerParty::startAdhoc()
     if (found.length() > 0)
     {
         Serial.printf("party: joining %s\n", found.c_str());
-        WiFi.begin(found.c_str()); /* party APs are open; the REST login is the guard */
+        WiFi.begin(found.c_str(), _cfg.secret);
         const uint32_t deadline = millis() + 15000;
         while (WiFi.status() != WL_CONNECTED && (int32_t)(millis() - deadline) < 0)
             vTaskDelay(pdMS_TO_TICKS(250));
@@ -187,7 +188,7 @@ void TrainerParty::startAdhoc()
 
     WiFi.mode(WIFI_AP);
     snprintf(_ssid, sizeof _ssid, "%s%s", kSsidPrefix, _id + 4); /* dtt-1a2b3c */
-    if (WiFi.softAP(_ssid, nullptr, kApChannel, 0, kApMaxClients))
+    if (WiFi.softAP(_ssid, _cfg.secret, kApChannel, 0, kApMaxClients))
     {
         setRole("host");
         Serial.printf("party: hosting %s at %s\n", _ssid,
@@ -246,6 +247,21 @@ void TrainerParty::sendBeacon()
  * carries a party across an access point that drops broadcast between its clients. */
 void TrainerParty::sendPacket(const char *buf, size_t size)
 {
+    unsigned char digest[32];
+    const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (!info || mbedtls_md_hmac(info, (const unsigned char *)_cfg.secret, strlen(_cfg.secret),
+                                 (const unsigned char *)buf, size, digest) != 0)
+        return;
+    char mac[65];
+    for (size_t i = 0; i < sizeof digest; ++i)
+        snprintf(mac + i * 2, 3, "%02x", digest[i]);
+    JsonDocument envelope;
+    envelope["data"] = buf;
+    envelope["mac"] = mac;
+    String packet;
+    serializeJson(envelope, packet);
+    buf = packet.c_str();
+    size = packet.length();
     const bool isHost = strcmp(_role, "host") == 0;
     IPAddress base = isHost ? WiFi.softAPIP() : WiFi.localIP();
     if (base != IPAddress((uint32_t)0))
@@ -283,14 +299,37 @@ void TrainerParty::pollBeacon()
     int size = _udp.parsePacket();
     while (size > 0)
     {
-        char buf[320];
+        char buf[768];
         const int len = _udp.read(buf, sizeof buf - 1);
         if (len > 0)
         {
             buf[len] = '\0';
             const String fromIp = _udp.remoteIP().toString();
+            JsonDocument envelope;
+            if (deserializeJson(envelope, buf) != DeserializationError::Ok)
+            {
+                size = _udp.parsePacket();
+                continue;
+            }
+            const char *data = envelope["data"] | "";
+            const char *mac = envelope["mac"] | "";
+            unsigned char digest[32];
+            const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+            if (strlen(mac) != 64 || !info ||
+                mbedtls_md_hmac(info, (const unsigned char *)_cfg.secret, strlen(_cfg.secret),
+                                (const unsigned char *)data, strlen(data), digest) != 0)
+            {
+                size = _udp.parsePacket();
+                continue;
+            }
+            char expected[65];
+            for (size_t i = 0; i < sizeof digest; ++i)
+                snprintf(expected + i * 2, 3, "%02x", digest[i]);
+            unsigned char diff = 0;
+            for (size_t i = 0; i < 64; ++i)
+                diff |= expected[i] ^ mac[i];
             JsonDocument doc;
-            if (deserializeJson(doc, buf) == DeserializationError::Ok)
+            if (diff == 0 && deserializeJson(doc, data) == DeserializationError::Ok)
             {
                 if (doc["kind"].isNull())
                     addPeer(doc, fromIp);
@@ -393,6 +432,7 @@ void TrainerParty::loadConfig()
     _cfg.mode = static_cast<Mode>(prefs.getUChar("mode", 0));
     prefs.getString("party", _cfg.name, sizeof _cfg.name);
     prefs.getString("device", _cfg.device, sizeof _cfg.device);
+    prefs.getString("secret", _cfg.secret, sizeof _cfg.secret);
     prefs.end();
 }
 
@@ -408,6 +448,7 @@ bool TrainerParty::apply(const Config &next)
     prefs.putUChar("mode", static_cast<uint8_t>(next.mode));
     prefs.putString("party", next.name);
     prefs.putString("device", next.device);
+    prefs.putString("secret", next.secret);
     prefs.end();
 
     xSemaphoreTake(_lock, portMAX_DELAY);
@@ -568,17 +609,21 @@ void TrainerParty::pumpEvents()
 
     for (size_t i = 0; i < count; ++i)
     {
-        /* Built as text: ArduinoJson 7 has no overload that parses into a nested JsonObject,
-         * and the payload is already a validated object string. */
-        char buf[320];
-        const int written = snprintf(
-            buf, sizeof buf,
-            "{\"v\":1,\"ts\":%u,\"from\":\"%s\",\"party\":\"%s\",\"mode\":\"%s\","
-            "\"kind\":\"%s\",\"name\":\"%s\",\"payload\":%s}",
-            (unsigned)batch[i].ms, _id, _cfg.name, _mode, kindName(batch[i].kind),
-            batch[i].name, batch[i].payload);
-        if (written > 0 && (size_t)written < sizeof buf)
-            sendPacket(buf, (size_t)written);
+        JsonDocument doc;
+        doc["v"] = 1;
+        doc["ts"] = batch[i].ms;
+        doc["from"] = _id;
+        doc["party"] = _cfg.name;
+        doc["mode"] = _mode;
+        doc["kind"] = kindName(batch[i].kind);
+        doc["name"] = batch[i].name;
+        JsonDocument payload;
+        if (deserializeJson(payload, batch[i].payload) != DeserializationError::Ok)
+            continue;
+        doc["payload"] = payload.as<JsonVariant>();
+        String packet;
+        serializeJson(doc, packet);
+        sendPacket(packet.c_str(), packet.length());
     }
 }
 
@@ -595,7 +640,11 @@ void TrainerParty::takeEvent(JsonDocument &doc, const String &fromIp)
     char payload[kEventPayload];
     payload[0] = '\0';
     if (!doc["payload"].isNull())
+    {
+        if (measureJson(doc["payload"]) >= sizeof payload)
+            return;
         serializeJson(doc["payload"], payload, sizeof payload);
+    }
     if (payload[0] == '\0')
         snprintf(payload, sizeof payload, "{}");
 
@@ -616,7 +665,11 @@ bool TrainerParty::inject(const char *json)
     char payload[kEventPayload];
     payload[0] = '\0';
     if (!doc["payload"].isNull())
+    {
+        if (measureJson(doc["payload"]) >= sizeof payload)
+            return false;
         serializeJson(doc["payload"], payload, sizeof payload);
+    }
     if (payload[0] == '\0')
         snprintf(payload, sizeof payload, "{}");
 
@@ -627,8 +680,8 @@ bool TrainerParty::inject(const char *json)
 
 String TrainerParty::eventsJson(uint32_t sinceSeq)
 {
-    String out = "{";
-    String body;
+    JsonDocument doc;
+    JsonArray events = doc["events"].to<JsonArray>();
     uint32_t last = 0;
 
     xSemaphoreTake(_lock, portMAX_DELAY);
@@ -637,29 +690,23 @@ String TrainerParty::eventsJson(uint32_t sinceSeq)
         const Event &e = _events[i];
         if (e.seq == 0 || e.seq <= sinceSeq)
             continue;
-        if (body.length() > 0)
-            body += ",";
-        body += "{\"seq\":";
-        body += String(e.seq);
-        body += ",\"ts\":";
-        body += String(e.ms);
-        body += ",\"kind\":\"";
-        body += kindName(e.kind);
-        body += "\",\"name\":\"";
-        body += e.name;
-        body += "\",\"payload\":";
-        body += e.payload;
-        body += "}";
+        JsonDocument payload;
+        if (deserializeJson(payload, e.payload) != DeserializationError::Ok)
+            continue;
+        JsonObject item = events.add<JsonObject>();
+        item["seq"] = e.seq;
+        item["ts"] = e.ms;
+        item["kind"] = kindName(e.kind);
+        item["name"] = e.name;
+        item["payload"] = payload.as<JsonVariant>();
         if (e.seq > last)
             last = e.seq;
     }
     xSemaphoreGive(_lock);
 
-    out += "\"events\":[";
-    out += body;
-    out += "],\"last\":";
-    out += String(last);
-    out += "}";
+    doc["last"] = last;
+    String out;
+    serializeJson(doc, out);
     return out;
 }
 

@@ -2056,7 +2056,7 @@ void setup()
      * The coordinates come out of the query string by hand, because the handler must not depend on
      * a parameter API that may differ between framework versions. The buffer is copied, not
      * borrowed: the panel is scanning it out while this runs. */
-    esp32sveltekit.getServer()->on("/rest/frame", HTTP_GET, [](PsychicRequest *request)
+    esp32sveltekit.getServer()->on("/rest/frame", HTTP_GET, esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
                                    {
         uint16_t *frame = display.frameBuffer();
         if (frame == nullptr)
@@ -2113,7 +2113,7 @@ void setup()
         response.setContent(copy, bytes);
         const esp_err_t sent = response.send();
         free(copy);
-        return sent; });
+        return sent; }, AuthenticationPredicates::IS_ADMIN));
 
     esp32sveltekit.getServer()->on("/rest/party", HTTP_GET,
         esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
@@ -2162,6 +2162,15 @@ void setup()
                     snprintf(next.name, sizeof next.name, "%s", partyName);
                 const char *deviceName = doc["device"] | "";
                 snprintf(next.device, sizeof next.device, "%s", deviceName);
+                const char *secret = doc["secret"] | "";
+                if (secret[0] != '\0')
+                {
+                    if (strlen(secret) < 16 || strlen(secret) >= sizeof next.secret)
+                        return request->reply(400, "text/plain", "secret must be 16 to 63 characters");
+                    snprintf(next.secret, sizeof next.secret, "%s", secret);
+                }
+                if (next.enabled && next.mode != party::Mode::Off && strlen(next.secret) < 16)
+                    return request->reply(400, "text/plain", "party needs a shared secret");
 
                 if (!partyService.apply(next))
                     return request->reply(400, "text/plain", "rejected");
@@ -2243,8 +2252,14 @@ void setup()
     esp32sveltekit.getServer()->on("/rest/shock/stop", HTTP_POST,
         esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
         {
+            trainerSettingsService.update([](TrainerSettings &settings)
+            {
+                if (!settings.shock_enabled) return StateUpdateResult::UNCHANGED;
+                settings.shock_enabled = false;
+                return StateUpdateResult::CHANGED;
+            }, "shock-stop");
             trainerShock.stopAll();
-            return request->reply(200, "application/json", "{\"stopped\":true}");
+            return request->reply(200, "application/json", "{\"stop_requested\":true}");
         }, AuthenticationPredicates::IS_ADMIN));
 
     /* The cached copy must exist before the tasks start. */
