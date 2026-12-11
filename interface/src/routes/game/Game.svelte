@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 	import { notifications } from '$lib/components/toasts/notifications';
+	import { stopShocks } from '$lib/stopShocks';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Ladder from '~icons/tabler/list-numbers';
 	import Sliders from '~icons/tabler/adjustments-horizontal';
@@ -374,31 +375,12 @@
 		saveSettings(patch as Partial<TrainerSettings>).then(loadShock);
 	}
 
-	/* The panic control: switch the output off first, then empty the queue. Never the
-	 * other way round - a queued command could otherwise go out after the switch. It goes
-	 * straight to the device instead of waiting behind a slider in the writer queue, and
-	 * any queued write of its own is overwritten with the same "off". */
-	async function postOff() {
-		try {
-			await fetch('/rest/trainerSettings', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify({ shock_enabled: false })
-			});
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
 	async function disableAllShocks() {
 		pending.shock_enabled = false;
 		settings.shock_enabled = false;
-		await postOff();
-		await loadShock();
-		if (shock.enabled) await postOff(); /* the device did not take it the first time */
 		try {
-			await fetch('/rest/shock/stop', { method: 'POST', headers: authHeader() });
-			notifications.success('All shocks are off, the queue is empty', 3000);
+			await stopShocks(authHeader());
+			notifications.success('Stop requested; output disabled', 3000);
 		} catch (error) {
 			console.error('Error:', error);
 			notifications.error('The stop did not get through', 3000);
