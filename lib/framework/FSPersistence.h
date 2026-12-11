@@ -42,6 +42,11 @@ public:
     {
         File settingsFile = _fs->open(_filePath, "r");
 
+        if (!settingsFile && _fs->exists(_filePath))
+        {
+            _readError = true;
+            return;
+        }
         if (settingsFile)
         {
             JsonDocument jsonDocument;

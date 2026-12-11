@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
 #include <esp_mac.h>
+#include <esp_random.h>
 #include <mdns.h>
 #include <mbedtls/md.h>
 
@@ -55,6 +56,10 @@ void TrainerParty::begin(const char *firmware)
     /* The id is the last three MAC bytes, so two devices never share one and the lexical order
      * of two ids is also their hardware order. The ad-hoc tiebreak depends on that. */
     snprintf(_id, sizeof _id, "dtt-%02x%02x%02x", mac[3], mac[4], mac[5]);
+    uint8_t challenge[16];
+    esp_fill_random(challenge, sizeof challenge);
+    for (size_t i = 0; i < sizeof challenge; ++i)
+        snprintf(_session + i * 2, 3, "%02x", challenge[i]);
 
     loadConfig();
     if (!_cfg.enabled || _cfg.mode == Mode::Off || strlen(_cfg.secret) < 16)
@@ -245,52 +250,62 @@ void TrainerParty::sendBeacon()
 
 /* Broadcast for first contact, unicast to every known peer after it. The unicast is what
  * carries a party across an access point that drops broadcast between its clients. */
-void TrainerParty::sendPacket(const char *buf, size_t size)
+void TrainerParty::sendSigned(JsonDocument &doc, IPAddress target)
 {
+    if (_packetSeq == UINT32_MAX) return; /* never reuse a counter in this boot */
+    ++_packetSeq;
+    doc["session"] = _session;
+    doc["counter"] = _packetSeq;
+    String data;
+    serializeJson(doc, data);
     unsigned char digest[32];
     const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (!info || mbedtls_md_hmac(info, (const unsigned char *)_cfg.secret, strlen(_cfg.secret),
-                                 (const unsigned char *)buf, size, digest) != 0)
+                                 (const unsigned char *)data.c_str(), data.length(), digest) != 0)
         return;
     char mac[65];
     for (size_t i = 0; i < sizeof digest; ++i)
         snprintf(mac + i * 2, 3, "%02x", digest[i]);
     JsonDocument envelope;
-    envelope["data"] = buf;
+    envelope["data"] = data;
     envelope["mac"] = mac;
     String packet;
     serializeJson(envelope, packet);
-    buf = packet.c_str();
-    size = packet.length();
-    const bool isHost = strcmp(_role, "host") == 0;
-    IPAddress base = isHost ? WiFi.softAPIP() : WiFi.localIP();
-    if (base != IPAddress((uint32_t)0))
-    {
-        base[3] = 255;
-        _udp.beginPacket(base, kBeaconPort);
-        _udp.write((const uint8_t *)buf, size);
-        _udp.endPacket();
-    }
-    _udp.beginPacket(IPAddress((uint32_t)0xFFFFFFFF), kBeaconPort);
-    _udp.write((const uint8_t *)buf, size);
+    _udp.beginPacket(target, kBeaconPort);
+    _udp.write((const uint8_t *)packet.c_str(), packet.length());
     _udp.endPacket();
+}
+
+void TrainerParty::sendPacket(const char *buf, size_t size)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, buf, size) != DeserializationError::Ok) return;
+    const bool beacon = doc["kind"].isNull();
+    if (beacon)
+    {
+        doc.remove("recipient");
+        IPAddress base = strcmp(_role, "host") == 0 ? WiFi.softAPIP() : WiFi.localIP();
+        if (base != IPAddress((uint32_t)0))
+        {
+            base[3] = 255;
+            sendSigned(doc, base);
+        }
+        sendSigned(doc, IPAddress((uint32_t)0xFFFFFFFF));
+    }
 
     Peer snapshot[kMaxPeers];
     size_t count = 0;
     xSemaphoreTake(_lock, portMAX_DELAY);
     for (size_t i = 0; i < kMaxPeers; ++i)
-        if (_peers[i].used)
+        if (_peers[i].used && (beacon || _peers[i].replay.verified))
             snapshot[count++] = _peers[i];
     xSemaphoreGive(_lock);
-
     for (size_t i = 0; i < count; ++i)
     {
         IPAddress target;
-        if (!target.fromString(snapshot[i].ip))
-            continue;
-        _udp.beginPacket(target, kBeaconPort);
-        _udp.write((const uint8_t *)buf, size);
-        _udp.endPacket();
+        if (!target.fromString(snapshot[i].ip)) continue;
+        doc["recipient"] = snapshot[i].replay.session;
+        sendSigned(doc, target);
     }
 }
 
@@ -329,7 +344,8 @@ void TrainerParty::pollBeacon()
             for (size_t i = 0; i < 64; ++i)
                 diff |= expected[i] ^ mac[i];
             JsonDocument doc;
-            if (diff == 0 && deserializeJson(doc, data) == DeserializationError::Ok)
+            if (diff == 0 && deserializeJson(doc, data) == DeserializationError::Ok &&
+                acceptPacket(doc, fromIp))
             {
                 if (doc["kind"].isNull())
                     addPeer(doc, fromIp);
@@ -339,6 +355,53 @@ void TrainerParty::pollBeacon()
         }
         size = _udp.parsePacket();
     }
+}
+
+bool TrainerParty::acceptPacket(JsonDocument &doc, const String &fromIp)
+{
+    const bool beacon = doc["kind"].isNull();
+    const char *id = beacon ? (doc["id"] | "") : (doc["from"] | "");
+    const char *partyName = doc["party"] | "";
+    const char *session = doc["session"] | "";
+    const char *recipient = doc["recipient"] | "";
+    const uint32_t counter = doc["counter"] | 0u;
+    if (!id[0] || strlen(id) >= sizeof _id || strcmp(id, _id) == 0 ||
+        strcmp(partyName, _cfg.name) != 0 || strlen(session) != 32)
+        return false;
+
+    bool accepted = false;
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    Peer *slot = nullptr;
+    for (size_t i = 0; i < kMaxPeers; ++i)
+        if (_peers[i].used && strcmp(_peers[i].id, id) == 0)
+        {
+            slot = &_peers[i];
+            break;
+        }
+    if (!slot && beacon)
+    {
+        for (size_t i = 0; i < kMaxPeers; ++i)
+            if (!_peers[i].used)
+            {
+                slot = &_peers[i];
+                *slot = Peer{};
+                slot->used = true;
+                snprintf(slot->id, sizeof slot->id, "%s", id);
+                break;
+            }
+    }
+    if (slot && slot->replay.discover(session))
+    {
+        if (recipient[0])
+            accepted = slot->replay.accept(session, recipient, _session, counter);
+        if (accepted || (!slot->replay.verified && beacon && !recipient[0]))
+        {
+            snprintf(slot->ip, sizeof slot->ip, "%s", fromIp.c_str());
+            slot->lastSeenMs = millis();
+        }
+    }
+    xSemaphoreGive(_lock);
+    return accepted;
 }
 
 void TrainerParty::addPeer(JsonDocument &doc, const String &fromIp)
@@ -373,7 +436,6 @@ void TrainerParty::addPeer(JsonDocument &doc, const String &fromIp)
     }
     if (slot != nullptr)
     {
-        memset(slot, 0, sizeof *slot);
         slot->used = true;
         snprintf(slot->id, sizeof slot->id, "%s", id);
         snprintf(slot->name, sizeof slot->name, "%s", (const char *)(doc["name"] | id));

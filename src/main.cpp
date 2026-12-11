@@ -2259,6 +2259,8 @@ void setup()
                 return StateUpdateResult::CHANGED;
             }, "shock-stop");
             trainerShock.stopAll();
+            if (!trainerSettingsService.persist())
+                return request->reply(503, "text/plain", "stop requested, but disabled setting was not saved");
             return request->reply(200, "application/json", "{\"stop_requested\":true}");
         }, AuthenticationPredicates::IS_ADMIN));
 
