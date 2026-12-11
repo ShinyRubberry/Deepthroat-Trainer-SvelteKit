@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { socket } from '$lib/stores/socket';
 	import { slide } from 'svelte/transition';
@@ -47,7 +48,7 @@
 		link_speed: 0,
 	});
 
-	let ethernetEditable = $state(_ethernetEditable);
+	let ethernetEditable = $state(untrack(() => _ethernetEditable));
 
 	// Stringify to recognize changes
 	// svelte-ignore state_referenced_locally

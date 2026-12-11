@@ -98,7 +98,7 @@
 		last_reason: ''
 	});
 
-	let state: TrainerState = $state({
+	let trainerState: TrainerState = $state({
 		goal_level: 0,
 		depth_mm: 0,
 		level: 0,
@@ -295,7 +295,7 @@
 	async function loadState() {
 		try {
 			const response = await fetch('/rest/trainerState', { method: 'GET', headers: authHeader() });
-			if (response.ok) state = await response.json();
+			if (response.ok) trainerState = await response.json();
 		} catch (error) {
 			console.error('Error:', error);
 		}
@@ -341,7 +341,7 @@
 				headers: authHeader(),
 				body: JSON.stringify(patch)
 			});
-			if (response.ok) state = await response.json();
+			if (response.ok) trainerState = await response.json();
 		} catch (error) {
 			console.error('Error:', error);
 		}
@@ -644,7 +644,7 @@
 					height="14"
 					rx="4"
 					fill={COLOURS[(level - 1) % COLOURS.length]}
-					opacity={state.goal_level === level ? 1 : 0.5}
+					opacity={trainerState.goal_level === level ? 1 : 0.5}
 				/>
 				<text
 					x={barX(levelValue(level, 'max_mm')) + 6}
@@ -657,7 +657,7 @@
 		</svg>
 		<div class="label">
 			Millimetres of depth, the same scale as the ring. The bright bar is the level the trainer is
-			holding now ({state.goal_level === 0 ? 'none: free play' : 'level ' + state.goal_level}).
+			holding now ({trainerState.goal_level === 0 ? 'none: free play' : 'level ' + trainerState.goal_level}).
 		</div>
 	</div>
 
@@ -665,16 +665,16 @@
 		{#each levelsInUse() as level (level)}
 			<button
 				class="btn btn-sm"
-				class:btn-primary={state.goal_level === level}
+				class:btn-primary={trainerState.goal_level === level}
 				onclick={() => command({ goal_level: level })}>Hold level {level}</button
 			>
 		{/each}
-		<button class="btn btn-sm" class:btn-primary={state.goal_level === 0} onclick={() => command({ goal_level: 0 })}
+		<button class="btn btn-sm" class:btn-primary={trainerState.goal_level === 0} onclick={() => command({ goal_level: 0 })}
 			>Free play</button
 		>
 	</div>
 	<div class="label">
-		Depth {state.depth_mm.toFixed(0)} mm, at {state.level_name}. In band: {state.in_zone ? 'yes' : 'no'}.
+		Depth {trainerState.depth_mm.toFixed(0)} mm, at {trainerState.level_name}. In band: {trainerState.in_zone ? 'yes' : 'no'}.
 	</div>
 </SettingsCard>
 
@@ -908,7 +908,7 @@
 			/>
 			<div class="label">
 				0 counts up without a target. A number counts down from it, and a set ends when it is done.
-				{state.session_active ? ' Running: ' + state.rep_count + ' done, ' + state.reps_left + ' to go.' : ''}
+				{trainerState.session_active ? ' Running: ' + trainerState.rep_count + ' done, ' + trainerState.reps_left + ' to go.' : ''}
 			</div>
 		</div>
 
@@ -1010,5 +1010,5 @@
 			Preview the praise
 		</button>
 	</div>
-	<div class="label">{state.notice ? state.notice : 'The trainer reports here.'}</div>
+	<div class="label">{trainerState.notice ? trainerState.notice : 'The trainer reports here.'}</div>
 </SettingsCard>
