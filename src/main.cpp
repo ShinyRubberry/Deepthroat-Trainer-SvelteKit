@@ -21,6 +21,8 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <esp_partition.h>
+#include "FlashSafety.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <esp_log.h>
@@ -1999,13 +2001,25 @@ void setup()
     bootRadioScan();
 
     esp32sveltekit.setMDNSAppName("DTT Trainer");
-    /* A unit that never had a filesystem carries an unformatted partition, and the
-     * framework's mount then fails with "Corrupted dir pair at {0x0, 0x1}". Formatting
-     * here costs nothing when the partition is already valid and gives the settings
-     * store - and later the audio files - somewhere to live. */
-    if (!LittleFS.begin(true))
+    if (!LittleFS.begin(false))
     {
-        Serial.println("[fs] LittleFS did not mount, even after a format");
+        const esp_partition_t *partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                                                   ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
+                                                                   "spiffs");
+        bool blank = partition != nullptr;
+        uint8_t block[256];
+        for (size_t offset = 0; blank && offset < partition->size; offset += sizeof block)
+        {
+            const size_t remaining = static_cast<size_t>(partition->size) - offset;
+            const size_t count = remaining < sizeof block ? remaining : sizeof block;
+            blank = esp_partition_read(partition, offset, block, count) == ESP_OK &&
+                    isErasedFlash(block, count);
+        }
+        if (!blank || !LittleFS.begin(true))
+        {
+            Serial.println("[fs] LittleFS mount failed; settings preserved, services stopped");
+            return;
+        }
     }
 
     esp32sveltekit.begin();
@@ -2056,7 +2070,7 @@ void setup()
      * The coordinates come out of the query string by hand, because the handler must not depend on
      * a parameter API that may differ between framework versions. The buffer is copied, not
      * borrowed: the panel is scanning it out while this runs. */
-    esp32sveltekit.getServer()->on("/rest/frame", HTTP_GET, [](PsychicRequest *request)
+    esp32sveltekit.getServer()->on("/rest/frame", HTTP_GET, esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
                                    {
         uint16_t *frame = display.frameBuffer();
         if (frame == nullptr)
@@ -2113,7 +2127,7 @@ void setup()
         response.setContent(copy, bytes);
         const esp_err_t sent = response.send();
         free(copy);
-        return sent; });
+        return sent; }, AuthenticationPredicates::IS_ADMIN));
 
     esp32sveltekit.getServer()->on("/rest/party", HTTP_GET,
         esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
@@ -2162,6 +2176,15 @@ void setup()
                     snprintf(next.name, sizeof next.name, "%s", partyName);
                 const char *deviceName = doc["device"] | "";
                 snprintf(next.device, sizeof next.device, "%s", deviceName);
+                const char *secret = doc["secret"] | "";
+                if (secret[0] != '\0')
+                {
+                    if (strlen(secret) < 16 || strlen(secret) >= sizeof next.secret)
+                        return request->reply(400, "text/plain", "secret must be 16 to 63 characters");
+                    snprintf(next.secret, sizeof next.secret, "%s", secret);
+                }
+                if (next.enabled && next.mode != party::Mode::Off && strlen(next.secret) < 16)
+                    return request->reply(400, "text/plain", "party needs a shared secret");
 
                 if (!partyService.apply(next))
                     return request->reply(400, "text/plain", "rejected");
@@ -2243,8 +2266,16 @@ void setup()
     esp32sveltekit.getServer()->on("/rest/shock/stop", HTTP_POST,
         esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
         {
+            trainerSettingsService.update([](TrainerSettings &settings)
+            {
+                if (!settings.shock_enabled) return StateUpdateResult::UNCHANGED;
+                settings.shock_enabled = false;
+                return StateUpdateResult::CHANGED;
+            }, "shock-stop");
             trainerShock.stopAll();
-            return request->reply(200, "application/json", "{\"stopped\":true}");
+            if (!trainerSettingsService.persist())
+                return request->reply(503, "text/plain", "stop requested, but disabled setting was not saved");
+            return request->reply(200, "application/json", "{\"stop_requested\":true}");
         }, AuthenticationPredicates::IS_ADMIN));
 
     /* The cached copy must exist before the tasks start. */

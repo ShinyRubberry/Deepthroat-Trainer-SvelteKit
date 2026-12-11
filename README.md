@@ -130,13 +130,13 @@ an access point:
 
 | | |
 | --- | --- |
-| Network | `ESP32-SvelteKit-<last 12 hex of the WiFi MAC>` |
-| Password | `esp-sveltekit` (the framework default, `FACTORY_AP_PASSWORD`) |
+| Network | `DTT-Trainer-<last 12 hex of the WiFi MAC>` |
+| Password | `dtt-trainer` (`FACTORY_AP_PASSWORD`) |
 | Address | <http://192.168.4.1> |
 | Login | `admin` / `admin` |
 
-The password is the framework default until the AP settings are changed; if
-`esp-sveltekit` is refused, the AP password was set earlier and the form at
+The password is the factory default until the AP settings are changed; if
+`dtt-trainer` is refused, the AP password was set earlier and the form at
 <http://192.168.4.1/#/wifi> needs entering over the station address instead.
 
 Join that network, open the address, log in, and set the WiFi credentials on

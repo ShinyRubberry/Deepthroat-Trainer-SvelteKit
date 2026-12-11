@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stopShocks } from '$lib/stopShocks';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
@@ -23,7 +24,7 @@
 		{ key: 'colour_text', label: 'Text', fallback: '#ffffff' },
 		{ key: 'colour_dim', label: 'Dim text', fallback: '#9c9d9c' },
 		{ key: 'colour_warn', label: 'Warning', fallback: '#ff0000' }
-	];
+	] as const;
 
 	function resetColours() {
 		const patch: Record<string, string> = {};
@@ -72,7 +73,7 @@
 		session_active: boolean;
 	}
 
-	let settings: TrainerSettings = $state({
+	let settings: TrainerSettings & Partial<Record<(typeof colourFields)[number]['key'], string>> = $state({
 		reference_mm: 150,
 		max_depth_mm: 145,
 		calibration_mm: 0,
@@ -101,7 +102,7 @@
 		panel_centre_y: 231
 	});
 
-	let state: TrainerState = $state({
+	let trainerState: TrainerState = $state({
 		goal_level: 0,
 		rep_count: 0,
 		rep_target: 0,
@@ -159,16 +160,10 @@
 		}
 	}
 
-	/* Switch the output off, then empty the queue - never the other way round. */
 	async function disableAllShocks() {
 		try {
-			await fetch('/rest/trainerSettings', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify({ shock_enabled: false })
-			});
-			await fetch('/rest/shock/stop', { method: 'POST', headers: authHeader() });
-			notifications.success('All shocks are off, the queue is empty', 3000);
+			await stopShocks(authHeader());
+			notifications.success('Stop requested; output disabled', 3000);
 		} catch (error) {
 			console.error('Error:', error);
 			notifications.error('The stop did not get through', 3000);
@@ -195,7 +190,7 @@
 	async function loadState() {
 		try {
 			const response = await fetch('/rest/trainerState', { method: 'GET', headers: authHeader() });
-			if (response.ok) state = await response.json();
+			if (response.ok) trainerState = await response.json();
 		} catch (error) {
 			console.error('Error:', error);
 		}
@@ -222,8 +217,8 @@
 	async function playEffect(kind: number) {
 		const patch =
 			kind === 2
-				? { fx: 2, fx_count: state.rep_count || 5, fx_text: settings.praise }
-				: { fx: 1, fx_count: (state.rep_count || 0) + 1 };
+				? { fx: 2, fx_count: trainerState.rep_count || 5, fx_text: settings.praise }
+				: { fx: 1, fx_count: (trainerState.rep_count || 0) + 1 };
 		try {
 			const response = await fetch('/rest/trainerState', {
 				method: 'POST',
@@ -276,8 +271,8 @@
 				The distance at which the depth counts as 0. Everything closer is depth.
 			</div>
 			<div class="label">
-				Right now: {state.depth_raw_mm >= 0 ? state.depth_raw_mm.toFixed(0) + ' mm' : '--'} in front of
-				the sensor, depth {state.depth_mm.toFixed(1)} mm.
+				Right now: {trainerState.depth_raw_mm >= 0 ? trainerState.depth_raw_mm.toFixed(0) + ' mm' : '--'} in front of
+				the sensor, depth {trainerState.depth_mm.toFixed(1)} mm.
 			</div>
 		</div>
 

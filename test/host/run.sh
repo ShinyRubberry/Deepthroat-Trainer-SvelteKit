@@ -11,3 +11,9 @@ g++ -std=c++17 -O1 -Wall -Wextra -o build/test_trainer_math test_trainer_math.cp
 
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_frames test_frames.cpp
 ./build/test_frames
+
+g++ -std=c++17 -O1 -Wall -Wextra -o build/test_party_replay test_party_replay.cpp
+./build/test_party_replay
+
+g++ -std=c++17 -O1 -Wall -Wextra -o build/test_flash_safety test_flash_safety.cpp
+./build/test_flash_safety

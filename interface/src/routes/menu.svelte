@@ -33,7 +33,7 @@
 
 	type menuItem = {
 		title: string;
-		icon: ConstructorOfATypedSvelteComponent;
+		icon: typeof Engine;
 		href?: string;
 		feature: boolean;
 		active?: boolean;
@@ -42,10 +42,10 @@
 
 	type subMenuItem = {
 		title: string;
-		icon: ConstructorOfATypedSvelteComponent;
+		icon: typeof Engine;
 		href: string;
 		feature: boolean;
-		active: boolean;
+		active?: boolean;
 	};
 
 	let menuItems = $state([
