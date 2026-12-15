@@ -150,6 +150,20 @@ string where relevant.
   level counts once until the depth leaves its band. That is the pre-refactor
   behaviour, now covered by a test.
 
+## Bench verification
+
+Flashed over serial on the AMOLED-1.32 and driven from the serial console with
+`g 1`, `p 0|1`, `n` and `d <mm>`:
+
+- hold mode, bench depth 50 mm: session active, peak 50, summary `4 s, 1 holds`;
+- reps mode, depth 50 -> 0 -> 50 -> 0 -> 50: `reps=2`, release/re-arm worked,
+  summary `peak 50, avg 36, 19 s, 3 holds`;
+- the bench state was restored afterwards (`d off`, `p 0`, `g 0`).
+
+The first reps attempt lost the USB device mid-run; a second run on the same
+cable completed 40 s including WiFi scans without a disconnect. Treat the drop as
+physical until it repeats.
+
 ## Risks
 
 - The event batch is a new interface. If a tick can produce more than four

@@ -1723,6 +1723,28 @@ void trainerTask(void *pvParameters)
             consoleState.repArmed = view.repArmed;
             consoleState.breakS = view.breakS;
             trainerConsole(display, consoleState);
+
+            /* Bench controls from the console, on the same paths the web UI uses. */
+            if (g_consoleGoalLevel >= 0)
+            {
+                const int level = g_consoleGoalLevel;
+                g_consoleGoalLevel = -1;
+                trainerStateService.update([level](TrainerState &state)
+                                           {
+                    state.goalLevel = level;
+                    return StateUpdateResult::CHANGED; },
+                                           TRAINER_PANEL_ORIGIN);
+            }
+            if (g_consolePlayMode >= 0)
+            {
+                const int mode = g_consolePlayMode;
+                g_consolePlayMode = -1;
+                trainerSettingsService.update([mode](TrainerSettings &value)
+                                              {
+                    value.play_mode = (uint8_t)mode;
+                    return StateUpdateResult::CHANGED; },
+                                              TRAINER_PANEL_ORIGIN);
+            }
         }
 
         /* A depth is a measurement, not a state. After a moment without a usable

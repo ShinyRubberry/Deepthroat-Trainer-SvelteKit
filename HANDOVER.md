@@ -50,6 +50,8 @@ with "multiple access on port?".
 | `s` | one line of live state |
 | `m` | press the menu chip |
 | `n` | start/stop a session |
+| `g <level>` / `g 0` | set the goal level, 0 = free play |
+| `p <0\|1>` | set the play mode, 0 = hold, 1 = reps |
 | `d <mm>` / `d off` | inject a bench depth, so the whole sample chain runs with nothing in front of the sensor |
 | `f x y w h` | crop of the panel as base64 RGB565 |
 

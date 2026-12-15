@@ -35,6 +35,12 @@ static volatile float g_consoleDepthMm = 0.0f;
 /* Set by the console to start or stop a session, the same way the menu press works. */
 static volatile bool g_consoleSessionToggle = false;
 
+/* Bench-only controls: the goal level and the play mode are settings/commands the
+ * web UI normally sets. The console raises them so a run can be driven with no
+ * network, exactly like the menu chip. -1 means nothing pending. */
+static volatile int g_consoleGoalLevel = -1;
+static volatile int g_consolePlayMode = -1;
+
 struct TrainerConsoleState
 {
     const char *levelName = "";
@@ -154,6 +160,32 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
             g_consoleSessionToggle = true;
             Serial.println("session toggle requested");
         }
+        else if (line[0] == 'g')
+        {
+            int level = 0;
+            if (sscanf(line + 1, "%d", &level) == 1 && level >= 0 && level <= trainer::kMaxLevels)
+            {
+                g_consoleGoalLevel = level;
+                Serial.printf("goal level %d requested\n", level);
+            }
+            else
+            {
+                Serial.println("ERR usage: g <0..10>, 0 = free play");
+            }
+        }
+        else if (line[0] == 'p')
+        {
+            int mode = 0;
+            if (sscanf(line + 1, "%d", &mode) == 1 && mode >= 0 && mode < trainer::kPlayModeCount)
+            {
+                g_consolePlayMode = mode;
+                Serial.printf("play mode %d requested\n", mode);
+            }
+            else
+            {
+                Serial.println("ERR usage: p <0|1>, 0 = hold, 1 = reps");
+            }
+        }
         else if (line[0] == 'd')
         {
             /* Inject a depth, or turn the injection off with "d off". */
@@ -187,7 +219,7 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
         }
         else if (line[0] == 'h')
         {
-            Serial.println("s = state, m = press menu chip, n = session on/off, d <mm>|off = bench depth, f x y w h = panel crop");
+            Serial.println("s = state, m = press menu chip, n = session on/off, g <level> = goal, p <0|1> = mode, d <mm>|off = bench depth, f x y w h = panel crop");
         }
         else if (line[0] != '\0')
         {
