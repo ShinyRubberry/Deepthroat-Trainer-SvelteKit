@@ -67,55 +67,30 @@ inline void printStateLine(TrainerDisplay &display, const TrainerConsoleState &s
 
 inline void printFrameCrop(TrainerDisplay &display, int x, int y, int w, int h)
 {
-    uint16_t *frame = display.frameBuffer();
-    if (frame == nullptr)
+    const PanelCrop crop = display.copyFrameCrop(x, y, w, h, 120);
+    if (crop.pixels == nullptr)
     {
-        Serial.println("ERR no panel");
+        Serial.printf("ERR %s\n", crop.error != nullptr ? crop.error : "crop failed");
         return;
     }
 
-    /* Clamp to the panel and to a size that fits in a reply people will wait for. */
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (w < 1) w = 1;
-    if (h < 1) h = 1;
-    if (w > 120) w = 120;
-    if (h > 120) h = 120;
-    const int panelW = TRAINER_TFT_WIDTH;
-    const int panelH = TRAINER_TFT_HEIGHT;
-    if (x + w > panelW) w = panelW - x;
-    if (y + h > panelH) h = panelH - y;
-    if (w < 1 || h < 1)
-    {
-        Serial.println("ERR crop outside the panel");
-        return;
-    }
-
-    const size_t bytes = (size_t)w * (size_t)h * 2u;
+    const size_t bytes = (size_t)crop.width * (size_t)crop.height * 2u;
     const size_t textSize = ((bytes + 2u) / 3u) * 4u + 1u;
-    uint8_t *raw = (uint8_t *)malloc(bytes);
     char *text = (char *)malloc(textSize);
-    if (raw == nullptr || text == nullptr)
+    if (text == nullptr)
     {
-        free(raw);
-        free(text);
+        free(crop.pixels);
         Serial.println("ERR no memory for the crop");
         return;
     }
 
-    /* Copied, not borrowed: the panel is scanning this buffer out while the copy runs. */
-    for (int row = 0; row < h; ++row)
-    {
-        memcpy(raw + (size_t)row * (size_t)w * 2u,
-               frame + (size_t)(y + row) * (size_t)panelW + (size_t)x, (size_t)w * 2u);
-    }
-    trainer::base64Encode(raw, bytes, text, textSize);
-
-    Serial.printf("frame x=%d y=%d w=%d h=%d b64=%u\n", x, y, w, h, (unsigned)strlen(text));
+    trainer::base64Encode(crop.pixels, bytes, text, textSize);
+    Serial.printf("frame x=%d y=%d w=%d h=%d b64=%u\n", x, y, crop.width, crop.height,
+                  (unsigned)strlen(text));
     Serial.println(text);
     Serial.println("end");
-    free(raw);
     free(text);
+    free(crop.pixels);
 }
 
 /* Call this from the task that already reads the sensor, so the values printed are the live ones. */

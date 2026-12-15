@@ -1969,61 +1969,28 @@ void setup()
      * borrowed: the panel is scanning it out while this runs. */
     esp32sveltekit.getServer()->on("/rest/frame", HTTP_GET, esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
                                    {
-        uint16_t *frame = display.frameBuffer();
-        if (frame == nullptr)
-        {
-            return request->reply(503, "text/plain", "no panel");
-        }
-
         const String url = request->query();
-        int x = queryInt(url, "x", 0);
-        int y = queryInt(url, "y", 0);
-        int w = queryInt(url, "w", 64);
-        int h = queryInt(url, "h", 64);
-        if (x < 0) x = 0;
-        if (y < 0) y = 0;
-        if (w < 1) w = 1;
-        if (h < 1) h = 1;
-        if (w > 240) w = 240;   /* keep one dump inside a few tens of kB */
-        if (h > 240) h = 240;
-        if (x + w > TRAINER_TFT_WIDTH) w = TRAINER_TFT_WIDTH - x;
-        if (y + h > TRAINER_TFT_HEIGHT) h = TRAINER_TFT_HEIGHT - y;
-        if (w < 1 || h < 1)
+        const PanelCrop crop = display.copyFrameCrop(
+            queryInt(url, "x", 0), queryInt(url, "y", 0),
+            queryInt(url, "w", 64), queryInt(url, "h", 64), 240);
+        if (crop.pixels == nullptr)
         {
-            return request->reply(400, "text/plain", "crop outside the panel");
+            const int status = (crop.error != nullptr && strcmp(crop.error, "crop outside the panel") == 0)
+                                   ? 400
+                                   : 503;
+            return request->reply(status, "text/plain", crop.error != nullptr ? crop.error : "crop failed");
         }
-
-        const size_t bytes = (size_t)w * (size_t)h * 2u;
-        uint8_t *copy = (uint8_t *)malloc(bytes);
-        if (copy == nullptr)
-        {
-            return request->reply(503, "text/plain", "no room for the crop");
-        }
-        /* Hold the display's compose lock for the copy: read without it, a crop lands
-         * between the canvas clear and its redraw and returns a half erased frame. */
-        if (!display.lockFrame())
-        {
-            free(copy);
-            return request->reply(503, "text/plain", "display busy");
-        }
-        for (int row = 0; row < h; ++row)
-        {
-            memcpy(copy + (size_t)row * (size_t)w * 2u,
-                   frame + (size_t)(y + row) * (size_t)TRAINER_TFT_WIDTH + (size_t)x,
-                   (size_t)w * 2u);
-        }
-        display.unlockFrame();
 
         PsychicResponse response(request);
         response.setCode(200);
         response.setContentType("application/octet-stream");
-        response.addHeader("X-Frame-W", String(w).c_str());
-        response.addHeader("X-Frame-H", String(h).c_str());
-        response.addHeader("X-Frame-X", String(x).c_str());
-        response.addHeader("X-Frame-Y", String(y).c_str());
-        response.setContent(copy, bytes);
+        response.addHeader("X-Frame-W", String(crop.width).c_str());
+        response.addHeader("X-Frame-H", String(crop.height).c_str());
+        response.addHeader("X-Frame-X", String(queryInt(url, "x", 0)).c_str());
+        response.addHeader("X-Frame-Y", String(queryInt(url, "y", 0)).c_str());
+        response.setContent(crop.pixels, (size_t)crop.width * (size_t)crop.height * 2u);
         const esp_err_t sent = response.send();
-        free(copy);
+        free(crop.pixels);
         return sent; }, AuthenticationPredicates::IS_ADMIN));
 
     esp32sveltekit.getServer()->on("/rest/party", HTTP_GET,

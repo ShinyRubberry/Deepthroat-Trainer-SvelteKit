@@ -95,6 +95,17 @@ struct TrainerScreen
     uint8_t unit = 0; /* 0 mm, 1 cm, 2 in */
 };
 
+/* A copied crop of the panel's own pixels, RGB565 row-major, allocated with malloc
+ * and freed by the caller. One implementation for /rest/frame and the serial console:
+ * the copy happens under the compose lock, so neither can return a torn frame. */
+struct PanelCrop
+{
+    uint8_t *pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    const char *error = nullptr;
+};
+
 class TrainerDisplay
 {
 public:
@@ -112,6 +123,10 @@ public:
      * clear and the redraw. Returns false if the compose did not finish in time. */
     bool lockFrame(uint32_t waitMs = 400);
     void unlockFrame();
+
+    /* Clamps to the panel and to maxSide, takes the compose lock and copies. The
+     * caller frees pixels. On failure pixels is null and error says why. */
+    PanelCrop copyFrameCrop(int x, int y, int w, int h, int maxSide = 240);
 
     bool present() const { return _present; }
 

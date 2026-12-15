@@ -1026,6 +1026,63 @@ void TrainerDisplay::panelTest(const char *tag)
     Serial.printf("[pt] %s: done\n", tag);
 }
 
+PanelCrop TrainerDisplay::copyFrameCrop(int x, int y, int w, int h, int maxSide)
+{
+    PanelCrop crop;
+    uint16_t *frame = frameBuffer();
+    if (frame == nullptr)
+    {
+        crop.error = "no panel";
+        return crop;
+    }
+
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (maxSide > 0)
+    {
+        if (w > maxSide) w = maxSide;
+        if (h > maxSide) h = maxSide;
+    }
+    if (x + w > TRAINER_TFT_WIDTH) w = TRAINER_TFT_WIDTH - x;
+    if (y + h > TRAINER_TFT_HEIGHT) h = TRAINER_TFT_HEIGHT - y;
+    if (w < 1 || h < 1)
+    {
+        crop.error = "crop outside the panel";
+        return crop;
+    }
+
+    const size_t bytes = (size_t)w * (size_t)h * 2u;
+    uint8_t *copy = (uint8_t *)malloc(bytes);
+    if (copy == nullptr)
+    {
+        crop.error = "no room for the crop";
+        return crop;
+    }
+
+    /* Hold the compose lock for the copy: read without it, a crop lands between the
+     * canvas clear and its redraw and returns a half erased frame. */
+    if (!lockFrame())
+    {
+        free(copy);
+        crop.error = "display busy";
+        return crop;
+    }
+    for (int row = 0; row < h; ++row)
+    {
+        memcpy(copy + (size_t)row * (size_t)w * 2u,
+               frame + (size_t)(y + row) * (size_t)TRAINER_TFT_WIDTH + (size_t)x,
+               (size_t)w * 2u);
+    }
+    unlockFrame();
+
+    crop.pixels = copy;
+    crop.width = w;
+    crop.height = h;
+    return crop;
+}
+
 bool TrainerDisplay::lockFrame(uint32_t waitMs)
 {
     if (_frameMux == nullptr)
