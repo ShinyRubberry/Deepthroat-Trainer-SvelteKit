@@ -47,16 +47,6 @@ static void expectTrue(const char *what, bool got)
     }
 }
 
-static void expectStr(const char *what, const char *got, const char *want)
-{
-    checks++;
-    if (std::strcmp(got, want) != 0)
-    {
-        std::printf("FAIL %-52s got \"%s\" want \"%s\"\n", what, got, want);
-        failures++;
-    }
-}
-
 struct Collected
 {
     trainer::SessionEvent events[64];
@@ -177,8 +167,7 @@ static void testHoldAutoAdvance()
     }
 
     expectInt("advance: goal moved to 2", session.goalLevel(), 2);
-    expectInt("advance: event", collected.countOf(trainer::SessionEventKind::LevelAdvanced), 1);
-    expectStr("advance: next band", session.view().goalMm > 59.0f ? "yes" : "no", "yes");
+    expectTrue("advance: next band", session.view().goalMm > 59.0f);
 }
 
 static void testRepsNeedReleaseAndEndTheSet()
@@ -194,7 +183,7 @@ static void testRepsNeedReleaseAndEndTheSet()
     /* Rep mode with free play takes the first level. */
     step(session, config, collected, 50.0f, now);
     expectInt("reps: first level taken", session.goalLevel(), 1);
-    expectInt("reps: notice", collected.countOf(trainer::SessionEventKind::Notice) >= 1 ? 1 : 0, 1);
+    expectTrue("reps: notice", collected.countOf(trainer::SessionEventKind::Notice) >= 1);
 
     for (int i = 0; i < 31; ++i)
     {
@@ -253,8 +242,16 @@ static void testBreakDoesNotEndTheRun()
 
     expectTrue("break: run continues", session.active());
     expectInt("break: session holds stay", (int)session.view().holds, 1);
-    expectTrue("break: expiry notice",
-               collected.countOf(trainer::SessionEventKind::Notice) >= 2);
+    bool breakNotice = false;
+    for (int i = 0; i < collected.count; ++i)
+    {
+        if (collected.events[i].kind == trainer::SessionEventKind::Notice &&
+            std::strstr(collected.events[i].text, "break over") != nullptr)
+        {
+            breakNotice = true;
+        }
+    }
+    expectTrue("break: expiry notice", breakNotice);
 
     /* A second rest needs the depth to leave the zone and come back: the used-up
      * latch is cleared by movement. */
@@ -337,6 +334,144 @@ static void testPeakAndStop()
     expectInt("stop: one ended event", collected.countOf(trainer::SessionEventKind::Ended), 1);
 }
 
+static void testHoldAutoAdvanceStopsAtLadderEnd()
+{
+    trainer::TrainerSession session;
+    trainer::TrainingConfig config = defaultConfig();
+    config.levelCount = 2;
+    config.autoAdvance = true;
+    Collected collected;
+    uint32_t now = 0;
+    start(session, config, collected, now);
+    session.apply({trainer::CommandKind::SetGoal, 1, now}, config);
+
+    for (int i = 0; i < 31; ++i)
+    {
+        step(session, config, collected, 50.0f, now);
+    }
+    expectInt("ladder end: advanced", session.goalLevel(), 2);
+    expectInt("ladder end: first hold", (int)session.view().holds, 1);
+
+    /* At the last level the latch stays set: staying in the band must not keep
+     * counting. This is the pre-refactor rule. */
+    for (int i = 0; i < 62; ++i)
+    {
+        step(session, config, collected, 70.0f, now);
+    }
+    expectInt("ladder end: no repeat at the last level", (int)session.view().holds, 2);
+
+    /* Leaving the band and coming back counts again. */
+    step(session, config, collected, 0.0f, now);
+    for (int i = 0; i < 31; ++i)
+    {
+        step(session, config, collected, 70.0f, now);
+    }
+    expectInt("ladder end: counts after leaving", (int)session.view().holds, 3);
+}
+
+static void testRepsAutoAdvance()
+{
+    trainer::TrainerSession session;
+    trainer::TrainingConfig config = defaultConfig();
+    config.levelCount = 2;
+    config.playMode = trainer::kPlayModeReps;
+    config.repTarget = 1;
+    config.autoAdvance = true;
+    Collected collected;
+    uint32_t now = 0;
+    start(session, config, collected, now);
+
+    for (int i = 0; i < 31; ++i)
+    {
+        step(session, config, collected, 50.0f, now);
+    }
+    expectInt("reps advance: goal moved", session.goalLevel(), 2);
+    expectTrue("reps advance: still running", session.active());
+    expectInt("reps advance: set reset", (int)session.view().repCount, 0);
+
+    const trainer::SessionEvent *done = collected.first(trainer::SessionEventKind::SetDone);
+    expectTrue("reps advance: next level in the event", done != nullptr && done->level == 2);
+
+    for (int i = 0; i < 31; ++i)
+    {
+        step(session, config, collected, 70.0f, now);
+    }
+    expectInt("reps advance: second set ends", collected.countOf(trainer::SessionEventKind::Ended), 1);
+    expectTrue("reps advance: inactive", !session.active());
+}
+
+static void testAutoEndNeedsAValidSample()
+{
+    trainer::TrainerSession session;
+    trainer::TrainingConfig config = defaultConfig();
+    Collected collected;
+    uint32_t now = 1000;
+    start(session, config, collected, now);
+
+    /* A session that never measured anything is not "walked away from". */
+    for (int i = 0; i < 90; ++i)
+    {
+        step(session, config, collected, 0.0f, now, 0.1f, false);
+    }
+    expectTrue("autoend: no sample keeps the run", session.active());
+
+    step(session, config, collected, 20.0f, now);
+    for (int i = 0; i < 90; ++i)
+    {
+        step(session, config, collected, 0.0f, now, 0.1f, false);
+    }
+    expectTrue("autoend: measured then idle ends", !session.active());
+    expectInt("autoend: one ended event", collected.countOf(trainer::SessionEventKind::Ended), 1);
+}
+
+static void testEventCarryOver()
+{
+    trainer::TrainerSession session;
+    trainer::TrainingConfig config = defaultConfig();
+    config.levelCount = 2;
+    config.playMode = trainer::kPlayModeReps;
+    config.repTarget = 1;
+    Collected collected;
+    uint32_t now = 0;
+
+    /* Two command events, then three from one completed one-rep set: five in
+     * total, so one tick's batch cannot hold them all. */
+    start(session, config, collected, now);
+    session.apply({trainer::CommandKind::SetGoal, 2, now}, config);
+    session.apply({trainer::CommandKind::ResetPeak, 0, now}, config);
+
+    trainer::Sample sample;
+    sample.depthMm = 70.0f;
+    sample.dtSeconds = 4.0f;
+    sample.nowMs = now;
+    sample.valid = true;
+    trainer::SessionEvent batch[trainer::kSessionEventsPerTick];
+    int n = session.tick(sample, config, batch);
+    collected.add(batch, n);
+    expectInt("queue: first batch full", n, trainer::kSessionEventsPerTick);
+    expectInt("queue: ended waits", collected.countOf(trainer::SessionEventKind::Ended), 0);
+
+    sample.valid = false;
+    now += 100;
+    sample.nowMs = now;
+    n = session.tick(sample, config, batch);
+    collected.add(batch, n);
+    expectTrue("queue: carry-over delivers the end", n >= 1);
+    expectInt("queue: one ended event", collected.countOf(trainer::SessionEventKind::Ended), 1);
+}
+
+static void testClearPeak()
+{
+    trainer::TrainerSession session;
+    trainer::TrainingConfig config = defaultConfig();
+    Collected collected;
+    uint32_t now = 0;
+    start(session, config, collected, now);
+    step(session, config, collected, 55.0f, now);
+    session.clearPeak();
+    expectNear("peak: clearPeak", session.view().peakMm, 0.0f);
+}
+
 int main()
 {
     testHoldCountsOnce();
@@ -346,6 +481,11 @@ int main()
     testAutoEnd();
     testSetGoalResetsTheHold();
     testPeakAndStop();
+    testHoldAutoAdvanceStopsAtLadderEnd();
+    testRepsAutoAdvance();
+    testAutoEndNeedsAValidSample();
+    testEventCarryOver();
+    testClearPeak();
 
     if (failures != 0)
     {

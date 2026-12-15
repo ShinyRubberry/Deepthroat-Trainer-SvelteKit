@@ -63,7 +63,7 @@ struct TrainingConfig {
 enum class CommandKind { Start, Stop, ResetPeak, SetGoal };
 struct Command    { CommandKind kind; int value; uint32_t nowMs; };
 
-enum class EventKind { Started, HoldCounted, RepCounted, SetDone, LevelAdvanced, Ended, Notice };
+enum class EventKind { Started, HoldCounted, RepCounted, SetDone, Ended, Notice };
 
 struct SessionView {
     bool     active;
@@ -143,7 +143,12 @@ string where relevant.
   payloads.
 - The auto-end rule was unreachable before: `main.cpp` zeroed
   `lastValidSampleMs` after 2 s, then required it to be non-zero after 8 s.
-  The session tracks validity itself, so the documented rule now runs.
+  The session tracks validity itself, so the documented rule now runs. The clock
+  starts at the first usable sample, not at Start: a session that never measured
+  anything is not treated as walked away from.
+- At the end of the auto-advance ladder the hold latch stays set, so the last
+  level counts once until the depth leaves its band. That is the pre-refactor
+  behaviour, now covered by a test.
 
 ## Risks
 

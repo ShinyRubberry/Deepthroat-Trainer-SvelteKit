@@ -46,7 +46,6 @@ enum class SessionEventKind
     HoldCounted,
     RepCounted,
     SetDone,
-    LevelAdvanced,
     Ended,
     Notice,
 };
@@ -100,7 +99,6 @@ struct SessionView
     float peakMm = 0.0f;
     uint32_t holds = 0;
 
-    uint8_t playMode = 0;
     uint16_t repCount = 0;
     uint16_t repTarget = 0;
     uint16_t breakS = 0;
@@ -137,9 +135,23 @@ public:
             _hold.reset(config.holdSeconds);
             _holdCounted = false;
             _reps.reset(config.repTarget);
-            _lastValidMs = command.nowMs;
-            _hasValid = true;
+            /* The clock starts with the first usable sample, not with the button:
+             * a session that never measured anything is not "walked away from". */
+            _lastValidMs = 0;
+            _hasValid = false;
             _view.active = true;
+            _view.seconds = 0.0f;
+            _view.avgMm = 0.0f;
+            _view.deepSeconds = 0.0f;
+            _view.peakMm = 0.0f;
+            _view.holds = 0;
+            _view.repCount = 0;
+            _view.repArmed = true;
+            _view.breakS = 0;
+            _view.holdComplete = false;
+            _view.holdProgress = 0.0f;
+            _view.holdSecondsHeld = 0.0f;
+            _view.inZone = false;
             push(SessionEventKind::Started);
             break;
 
@@ -165,6 +177,13 @@ public:
             _goalLevel = command.value;
             _hold.reset(config.holdSeconds);
             _holdCounted = false;
+            const LevelBand band = goalBand(config);
+            _view.goalLevel = _goalLevel;
+            _view.goalMm = band.low;
+            _view.goalLimitMm = band.high;
+            _view.holdComplete = false;
+            _view.holdProgress = 0.0f;
+            _view.holdSecondsHeld = 0.0f;
             pushGoal(command.value, config);
             break;
         }
@@ -276,11 +295,6 @@ public:
     int goalLevel() const { return _goalLevel; }
 
 private:
-    static bool isReps(const TrainingConfig &config)
-    {
-        return config.playMode == kPlayModeReps;
-    }
-
     LevelBand goalBand(const TrainingConfig &config) const
     {
         return bandForLevel(_goalLevel, config.levelLows, config.levelHighs,
@@ -329,11 +343,12 @@ private:
                 _goalLevel = next;
                 _hold.reset(config.holdSeconds);
                 _holdCounted = false;
-                pushLevel(SessionEventKind::LevelAdvanced, (uint8_t)next);
             }
             else
             {
-                _holdCounted = false;
+                /* Do not clear the latch: the walk is finished, so the last level
+                 * counts once until the depth leaves the band. */
+                _holdCounted = true;
             }
         }
         else
@@ -441,11 +456,6 @@ private:
         snprintf(event.text, sizeof(event.text), "%s", (text != nullptr) ? text : "");
     }
 
-    void pushLevel(SessionEventKind kind, uint8_t level)
-    {
-        push(kind, level);
-    }
-
     int drain(SessionEvent out[kSessionEventsPerTick], int max)
     {
         int moved = 0;
@@ -471,7 +481,6 @@ private:
         _view.peakMm = _peakMm;
         _view.holds = summary.holds;
 
-        _view.playMode = config.playMode;
         _view.repCount = _reps.count;
         _view.repTarget = config.repTarget;
         _view.breakS = _break.left(sample.nowMs, config.breakSeconds);

@@ -15,8 +15,9 @@
  *   IMU share it on this board, and the Arduino Wire library has no locking.
  *   That task is trainerTask.
  *
- *   Every rule that turns a distance into a depth, a level and a hold lives in
- *   src/trainer_math.h and is tested on the host (test/host/run.sh).
+ *   The distance-to-depth and level maths lives in src/trainer_math.h; the run's
+ *   ordering (holds, reps, breaks, auto-end) lives in src/TrainerSession.h. Both
+ *   are tested on the host (test/host/run.sh).
  */
 
 #include <Arduino.h>
@@ -662,6 +663,7 @@ static void printStatusLine()
         snprintf(sensorText, sizeof(sensorText), "not on the bus");
     }
 
+    const trainer::SessionView &view = trainerSession.view();
     Serial.printf("[status] up %u s | display %s | sensor %s | touch %s | wifi %s | radio %s | peak %d mm | session %s %d s, %u holds\n",
                   (unsigned)(millis() / 1000),
                   display.present() ? "ok" : "not started",
@@ -669,10 +671,10 @@ static void printStatusLine()
                   touch.stateName(),
                   wifi,
                   radioSettingsApplied ? "DE 19.5 dBm HT20" : "pending",
-                  (int)lroundf(trainerSession.view().peakMm),
-                  trainerSession.view().active ? "on" : "off",
-                  (int)lroundf(trainerSession.view().seconds),
-                  (unsigned)trainerSession.view().holds);
+                  (int)lroundf(view.peakMm),
+                  view.active ? "on" : "off",
+                  (int)lroundf(view.seconds),
+                  (unsigned)view.holds);
 }
 
 /* ------------------------------------------------------------- sessions ---- */
@@ -1059,9 +1061,6 @@ static void handleSessionEvents(const trainer::SessionEvent *events, int count)
             {
                 startPanelEffect(2, event.rep, cfg().praise);
             }
-            break;
-
-        case trainer::SessionEventKind::LevelAdvanced:
             break;
 
         case trainer::SessionEventKind::Ended:
