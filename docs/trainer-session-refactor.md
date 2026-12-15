@@ -150,6 +150,14 @@ string where relevant.
   level counts once until the depth leaves its band. That is the pre-refactor
   behaviour, now covered by a test.
 
+## Command hand-off
+
+Commands from the network task are posted to a small FreeRTOS queue and carried
+out on the trainer task, the only task that touches `TrainerSession`, the menu,
+the calibration guide and the sensor. The REST handler clears the one-shot flags
+and enqueues; it never calls `apply()` itself. Touch and the serial console post
+through the same queue, so there is one owner and one order.
+
 ## Bench verification
 
 Flashed over serial on the AMOLED-1.32 and driven from the serial console with

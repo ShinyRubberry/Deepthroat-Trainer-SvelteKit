@@ -22,6 +22,7 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <freertos/queue.h>
 #include <esp_partition.h>
 #include "FlashSafety.h"
 #include <WiFi.h>
@@ -679,7 +680,7 @@ static void printStatusLine()
 
 /* ------------------------------------------------------------- sessions ---- */
 
-static void startSession()
+static void startSessionNow()
 {
     /* A play always measures, so the sensor comes back before the first sample is wanted. */
     sensor.resume();
@@ -697,7 +698,7 @@ static void startSession()
     trainerSession.apply(command, buildTrainingConfig());
 }
 
-static void stopSession()
+static void stopSessionNow()
 {
     if (!trainerSession.active())
     {
@@ -759,10 +760,43 @@ struct TrainerCommand
     bool sessionStop;
     bool zero;
     bool resetPeak;
+    bool setGoal;
     int goalLevel;
+    bool setMenu;
     bool menuOpen;
     int menuPress;
 };
+
+/* Commands arrive on the network task and are carried out on the trainer task, the
+ * only task that touches TrainerSession, the menu and the sensor. The queue is the
+ * seam: the handler below never mutates session state. */
+static QueueHandle_t trainerCommandQueue = nullptr;
+
+static void postTrainerCommand(const TrainerCommand &command)
+{
+    if (trainerCommandQueue == nullptr)
+    {
+        return;
+    }
+    if (xQueueSend(trainerCommandQueue, &command, 0) != pdTRUE)
+    {
+        Serial.println("[trainer] command queue full");
+    }
+}
+
+static void startSession()
+{
+    TrainerCommand command = {};
+    command.sessionStart = true;
+    postTrainerCommand(command);
+}
+
+static void stopSession()
+{
+    TrainerCommand command = {};
+    command.sessionStop = true;
+    postTrainerCommand(command);
+}
 
 static void applyTrainerStateToSession(const String &originId)
 {
@@ -778,22 +812,23 @@ static void applyTrainerStateToSession(const String &originId)
         command.sessionStop = state.sessionStop;
         command.zero = state.zero;
         command.resetPeak = state.resetPeak;
+        command.setGoal = true;
         command.goalLevel = state.goalLevel;
+        command.setMenu = true;
         command.menuOpen = state.menuOpen;
         command.menuPress = state.menuPress; });
 
+    /* Clear the one-shot flags before posting: a client that sends the same body
+     * twice must not queue the same command twice. menu_open and goal_level are
+     * state, not one-shots; the trainer task compares them when it runs. */
     if (command.sessionStart)
     {
-        /* Clear the transient flag first, then act: a client that posts the same
-         * body twice must not start a second session. */
         trainerStateService.update([](TrainerState &state)
                                    {
             state.sessionStart = false;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
-        startSession();
     }
-
     if (command.sessionStop)
     {
         trainerStateService.update([](TrainerState &state)
@@ -801,9 +836,7 @@ static void applyTrainerStateToSession(const String &originId)
             state.sessionStop = false;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
-        stopSession();
     }
-
     if (command.zero)
     {
         trainerStateService.update([](TrainerState &state)
@@ -811,9 +844,7 @@ static void applyTrainerStateToSession(const String &originId)
             state.zero = false;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
-        zeroReference();
     }
-
     if (command.resetPeak)
     {
         trainerStateService.update([](TrainerState &state)
@@ -821,70 +852,17 @@ static void applyTrainerStateToSession(const String &originId)
             state.resetPeak = false;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
-        trainer::Command reset;
-        reset.kind = trainer::CommandKind::ResetPeak;
-        reset.nowMs = millis();
-        trainerSession.apply(reset, buildTrainingConfig());
     }
-
-    if (command.goalLevel != trainerSession.goalLevel())
-    {
-        trainer::Command goal;
-        goal.kind = trainer::CommandKind::SetGoal;
-        goal.value = command.goalLevel;
-        goal.nowMs = millis();
-        trainerSession.apply(goal, buildTrainingConfig());
-    }
-
-    /* The panel menu. The panel sets this flag itself; a client may set it too, which is
-     * how the menu is exercised without a finger on the glass. Both go through the same
-     * open, which refuses while a session runs. */
-    if (command.menuOpen != menuOpen)
-    {
-        if (command.menuOpen)
-        {
-            openMenu();
-        }
-        else
-        {
-            closeMenu();
-        }
-        /* openMenu() may have refused. Publish what really happened rather than leaving a
-         * client believing the menu came up. */
-        const bool wanted = menuOpen;
-        trainerStateService.update([wanted](TrainerState &state)
-                                   {
-            state.menuOpen = wanted;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_DEVICE_ORIGIN);
-    }
-
-    /* A row press, consumed the same way session_start is: cleared first, then acted on, so
-     * the same press cannot land twice. A row means nothing unless the menu is on the
-     * screen, exactly as it does under a finger: both inputs run the same path. */
     if (command.menuPress >= 0)
     {
-        const int press = command.menuPress;
         trainerStateService.update([](TrainerState &state)
                                    {
             state.menuPress = -1;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
-        if (press == trainer::kMenuPressCapture)
-        {
-            /* The guide's capture. A finger reaches it by tapping while the guide is up; this
-             * is the same call, so the wizard can be exercised without one. */
-            captureCalibrationPoint();
-        }
-        else if (press == trainer::kMenuPressChip)
-        {
-            pressMenuChip();
-        }
-        else if (menuOpen && press < trainer::kMenuRowCount)
-        {
-            applyMenuPress(press, 0.0f);
-        }
     }
+
+    postTrainerCommand(command);
 
     /* display_on is a state field only: the display task reads it, so nothing to
      * do here. */
@@ -1572,6 +1550,78 @@ static void handleTouch()
     }
 }
 
+/* -------------------------------------------------------------- commands ---- */
+
+/* Runs on the trainer task. Every command that touches the session, the menu, the
+ * calibration guide or the sensor lands here, in the order the queue received it. */
+static void runTrainerCommand(const TrainerCommand &command)
+{
+    if (command.sessionStart)
+    {
+        startSessionNow();
+    }
+    if (command.sessionStop)
+    {
+        stopSessionNow();
+    }
+    if (command.zero)
+    {
+        zeroReference();
+    }
+    if (command.resetPeak)
+    {
+        trainer::Command reset;
+        reset.kind = trainer::CommandKind::ResetPeak;
+        reset.nowMs = millis();
+        trainerSession.apply(reset, buildTrainingConfig());
+    }
+    if (command.setGoal && command.goalLevel != trainerSession.goalLevel())
+    {
+        trainer::Command goal;
+        goal.kind = trainer::CommandKind::SetGoal;
+        goal.value = command.goalLevel;
+        goal.nowMs = millis();
+        trainerSession.apply(goal, buildTrainingConfig());
+    }
+
+    /* The panel menu. The panel sets this flag itself; a client may set it too, which is
+     * how the menu is exercised without a finger on the glass. Both go through the same
+     * open, which refuses while a session runs. */
+    if (command.setMenu && command.menuOpen != menuOpen)
+    {
+        if (command.menuOpen)
+        {
+            openMenu();
+        }
+        else
+        {
+            closeMenu();
+        }
+        const bool wanted = menuOpen;
+        trainerStateService.update([wanted](TrainerState &state)
+                                   {
+            state.menuOpen = wanted;
+            return StateUpdateResult::CHANGED; },
+                                   TRAINER_DEVICE_ORIGIN);
+    }
+
+    if (command.menuPress >= 0)
+    {
+        if (command.menuPress == trainer::kMenuPressCapture)
+        {
+            captureCalibrationPoint();
+        }
+        else if (command.menuPress == trainer::kMenuPressChip)
+        {
+            pressMenuChip();
+        }
+        else if (menuOpen && command.menuPress < trainer::kMenuRowCount)
+        {
+            applyMenuPress(command.menuPress, 0.0f);
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- tasks ---- */
 
 void trainerTask(void *pvParameters)
@@ -1634,6 +1684,15 @@ void trainerTask(void *pvParameters)
         {
             lastStatusMs = millis();
             printStatusLine();
+        }
+
+        /* Commands from the network task, carried out here where the session, the
+         * menu and the sensor are owned. */
+        TrainerCommand queued = {};
+        while (trainerCommandQueue != nullptr &&
+               xQueueReceive(trainerCommandQueue, &queued, 0) == pdTRUE)
+        {
+            runTrainerCommand(queued);
         }
 
         /* The sensor sleeps while nothing runs: no samples, no I2C traffic, and the panel shows
@@ -1825,7 +1884,7 @@ void displayTask(void *pvParameters)
         const uint32_t idleMs = millis() - lastActivityMs;
         const bool shouldDim = cfg().display_timeout_s > 0 &&
                                idleMs > (uint32_t)cfg().display_timeout_s * 1000u &&
-                               !trainerSession.active();
+                               !screen.sessionActive;
         if (shouldDim != dimmed)
         {
             dimmed = shouldDim;
@@ -2156,6 +2215,12 @@ void setup()
 
     lastValidSampleMs = millis();
     lastActivityMs = millis();
+
+    trainerCommandQueue = xQueueCreate(8, sizeof(TrainerCommand));
+    if (trainerCommandQueue == nullptr)
+    {
+        Serial.println("[trainer] no command queue");
+    }
 
     xTaskCreatePinnedToCore(trainerTask, "trainer", 8192, NULL, 3, &trainerTaskHandle, 1);
     xTaskCreatePinnedToCore(displayTask, "display", 4096, NULL, 2, &displayTaskHandle, 1);
