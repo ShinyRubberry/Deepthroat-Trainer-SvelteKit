@@ -41,6 +41,7 @@
 #include "TrainerParty.h"
 #include "TrainerSensor.h"
 #include "TrainerShock.h"
+#include "TrainerSession.h"
 #include "trainer_math.h"
 
 #define SERIAL_BAUD_RATE 115200
@@ -85,9 +86,7 @@ TrainerSensor sensor;
 /* ------------------------------------------------------- trainer state ------ */
 
 static trainer::EmaFilter depthFilter;
-static trainer::HoldTracker holdTracker;
-
-static trainer::Session session;
+static trainer::TrainerSession trainerSession;
 
 /* Cached copy of the settings, refreshed by the settings update handler.
  *
@@ -104,17 +103,29 @@ static inline const TrainerSettings &cfg()
     return *settingsActive;
 }
 
-/* Rep mode: a rep is the goal held for the hold time, and the depth has to come back
- * to the start before the next rep counts. The state machine itself is pure logic in
- * trainer_math.h, so the host tests cover it. This sits after cfg() because the mode
- * lives in the settings. */
-static trainer::RepCount repCounter;
-/* The rest between reps, timed from the moment the depth is back out and the next rep is armed. */
-static trainer::RepBreak repBreak;
-
 static bool playModeReps()
 {
     return cfg().play_mode == 1;
+}
+
+/* The session's narrow view of the settings. Built on every command and every tick,
+ * so it cannot go stale behind a settings post. */
+static trainer::TrainingConfig buildTrainingConfig()
+{
+    trainer::TrainingConfig config;
+    cfg().levels(config.levelLows, config.levelHighs);
+    config.levelCount = trainer::levelCountInUse(cfg().level_count);
+    config.minBandMm = TRAINER_MIN_BAND_MM;
+    config.holdSeconds = cfg().hold_seconds;
+    config.playMode = cfg().play_mode;
+    config.repTarget = cfg().reps_target;
+    config.breakSeconds = cfg().break_seconds;
+    config.breakDepthMm = cfg().break_depth_mm;
+    config.repReleaseMm = TRAINER_REP_RELEASE_MM;
+    config.autoAdvance = cfg().auto_advance;
+    config.levelCountDown = cfg().level_count_down;
+    config.sessionStopSeconds = cfg().session_stop_s;
+    return config;
 }
 
 static void publishSettings(const TrainerSettings &value)
@@ -124,19 +135,15 @@ static void publishSettings(const TrainerSettings &value)
     settingsWriteIndex = (settingsWriteIndex == 0) ? 1 : 0;
 }
 
-static trainer::SessionSummary lastSession;
 static uint32_t lastSessionAtEpoch = 0;
 
 static float depthMm = 0.0f;
 static float depthRawMm = 0.0f;
-static float peakMm = 0.0f;
 static uint32_t lastValidSampleMs = 0;
 static uint32_t lastActivityMs = 0;
 static uint32_t lastStatePushMs = 0;
-static int lastGoalLevel = 0;
 static char notice[96] = "";
 static uint32_t noticeSetMs = 0;
-static bool holdCounted = false;
 
 /* Snapshot for the display task: a plain POD written by trainerTask and copied
  * by displayTask under a spinlock. The copy is a few hundred bytes and the lock
@@ -264,36 +271,9 @@ void displayTask(void *pvParameters);
 
 /* -------------------------------------------------------------- helpers ---- */
 
-/* The goals as the pure maths wants them: the settings keep them as arrays, and the count
- * says how many of the ten are in use. */
-static void levelBands(float lows[trainer::kMaxLevels], float highs[trainer::kMaxLevels])
-{
-    cfg().levels(lows, highs);
-}
-
 static int levelCount()
 {
     return trainer::levelCountInUse(cfg().level_count);
-}
-
-/* The band of the level the user picked. Level 0 (free play) gives an empty band, which is
- * never in range, so free play counts nothing. */
-static trainer::LevelBand currentBand()
-{
-    float lows[trainer::kMaxLevels];
-    float highs[trainer::kMaxLevels];
-    levelBands(lows, highs);
-    return trainer::bandForLevel(lastGoalLevel, lows, highs, levelCount(), TRAINER_MIN_BAND_MM);
-}
-
-static float currentGoalMm()
-{
-    return currentBand().low;
-}
-
-static float currentGoalLimitMm()
-{
-    return currentBand().high;
 }
 
 static void setNotice(const char *text)
@@ -313,7 +293,6 @@ static void refreshSettings(bool invalidateDisplay)
     const bool unitsChanged = (loaded.units != cfg().units);
     publishSettings(loaded);
 
-    holdTracker.retarget(cfg().hold_seconds);
     display.setBrightness(cfg().display_brightness);
 
     /* The transmitter takes its model, its id and its caps from the settings on every
@@ -690,10 +669,10 @@ static void printStatusLine()
                   touch.stateName(),
                   wifi,
                   radioSettingsApplied ? "DE 19.5 dBm HT20" : "pending",
-                  (int)lroundf(peakMm),
-                  session.active() ? "on" : "off",
-                  (int)lroundf(session.summary().elapsedSeconds),
-                  (unsigned)session.summary().holds);
+                  (int)lroundf(trainerSession.view().peakMm),
+                  trainerSession.view().active ? "on" : "off",
+                  (int)lroundf(trainerSession.view().seconds),
+                  (unsigned)trainerSession.view().holds);
 }
 
 /* ------------------------------------------------------------- sessions ---- */
@@ -702,45 +681,31 @@ static void startSession()
 {
     /* A play always measures, so the sensor comes back before the first sample is wanted. */
     sensor.resume();
-    if (session.active())
+    if (trainerSession.active())
     {
         return;
     }
-    session.begin();
-    peakMm = 0.0f;
     depthFilter.reset();
-    holdTracker.reset(cfg().hold_seconds);
-    holdCounted = false;
     lastValidSampleMs = millis();
     lastActivityMs = millis();
-    repCounter.reset(cfg().reps_target); /* rep mode starts a new set */
-    setNotice("session started");
-    esp32sveltekit.getNotificationService()->pushNotification("Session started", PUSHINFO);
-    Serial.println("[trainer] session started");
+
+    trainer::Command command;
+    command.kind = trainer::CommandKind::Start;
+    command.nowMs = millis();
+    trainerSession.apply(command, buildTrainingConfig());
 }
 
 static void stopSession()
 {
-    if (!session.active())
+    if (!trainerSession.active())
     {
         return;
     }
-    session.end();
-    lastSession = session.summary();
-    const time_t now = time(nullptr);
-    lastSessionAtEpoch = (now > 1600000000) ? (uint32_t)now : 0;
 
-    char buffer[96];
-    snprintf(buffer, sizeof(buffer), "session: peak %d mm, avg %d mm, %d s, %u holds",
-             (int)lroundf(lastSession.peakMm), (int)lroundf(lastSession.averageMm()),
-             (int)lroundf(lastSession.elapsedSeconds), (unsigned)lastSession.holds);
-    setNotice(buffer);
-    esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
-    Serial.printf("[trainer] %s\n", buffer);
-
-    session.clear();
-    holdTracker.reset(cfg().hold_seconds);
-    holdCounted = false;
+    trainer::Command command;
+    command.kind = trainer::CommandKind::Stop;
+    command.nowMs = millis();
+    trainerSession.apply(command, buildTrainingConfig());
 }
 
 static void zeroReference()
@@ -764,7 +729,7 @@ static void zeroReference()
     depthFilter.reset();
     depthMm = 0.0f;
     depthRawMm = 0.0f;
-    peakMm = 0.0f;
+    trainerSession.clearPeak();
 
     char buffer[64];
     snprintf(buffer, sizeof(buffer), "zero set at %d mm", (int)lroundf(sensor.rangeMm()));
@@ -849,31 +814,24 @@ static void applyTrainerStateToSession(const String &originId)
 
     if (command.resetPeak)
     {
-        peakMm = 0.0f;
         trainerStateService.update([](TrainerState &state)
                                    {
             state.resetPeak = false;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
-        setNotice("peak cleared");
+        trainer::Command reset;
+        reset.kind = trainer::CommandKind::ResetPeak;
+        reset.nowMs = millis();
+        trainerSession.apply(reset, buildTrainingConfig());
     }
 
-    if (command.goalLevel != lastGoalLevel)
+    if (command.goalLevel != trainerSession.goalLevel())
     {
-        lastGoalLevel = command.goalLevel;
-        holdTracker.reset(cfg().hold_seconds);
-        holdCounted = false;
-        char buffer[48];
-        if (lastGoalLevel > 0)
-        {
-            snprintf(buffer, sizeof(buffer), "goal %s: %d-%d mm", trainer::levelName(lastGoalLevel),
-                     (int)lroundf(currentGoalMm()), (int)lroundf(currentGoalLimitMm()));
-        }
-        else
-        {
-            snprintf(buffer, sizeof(buffer), "free play, no goal");
-        }
-        setNotice(buffer);
+        trainer::Command goal;
+        goal.kind = trainer::CommandKind::SetGoal;
+        goal.value = command.goalLevel;
+        goal.nowMs = millis();
+        trainerSession.apply(goal, buildTrainingConfig());
     }
 
     /* The panel menu. The panel sets this flag itself; a client may set it too, which is
@@ -955,33 +913,31 @@ static void buildSnapshot()
     /* A play that is running owns the glass. The menu closes itself the moment a set
      * starts, whichever way it was started - a tap on the panel, the web interface, or a
      * level that climbed into the next one. */
-    if (menuOpen && session.active())
+    if (menuOpen && trainerSession.active())
     {
         closeMenu();
         setNotice("menu closed - a play is running");
     }
 
+    const trainer::SessionView &view = trainerSession.view();
     screen.depthMm = depthMm;
-    screen.peakMm = peakMm;
+    screen.peakMm = view.peakMm;
     screen.maxDepthMm = cfg().max_depth_mm;
     screen.gauge = trainer::gaugeFraction(depthMm, cfg().max_depth_mm);
-    screen.peakGauge = trainer::gaugeFraction(peakMm, cfg().max_depth_mm);
-    float lows[trainer::kMaxLevels];
-    float highs[trainer::kMaxLevels];
-    levelBands(lows, highs);
-    screen.level = trainer::levelForDepth(depthMm, lows, levelCount());
-    screen.goalLevel = lastGoalLevel;
-    screen.goalMm = currentGoalMm();
-    screen.goalLimitMm = currentGoalLimitMm();
-    screen.holdProgress = holdTracker.progress();
-    screen.holdSeconds = holdTracker.heldSeconds();
-    screen.holdNeeded = holdTracker.neededSeconds();
-    screen.inZone = holdTracker.inZone();
-    screen.holdComplete = holdTracker.complete();
-    screen.sessionActive = session.active();
-    screen.sessionSeconds = session.summary().elapsedSeconds;
-    screen.sessionAvgMm = session.summary().averageMm();
-    screen.sessionHolds = session.summary().holds;
+    screen.peakGauge = trainer::gaugeFraction(view.peakMm, cfg().max_depth_mm);
+    screen.level = view.level;
+    screen.goalLevel = view.goalLevel;
+    screen.goalMm = view.goalMm;
+    screen.goalLimitMm = view.goalLimitMm;
+    screen.holdProgress = view.holdProgress;
+    screen.holdSeconds = view.holdSecondsHeld;
+    screen.holdNeeded = view.holdSecondsNeeded;
+    screen.inZone = view.inZone;
+    screen.holdComplete = view.holdComplete;
+    screen.sessionActive = view.active;
+    screen.sessionSeconds = view.seconds;
+    screen.sessionAvgMm = view.avgMm;
+    screen.sessionHolds = view.holds;
     screen.sensorOk = sensor.present();
     screen.batteryKnown = true; /* readBatteryVolts() always returns a value; on USB it is the charging voltage */
     screen.batteryV = readBatteryVolts();
@@ -989,16 +945,16 @@ static void buildSnapshot()
 
     /* Rep mode: the count replaces the level name on the panel. */
     screen.repMode = playModeReps();
-    screen.repCount = repCounter.count;
-    screen.repBreakS = repBreak.left(millis(), cfg().break_seconds);
-    screen.repTarget = cfg().reps_target;
+    screen.repCount = view.repCount;
+    screen.repBreakS = view.breakS;
+    screen.repTarget = view.repTarget;
 
     /* The panel menu. Its own flag and notice come from this task; the mode and the level
      * it shows are the ones already in use, so the menu never displays a second truth. */
     screen.menuOpen = menuOpen;
-    screen.menuLocked = !trainer::menuUsable(session.active());
+    screen.menuLocked = !trainer::menuUsable(view.active);
     screen.menuMode = (uint8_t)trainer::clampPlayMode((int)cfg().play_mode);
-    screen.menuLevel = lastGoalLevel;
+    screen.menuLevel = view.goalLevel;
     screen.levelCount = (uint8_t)levelCount();
     strncpy(screen.menuNotice, menuNotice, sizeof(screen.menuNotice) - 1);
     screen.menuNotice[sizeof(screen.menuNotice) - 1] = '\0';
@@ -1046,6 +1002,85 @@ static void buildSnapshot()
     portEXIT_CRITICAL(&snapshotMux);
 }
 
+/* ---------------------------------------------------------- run events ---- */
+
+/* Everything the session decided, turned into the user-facing actions it used to
+ * perform inline: a notice, a phone push, a panel animation, a party reward. The
+ * ordering is the session's; this only carries it out. */
+static void handleSessionEvents(const trainer::SessionEvent *events, int count)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        const trainer::SessionEvent &event = events[i];
+        switch (event.kind)
+        {
+        case trainer::SessionEventKind::Started:
+            setNotice("session started");
+            esp32sveltekit.getNotificationService()->pushNotification("Session started", PUSHINFO);
+            Serial.println("[trainer] session started");
+            break;
+
+        case trainer::SessionEventKind::HoldCounted:
+            setNotice(event.text);
+            esp32sveltekit.getNotificationService()->pushNotification(event.text, PUSHSUCCESS);
+            {
+                char payload[80];
+                snprintf(payload, sizeof(payload), "{\"seconds\":%.1f,\"level\":%d}",
+                         (double)event.seconds, (int)event.level);
+                partyService.emitReward("hold_complete", payload);
+            }
+            break;
+
+        case trainer::SessionEventKind::RepCounted:
+            setNotice(event.text);
+            esp32sveltekit.getNotificationService()->pushNotification(event.text, PUSHSUCCESS);
+            /* The big one on the panel: the count, and the reminder to come all the
+             * way back out before the next rep. */
+            startPanelEffect(1, event.rep, nullptr);
+            {
+                char payload[64];
+                snprintf(payload, sizeof(payload), "{\"count\":%u,\"target\":%u}",
+                         (unsigned)event.rep, (unsigned)event.target);
+                partyService.emitReward("rep", payload);
+            }
+            break;
+
+        case trainer::SessionEventKind::SetDone:
+            setNotice(event.text);
+            esp32sveltekit.getNotificationService()->pushNotification(event.text, PUSHSUCCESS);
+            {
+                char payload[48];
+                snprintf(payload, sizeof(payload), "{\"count\":%u}", (unsigned)event.rep);
+                partyService.emitReward("set_done", payload);
+            }
+            /* With no next level the set was the whole thing: the praise takes the
+             * panel after the session has been closed. */
+            if (event.level == 0)
+            {
+                startPanelEffect(2, event.rep, cfg().praise);
+            }
+            break;
+
+        case trainer::SessionEventKind::LevelAdvanced:
+            break;
+
+        case trainer::SessionEventKind::Ended:
+        {
+            const time_t now = time(nullptr);
+            lastSessionAtEpoch = (now > 1600000000) ? (uint32_t)now : 0;
+            setNotice(event.text);
+            esp32sveltekit.getNotificationService()->pushNotification(event.text, PUSHSUCCESS);
+            Serial.printf("[trainer] %s\n", event.text);
+            break;
+        }
+
+        case trainer::SessionEventKind::Notice:
+            setNotice(event.text);
+            break;
+        }
+    }
+}
+
 /* ----------------------------------------------------------- party ticks ---- */
 
 /* Party mode sends only what changed what the player has to do: a push while it is still
@@ -1063,9 +1098,10 @@ static void partyTicks(bool atGoal)
     /* Out of the band for longer than a wobble is a push, at most every 5 s. Hold mode
      * only: in rep mode the rest itself is out of the band, and a push every 5 s through
      * every rest is the stream this design exists to avoid. Reps get break_ending instead. */
+    const trainer::SessionView &view = trainerSession.view();
     static uint32_t outSinceMs = 0;
     static uint32_t lastOutPushMs = 0;
-    if (!playModeReps() && session.active() && !atGoal)
+    if (!playModeReps() && view.active && !atGoal)
     {
         if (outSinceMs == 0)
             outSinceMs = now == 0 ? 1 : now;
@@ -1073,7 +1109,7 @@ static void partyTicks(bool atGoal)
         {
             lastOutPushMs = now;
             char payload[80];
-            snprintf(payload, sizeof(payload), "{\"level\":%d,\"zone\":false}", lastGoalLevel);
+            snprintf(payload, sizeof(payload), "{\"level\":%d,\"zone\":false}", view.goalLevel);
             partyService.emitPush("out_of_range", payload);
         }
     }
@@ -1084,8 +1120,8 @@ static void partyTicks(bool atGoal)
 
     /* Rep mode: the last 3 s of the rest are the sign to get ready again, once per rest. */
     static bool breakPushDone = false;
-    const uint16_t breakLeft = repBreak.left(now, cfg().break_seconds);
-    if (!playModeReps() || !session.active() || breakLeft == 0)
+    const uint16_t breakLeft = view.breakS;
+    if (!playModeReps() || !view.active || breakLeft == 0)
     {
         breakPushDone = false;
     }
@@ -1102,14 +1138,9 @@ static void partyTicks(bool atGoal)
 
 static void publishState()
 {
-    const float goal = currentGoalMm();
-    const float goalLimit = currentGoalLimitMm();
-    const bool inZone = holdTracker.inZone();
-    const bool holdComplete = holdTracker.complete();
-    const float progress = holdTracker.progress();
-    const float held = holdTracker.heldSeconds();
-    const trainer::SessionSummary summary = session.summary();
-    const bool sessionActive = session.active();
+    const trainer::SessionView &view = trainerSession.view();
+    const trainer::SessionSummary &summary = trainerSession.lastSession();
+    const bool sessionActive = view.active;
     const float range = (sensor.present() && trainer::rangeIsUsable(sensor.rangeMm())) ? sensor.rangeMm() : -1.0f;
     const uint8_t sensorStatus = sensor.present() ? sensor.status() : 0xFF;
     const char *sensorStatusText = sensor.present() ? sensor.statusText() : "no sensor on the I2C bus";
@@ -1141,31 +1172,27 @@ static void publishState()
         /* derived */
         if (fabsf(state.depthMm - depthMm) >= DEPTH_PUSH_THRESHOLD_MM) { state.depthMm = depthMm; changed = true; }
         if (fabsf(state.depthRawMm - depthRawMm) >= 1.0f) { state.depthRawMm = depthRawMm; changed = true; }
-        if (fabsf(state.peakMm - peakMm) >= 0.5f) { state.peakMm = peakMm; changed = true; }
+        if (fabsf(state.peakMm - view.peakMm) >= 0.5f) { state.peakMm = view.peakMm; changed = true; }
         const float gauge = trainer::gaugeFraction(depthMm, cfg().max_depth_mm);
         if (fabsf(state.gauge - gauge) >= 0.005f) { state.gauge = gauge; changed = true; }
-        float goalLows[trainer::kMaxLevels];
-        float goalHighs[trainer::kMaxLevels];
-        levelBands(goalLows, goalHighs);
-        const int level = trainer::levelForDepth(depthMm, goalLows, levelCount());
-        if (state.level != level) { state.level = level; changed = true; }
-        const char *levelName = trainer::levelName(level);
+        if (state.level != view.level) { state.level = view.level; changed = true; }
+        const char *levelName = trainer::levelName(view.level);
         if (strcmp(state.levelName, levelName) != 0) { snprintf(state.levelName, sizeof(state.levelName), "%s", levelName); changed = true; }
-        if (state.goalLevel != lastGoalLevel) { state.goalLevel = lastGoalLevel; changed = true; }
-        if (fabsf(state.goalMm - goal) >= 0.5f) { state.goalMm = goal; changed = true; }
-        if (fabsf(state.goalLimitMm - goalLimit) >= 0.5f) { state.goalLimitMm = goalLimit; changed = true; }
-        if (state.inZone != inZone) { state.inZone = inZone; changed = true; }
-        if (state.holdComplete != holdComplete) { state.holdComplete = holdComplete; changed = true; }
-        if (fabsf(state.holdProgress - progress) >= 0.01f) { state.holdProgress = progress; changed = true; }
-        if (fabsf(state.holdSecondsHeld - held) >= 0.05f) { state.holdSecondsHeld = held; changed = true; }
-        if (fabsf(state.holdSecondsNeeded - holdTracker.neededSeconds()) >= 0.05f) { state.holdSecondsNeeded = holdTracker.neededSeconds(); changed = true; }
+        if (state.goalLevel != view.goalLevel) { state.goalLevel = view.goalLevel; changed = true; }
+        if (fabsf(state.goalMm - view.goalMm) >= 0.5f) { state.goalMm = view.goalMm; changed = true; }
+        if (fabsf(state.goalLimitMm - view.goalLimitMm) >= 0.5f) { state.goalLimitMm = view.goalLimitMm; changed = true; }
+        if (state.inZone != view.inZone) { state.inZone = view.inZone; changed = true; }
+        if (state.holdComplete != view.holdComplete) { state.holdComplete = view.holdComplete; changed = true; }
+        if (fabsf(state.holdProgress - view.holdProgress) >= 0.01f) { state.holdProgress = view.holdProgress; changed = true; }
+        if (fabsf(state.holdSecondsHeld - view.holdSecondsHeld) >= 0.05f) { state.holdSecondsHeld = view.holdSecondsHeld; changed = true; }
+        if (fabsf(state.holdSecondsNeeded - view.holdSecondsNeeded) >= 0.05f) { state.holdSecondsNeeded = view.holdSecondsNeeded; changed = true; }
 
         /* session */
         if (state.sessionActive != sessionActive) { state.sessionActive = sessionActive; changed = true; }
-        if (fabsf(state.sessionSeconds - summary.elapsedSeconds) >= 0.2f) { state.sessionSeconds = summary.elapsedSeconds; changed = true; }
-        if (fabsf(state.sessionAvgMm - summary.averageMm()) >= 0.5f) { state.sessionAvgMm = summary.averageMm(); changed = true; }
-        if (fabsf(state.sessionDeepSeconds - summary.deepSeconds) >= 0.2f) { state.sessionDeepSeconds = summary.deepSeconds; changed = true; }
-        if (state.sessionHolds != summary.holds) { state.sessionHolds = summary.holds; changed = true; }
+        if (fabsf(state.sessionSeconds - view.seconds) >= 0.2f) { state.sessionSeconds = view.seconds; changed = true; }
+        if (fabsf(state.sessionAvgMm - view.avgMm) >= 0.5f) { state.sessionAvgMm = view.avgMm; changed = true; }
+        if (fabsf(state.sessionDeepSeconds - view.deepSeconds) >= 0.2f) { state.sessionDeepSeconds = view.deepSeconds; changed = true; }
+        if (state.sessionHolds != view.holds) { state.sessionHolds = view.holds; changed = true; }
         if (state.playMode != cfg().play_mode) { state.playMode = cfg().play_mode; changed = true; }
         /* The menu's own view: whether it is up, and whether a set is running that makes it
          * refuse. Both are published so the glass can be read from the web interface. */
@@ -1173,14 +1200,13 @@ static void publishState()
         const bool menuLocked = !trainer::menuUsable(sessionActive);
         if (state.menuLocked != menuLocked) { state.menuLocked = menuLocked; changed = true; }
         if (state.repTarget != cfg().reps_target) { state.repTarget = cfg().reps_target; changed = true; }
-        if (state.repCount != repCounter.count) { state.repCount = repCounter.count; changed = true; }
-        if (state.repArmed != repCounter.armed) { state.repArmed = repCounter.armed; changed = true; }
-        const uint16_t restSeconds = repBreak.left(millis(), cfg().break_seconds);
-        if (state.repBreakS != restSeconds) { state.repBreakS = restSeconds; changed = true; }
-        if (fabsf(state.lastSessionPeakMm - lastSession.peakMm) >= 0.5f) { state.lastSessionPeakMm = lastSession.peakMm; changed = true; }
-        if (fabsf(state.lastSessionAvgMm - lastSession.averageMm()) >= 0.5f) { state.lastSessionAvgMm = lastSession.averageMm(); changed = true; }
-        if (fabsf(state.lastSessionSeconds - lastSession.elapsedSeconds) >= 0.2f) { state.lastSessionSeconds = lastSession.elapsedSeconds; changed = true; }
-        if (state.lastSessionHolds != lastSession.holds) { state.lastSessionHolds = lastSession.holds; changed = true; }
+        if (state.repCount != view.repCount) { state.repCount = view.repCount; changed = true; }
+        if (state.repArmed != view.repArmed) { state.repArmed = view.repArmed; changed = true; }
+        if (state.repBreakS != view.breakS) { state.repBreakS = view.breakS; changed = true; }
+        if (fabsf(state.lastSessionPeakMm - summary.peakMm) >= 0.5f) { state.lastSessionPeakMm = summary.peakMm; changed = true; }
+        if (fabsf(state.lastSessionAvgMm - summary.averageMm()) >= 0.5f) { state.lastSessionAvgMm = summary.averageMm(); changed = true; }
+        if (fabsf(state.lastSessionSeconds - summary.elapsedSeconds) >= 0.2f) { state.lastSessionSeconds = summary.elapsedSeconds; changed = true; }
+        if (state.lastSessionHolds != summary.holds) { state.lastSessionHolds = summary.holds; changed = true; }
         if (state.lastSessionAt != lastSessionAtEpoch) { state.lastSessionAt = lastSessionAtEpoch; changed = true; }
 
         /* board */
@@ -1268,7 +1294,7 @@ static void pressMenuChip()
 
 static void openMenu()
 {
-    if (!trainer::menuUsable(session.active()))
+    if (!trainer::menuUsable(trainerSession.active()))
     {
         refuseWhilePlaying("MENU");
         return;
@@ -1284,7 +1310,7 @@ static void openMenu()
 
 static void applyMenuPress(int row, float dx)
 {
-    if (!trainer::menuUsable(session.active()))
+    if (!trainer::menuUsable(trainerSession.active()))
     {
         refuseWhilePlaying("MENU");
         return;
@@ -1310,7 +1336,7 @@ static void applyMenuPress(int row, float dx)
     {
         /* The left third of the row steps back, the rest steps forward, so a level can be
          * reached from either side without walking the whole way round. */
-        const int next = trainer::menuLevelStep(lastGoalLevel, levelCount(), trainer::menuStepDirection(dx));
+        const int next = trainer::menuLevelStep(trainerSession.goalLevel(), levelCount(), trainer::menuStepDirection(dx));
         /* A distinct origin: the panel is a local controller, and the command handler
          * ignores the origin the device publishes its own telemetry under. */
         trainerStateService.update([next](TrainerState &state)
@@ -1517,7 +1543,7 @@ static void handleTouch()
 
     if (event == TrainerTouch::Event::longPress)
     {
-        if (!trainer::menuUsable(session.active()))
+        if (!trainer::menuUsable(trainerSession.active()))
         {
             refuseWhilePlaying("ZERO");
             return;
@@ -1537,7 +1563,7 @@ static void handleTouch()
     }
 
     /* A tap starts a session, and a tap during a session ends it. */
-    if (session.active())
+    if (trainerSession.active())
     {
         stopSession();
     }
@@ -1580,18 +1606,6 @@ void trainerTask(void *pvParameters)
             sensor.accountHostGap(loopGapMs);
         }
 
-        /* Reps need something to hold. With free play selected there is no goal, so a
-         * set would count nothing forever: rep mode takes the first level of the walk
-         * instead, which is the last level when the levels count down. */
-        if (playModeReps() && lastGoalLevel == 0)
-        {
-            lastGoalLevel = trainer::firstLevel(levelCount(), cfg().level_count_down);
-            repCounter.reset(cfg().reps_target);
-            holdTracker.reset(cfg().hold_seconds);
-            holdCounted = false;
-            setNotice("reps: taking the first level");
-        }
-
         /* The radio: the PHY settings need a started WiFi driver, and the framework
          * switches the radio off while it starts, so this retries until they take
          * effect. The flag is re-armed by every station start and disconnect. */
@@ -1630,7 +1644,7 @@ void trainerTask(void *pvParameters)
         {
             calibrationSample();
         }
-        else if (!session.active() && !menuOpen && !sensor.suspended() &&
+        else if (!trainerSession.active() && !menuOpen && !sensor.suspended() &&
                  (millis() - lastActivityMs) > TRAINER_SENSOR_IDLE_MS)
         {
             sensor.suspend();
@@ -1646,167 +1660,29 @@ void trainerTask(void *pvParameters)
         }
         tick++;
 
+        /* One sample for the session, whether the sensor produced one or not.
+         * The session counts time and ends the run by itself; this task only
+         * turns its events into notices, panel effects and party pushes. */
+        bool validSample = false;
+        const uint32_t sampleNowMs = millis();
+
         if (newSample)
         {
             if (injected || (trainer::rangeIsUsable(sensor.rangeMm()) && sensor.status() == 0))
             {
-                lastValidSampleMs = millis();
+                lastValidSampleMs = sampleNowMs;
                 /* A bench depth from the serial console takes the sensor's place here, feeding the
                  * same two variables a real sample feeds, so nothing downstream can tell. */
                 depthRawMm = injected ? g_consoleDepthMm
                                       : trainer::depthFromRange(sensor.rangeMm(), cfg().calibration_mm,
                                                                 cfg().reference_mm, cfg().max_depth_mm);
                 depthMm = depthFilter.push(depthRawMm, dt, cfg().filter_tau_s);
+                validSample = true;
 
-                if (session.active())
-                {
-                    const float goal = currentGoalMm();
-                    session.addSample(depthMm, dt, goal);
-                }
-                if (depthMm > peakMm)
-                {
-                    peakMm = depthMm;
-                }
                 if (fabsf(depthMm - depthRawMm) > DEPTH_PUSH_THRESHOLD_MM || depthMm > 5.0f)
                 {
-                    lastActivityMs = millis();
+                    lastActivityMs = sampleNowMs;
                 }
-
-                /* A goal counts while the depth is inside its band: at or past the level,
-                 * and not past the level's upper limit. The tracker owns the timing, so a
-                 * pause in the sample stream cannot complete a hold on its own. */
-                const trainer::LevelBand band = currentBand();
-                const bool atGoal = session.active() && trainer::inBand(depthMm, band);
-                holdTracker.update(atGoal, dt);
-                partyTicks(atGoal);
-
-                if (holdTracker.complete() && !holdCounted)
-                {
-                    holdCounted = true;
-                    holdTracker.acknowledge();
-                    session.countHold(cfg().hold_seconds);
-
-                    if (!playModeReps())
-                    {
-                        char payload[80];
-                        snprintf(payload, sizeof(payload), "{\"seconds\":%.1f,\"level\":%d}",
-                                 (double)cfg().hold_seconds, lastGoalLevel);
-                        partyService.emitReward("hold_complete", payload);
-                    }
-
-                    if (playModeReps())
-                    {
-                        /* One rep for each completed hold. The next rep can only count
-                         * after the depth came back to the start, which the release
-                         * check below arms, so this is a set of real repetitions and
-                         * not one long hold. */
-                        char buffer[64];
-                        const uint16_t target = cfg().reps_target;
-                        if (repCounter.countRep(target))
-                        {
-                            if (target > 0)
-                            {
-                                snprintf(buffer, sizeof(buffer), "rep %u of %u", (unsigned)repCounter.count, (unsigned)target);
-                            }
-                            else
-                            {
-                                snprintf(buffer, sizeof(buffer), "rep %u", (unsigned)repCounter.count);
-                            }
-                            setNotice(buffer);
-                            esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
-
-                            /* The big one on the panel: the count, and the reminder to
-                             * come all the way back out before the next rep. */
-                            startPanelEffect(1, repCounter.count, nullptr);
-                            {
-                                char payload[64];
-                                snprintf(payload, sizeof(payload), "{\"count\":%u,\"target\":%u}",
-                                         (unsigned)repCounter.count, (unsigned)target);
-                                partyService.emitReward("rep", payload);
-                            }
-
-                            if (repCounter.targetReached)
-                            {
-                                const uint16_t done = repCounter.count;
-                                {
-                                    char payload[48];
-                                    snprintf(payload, sizeof(payload), "{\"count\":%u}", (unsigned)done);
-                                    partyService.emitReward("set_done", payload);
-                                }
-                                /* With climbing on, the set is followed by the next level
-                                 * and another set; the run ends on the last level, with the
-                                 * praise. Without climbing, every set is the whole thing. */
-                                const int next = cfg().auto_advance
-                                                     ? trainer::nextLevel(lastGoalLevel, levelCount(), cfg().level_count_down)
-                                                     : 0;
-                                if (next > 0)
-                                {
-                                    lastGoalLevel = next;
-                                    repCounter.reset(cfg().reps_target);
-                                    holdTracker.reset(cfg().hold_seconds);
-                                    holdCounted = false;
-                                    snprintf(buffer, sizeof(buffer), "set done - %u reps, next %s",
-                                             (unsigned)done, trainer::levelName(next));
-                                    setNotice(buffer);
-                                    esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
-                                }
-                                else
-                                {
-                                    snprintf(buffer, sizeof(buffer), "set done - %u reps", (unsigned)done);
-                                    setNotice(buffer);
-                                    esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
-                                    stopSession();
-                                    /* The praise takes the panel after the session has been
-                                     * closed, so the count is read before that. */
-                                    startPanelEffect(2, done, cfg().praise);
-                                }
-                            }
-                        }
-                        holdCounted = false;
-                    }
-                    else
-                    {
-                        char buffer[64];
-                        snprintf(buffer, sizeof(buffer), "%s held for %.1f s", trainer::levelName(lastGoalLevel),
-                                 (double)cfg().hold_seconds);
-                        setNotice(buffer);
-                        esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
-
-                        if (cfg().auto_advance)
-                        {
-                            /* Climb, or step down, after every completed hold. When the
-                             * walk is finished the last level stays. */
-                            const int next = trainer::nextLevel(lastGoalLevel, levelCount(), cfg().level_count_down);
-                            if (next > 0)
-                            {
-                                lastGoalLevel = next;
-                                holdTracker.reset(cfg().hold_seconds);
-                                holdCounted = false;
-                            }
-                        }
-                        else
-                        {
-                            holdCounted = false;
-                        }
-                    }
-                }
-                else if (!atGoal)
-                {
-                    holdCounted = false;
-                }
-
-                /* Rep mode: the return to the start arms the next rep. "Fully back to
-                 * 0" means the depth is at or below the release threshold again. */
-                if (playModeReps())
-                {
-                    repCounter.release(depthMm, TRAINER_REP_RELEASE_MM);
-                }
-                /* The rest between reps: it runs while the depth is settled at or under the
-                 * configured break depth and at least one rep is done, which is the pause the
-                 * operator is taking. It counts down, so the panel can say how long is left. */
-                const bool settled = depthMm <= cfg().break_depth_mm;
-                repBreak.update(settled, session.active(), repCounter.count, cfg().break_seconds,
-                                millis());
             }
             else
             {
@@ -1815,19 +1691,38 @@ void trainerTask(void *pvParameters)
                  * real reading. */
                 depthRawMm = -1.0f;
             }
+        }
+
+        trainer::Sample sample;
+        sample.depthMm = depthMm;
+        sample.dtSeconds = dt;
+        sample.nowMs = sampleNowMs;
+        sample.valid = validSample;
+
+        trainer::SessionEvent events[trainer::kSessionEventsPerTick];
+        const int eventCount = trainerSession.tick(sample, buildTrainingConfig(), events);
+        handleSessionEvents(events, eventCount);
+
+        if (newSample)
+        {
+            const trainer::SessionView &view = trainerSession.view();
+            if (validSample)
+            {
+                partyTicks(view.inZone);
+            }
 
             /* The serial console, polled here because this task already holds the live values and
              * runs often enough to keep up with somebody typing. Costs a look at the port per pass
              * when nothing arrives. */
             TrainerConsoleState consoleState;
-            consoleState.levelName = trainer::levelName(lastGoalLevel);
+            consoleState.levelName = trainer::levelName(view.goalLevel);
             consoleState.depthMm = depthMm;
-            consoleState.peakMm = peakMm;
-            consoleState.sessionActive = session.active();
-            consoleState.reps = repCounter.count;
-            consoleState.repTarget = cfg().reps_target;
-            consoleState.repArmed = repCounter.armed;
-            consoleState.breakS = repBreak.left(millis(), cfg().break_seconds);
+            consoleState.peakMm = view.peakMm;
+            consoleState.sessionActive = view.active;
+            consoleState.reps = view.repCount;
+            consoleState.repTarget = view.repTarget;
+            consoleState.repArmed = view.repArmed;
+            consoleState.breakS = view.breakS;
             trainerConsole(display, consoleState);
         }
 
@@ -1847,25 +1742,6 @@ void trainerTask(void *pvParameters)
             }
         }
 
-        /* A session ends by itself when nothing is in front of the sensor for
-         * session_stop_s, so walking away closes the run and stores its totals. */
-        if (session.active() && lastValidSampleMs != 0 &&
-            (millis() - lastValidSampleMs) > (uint32_t)(cfg().session_stop_s * 1000.0f))
-        {
-            setNotice("session ended: nothing in front of the sensor");
-            stopSession();
-        }
-
-        /* The rest ran out with the head still settled at the start. Basti's rule (2 Dec 2026): a
-         * break is the pause between reps, not a deadline. Running out must NOT end the run - it
-         * only stops the countdown, and the next rest waits for the head to leave the rest zone
-         * and come back. Only the reps decide when a set is over. */
-        if (repBreak.expired(millis(), cfg().break_seconds))
-        {
-            setNotice("break over - next rep when ready");
-            repBreak.exhaust();
-        }
-
         handleTouch();
 
         /* A menu press asked for over the serial console: the console only raises the flag, and
@@ -1881,7 +1757,7 @@ void trainerTask(void *pvParameters)
         if (g_consoleSessionToggle)
         {
             g_consoleSessionToggle = false;
-            if (session.active())
+            if (trainerSession.active())
             {
                 stopSession();
             }
@@ -1928,7 +1804,7 @@ void displayTask(void *pvParameters)
         const uint32_t idleMs = millis() - lastActivityMs;
         const bool shouldDim = cfg().display_timeout_s > 0 &&
                                idleMs > (uint32_t)cfg().display_timeout_s * 1000u &&
-                               !session.active();
+                               !trainerSession.active();
         if (shouldDim != dimmed)
         {
             dimmed = shouldDim;
@@ -2293,7 +2169,6 @@ void setup()
                                          { applyTrainerStateToSession(originId); },
                                          false);
 
-    lastGoalLevel = 0;
     lastValidSampleMs = millis();
     lastActivityMs = millis();
 

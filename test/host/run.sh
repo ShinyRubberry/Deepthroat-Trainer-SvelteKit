@@ -1,6 +1,7 @@
 #!/bin/sh
 # Host tests. No board, no PlatformIO, no radio, about two seconds.
 #   test_trainer_math.cpp  the depth maths
+#   test_trainer_session.cpp the run's ordering: holds, reps, breaks, auto-end
 #   test_frames.cpp        the 433 MHz frame builders, against OpenShock's own assertions
 set -e
 cd "$(dirname "$0")"
@@ -8,6 +9,9 @@ mkdir -p build
 
 g++ -std=c++17 -O1 -Wall -Wextra -o build/test_trainer_math test_trainer_math.cpp
 ./build/test_trainer_math
+
+g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_session test_trainer_session.cpp
+./build/test_trainer_session
 
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_frames test_frames.cpp
 ./build/test_frames
