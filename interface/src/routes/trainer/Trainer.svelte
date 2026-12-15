@@ -1,9 +1,6 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
-	import { page } from '$app/state';
-	import { user } from '$lib/stores/user';
-	import { socket } from '$lib/stores/socket';
-	import { notifications } from '$lib/components/toasts/notifications';
+	import { onMount } from 'svelte';
+	import { trainer, type TrainerSettings } from '$lib/trainer/client.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Target from '~icons/tabler/target-arrow';
 	import Play from '~icons/tabler/player-play';
@@ -13,165 +10,16 @@
 	import Sensor from '~icons/tabler/radar-2';
 	import Device from '~icons/tabler/device-desktop-analytics';
 
-	interface TrainerState {
-		session_start: boolean;
-		session_stop: boolean;
-		zero: boolean;
-		reset_peak: boolean;
-		goal_level: number;
-		display_on: boolean;
+	const trainerState = trainer.state;
+	const settings = trainer.settings;
 
-		sensor_present: boolean;
-		sensor_model_id: number;
-		sensor_model: string;
-		sensor_mode: string;
-		sensor_status: number;
-		sensor_status_text: string;
-		range_mm: number;
-		sensor_good: number;
-		sensor_bad: number;
-
-		depth_mm: number;
-		depth_raw_mm: number;
-		peak_mm: number;
-		gauge: number;
-		level: number;
-		level_name: string;
-		goal_mm: number;
-		goal_limit_mm: number;
-		in_zone: boolean;
-		hold_complete: boolean;
-		hold_progress: number;
-		hold_seconds_held: number;
-		hold_seconds_needed: number;
-
-		session_active: boolean;
-		session_seconds: number;
-		session_avg_mm: number;
-		session_deep_seconds: number;
-		session_holds: number;
-		play_mode: number;
-		rep_count: number;
-		rep_target: number;
-		rep_armed: boolean;
-		reps_left: number;
-		last_session_peak_mm: number;
-		last_session_avg_mm: number;
-		last_session_seconds: number;
-		last_session_holds: number;
-		last_session_at: number;
-
-		display_present: boolean;
-		display_on_state: boolean;
-		display_brightness: number;
-		display_frames: number;
-		touch_present: boolean;
-		touch_presses: number;
-		battery_v: number;
-		battery_known: boolean;
-
-		units: number;
-		reference_mm: number;
-		auto_advance: boolean;
-		notice: string;
+	function command(patch: Record<string, unknown>) {
+		return trainer.command(patch);
 	}
 
-	interface TrainerSettings {
-		reference_mm: number;
-		max_depth_mm: number;
-		calibration_mm: number;
-		level1_mm: number;
-		level_count: number;
-		hold_seconds: number;
-		auto_advance: boolean;
-		level_count_down: boolean;
-		play_mode: number;
-		reps_target: number;
-		filter_tau_s: number;
-		session_stop_s: number;
-		units: number;
-		display_brightness: number;
-		dim_brightness: number;
-		display_timeout_s: number;
-		[key: string]: number | boolean | string;
+	function saveSettings(patch: Partial<TrainerSettings>) {
+		return trainer.saveSettings(patch);
 	}
-
-	let trainerState: TrainerState = $state({
-		session_start: false,
-		session_stop: false,
-		zero: false,
-		reset_peak: false,
-		goal_level: 0,
-		display_on: true,
-		sensor_present: false,
-		sensor_model_id: 0,
-		sensor_model: 'unknown',
-		sensor_mode: 'absent',
-		sensor_status: -1,
-		sensor_status_text: 'no sample yet',
-		range_mm: -1,
-		sensor_good: 0,
-		sensor_bad: 0,
-		depth_mm: 0,
-		depth_raw_mm: 0,
-		peak_mm: 0,
-		gauge: 0,
-		level: 0,
-		level_name: 'Warm up',
-		goal_mm: 0,
-		goal_limit_mm: 0,
-		in_zone: false,
-		hold_complete: false,
-		hold_progress: 0,
-		hold_seconds_held: 0,
-		hold_seconds_needed: 3,
-		session_active: false,
-		session_seconds: 0,
-		session_avg_mm: 0,
-		session_deep_seconds: 0,
-		session_holds: 0,
-		play_mode: 0,
-		rep_count: 0,
-		rep_target: 0,
-		rep_armed: true,
-		reps_left: 0,
-		last_session_peak_mm: 0,
-		last_session_avg_mm: 0,
-		last_session_seconds: 0,
-		last_session_holds: 0,
-		last_session_at: 0,
-		display_present: false,
-		display_on_state: true,
-		display_brightness: 70,
-		display_frames: 0,
-		touch_present: false,
-		touch_presses: 0,
-		battery_v: 0,
-		battery_known: false,
-		units: 0,
-		reference_mm: 150,
-		auto_advance: false,
-		notice: ''
-	});
-
-	let settings: TrainerSettings = $state({
-		reference_mm: 150,
-		max_depth_mm: 120,
-		calibration_mm: 0,
-		level1_mm: 40,
-		level_count: 5,
-		hold_seconds: 3,
-		auto_advance: false,
-		level_count_down: false,
-		play_mode: 0,
-		reps_target: 0,
-		filter_tau_s: 0.2,
-		session_stop_s: 8,
-		units: 0,
-		display_brightness: 70,
-		dim_brightness: 10,
-		display_timeout_s: 0
-	});
 
 	const UNIT_NAMES = ['mm', 'cm', 'in'];
 
@@ -208,65 +56,6 @@
 		trainerState.units === 1 ? trainerState.depth_mm / 10 : trainerState.units === 2 ? trainerState.depth_mm / 25.4 : trainerState.depth_mm
 	);
 	let displayDepthText = $derived(trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1));
-
-	function authHeader() {
-		return {
-			Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-			'Content-Type': 'application/json'
-		};
-	}
-
-	async function loadState() {
-		try {
-			const response = await fetch('/rest/trainerState', { method: 'GET', headers: authHeader() });
-			if (response.ok) trainerState = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function loadSettings() {
-		try {
-			const response = await fetch('/rest/trainerSettings', { method: 'GET', headers: authHeader() });
-			if (response.ok) settings = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function command(patch: Record<string, unknown>) {
-		try {
-			const response = await fetch('/rest/trainerState', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify(patch)
-			});
-			if (response.ok) {
-				trainerState = await response.json();
-			} else {
-				notifications.error('Command rejected (' + response.status + ')', 3000);
-			}
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function saveSettings(patch: Partial<TrainerSettings>) {
-		try {
-			const response = await fetch('/rest/trainerSettings', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify(patch)
-			});
-			if (response.ok) {
-				settings = await response.json();
-			} else {
-				notifications.error('Setting rejected (' + response.status + ')', 3000);
-			}
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
 
 	function formatSeconds(value: number) {
 		const total = Math.max(0, Math.round(value));
@@ -360,15 +149,9 @@
 	});
 
 	onMount(() => {
-		loadState();
-		loadSettings();
-		socket.on<TrainerState>('trainer', (data) => {
-			trainerState = data;
-		});
-	});
-
-	onDestroy(() => {
-		socket.off('trainer');
+		trainer.loadState();
+		trainer.loadSettings();
+		return trainer.subscribe();
 	});
 </script>
 
@@ -519,7 +302,7 @@
 			{/if}
 			{#if !trainerState.sensor_present}
 				<div class="alert alert-error py-2 shadow">
-					No distance sensor on the I2C bus (SDA {8}, SCL {48}, address 0x29). Check the wiring.
+					No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
 				</div>
 			{/if}
 
@@ -706,7 +489,7 @@
 
 	<div class="mt-4 text-sm opacity-70">
 		The sensor sits on the same I2C bus as the touch controller and the display expander:
-		SDA GPIO8, SCL GPIO48, address 0x29, 3.3 V. A second device on that bus at 0x29 is not
+		SDA GPIO47, SCL GPIO48, address 0x29, 3.3 V. A second device on that bus at 0x29 is not
 		possible without moving the touch controller.
 	</div>
 </SettingsCard>

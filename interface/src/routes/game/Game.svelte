@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { page } from '$app/state';
-	import { user } from '$lib/stores/user';
 	import { notifications } from '$lib/components/toasts/notifications';
+	import {
+		trainer,
+		authHeaders as authHeader,
+		type TrainerSettings
+	} from '$lib/trainer/client.svelte';
 	import { stopShocks } from '$lib/stopShocks';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Ladder from '~icons/tabler/list-numbers';
@@ -10,29 +13,17 @@
 	import Sparkles from '~icons/tabler/sparkles';
 	import Bolt from '~icons/tabler/bolt';
 
-	interface TrainerSettings {
-		max_depth_mm: number;
-		level_count: number;
-		hold_seconds: number;
-		auto_advance: boolean;
-		level_count_down: boolean;
-		play_mode: number;
-		reps_target: number;
-		break_seconds: number;
-		break_depth_mm: number;
-		praise: string;
-		session_stop_s: number;
-		shock_enabled: boolean;
-		shock_model: number;
-		shock_id: number;
-		shock_channel: number;
-		shock_max_intensity: number;
-		shock_max_duration_ms: number;
-		shock_min_gap_ms: number;
-		[key: string]: number | boolean | string;
+	const settings = trainer.settings;
+	const trainerState = trainer.state;
+
+	function command(patch: Record<string, unknown>) {
+		return trainer.command(patch);
 	}
 
-	/* What /rest/shock answers: the state of the 433 MHz output, with the model as a name. */
+	function saveSettings(patch: Partial<TrainerSettings>) {
+		return trainer.saveSettings(patch);
+	}
+
 	interface ShockStatus {
 		enabled: boolean;
 		model: string;
@@ -49,39 +40,6 @@
 		last_reason: string;
 	}
 
-	interface TrainerState {
-		goal_level: number;
-		depth_mm: number;
-		level: number;
-		level_name: string;
-		in_zone: boolean;
-		session_active: boolean;
-		rep_count: number;
-		reps_left: number;
-		notice: string;
-	}
-
-	let settings: TrainerSettings = $state({
-		max_depth_mm: 145,
-		level_count: 5,
-		hold_seconds: 3,
-		auto_advance: false,
-		level_count_down: false,
-		play_mode: 0,
-		reps_target: 5,
-		break_seconds: 0,
-		break_depth_mm: 8,
-		praise: 'GOOD THING',
-		session_stop_s: 8,
-		shock_enabled: false,
-		shock_model: 1,
-		shock_id: 1,
-		shock_channel: 0,
-		shock_max_intensity: 30,
-		shock_max_duration_ms: 2000,
-		shock_min_gap_ms: 500
-	});
-
 	let shock: ShockStatus = $state({
 		enabled: false,
 		model: 'petrainer',
@@ -96,18 +54,6 @@
 		frames: 0,
 		rejects: 0,
 		last_reason: ''
-	});
-
-	let trainerState: TrainerState = $state({
-		goal_level: 0,
-		depth_mm: 0,
-		level: 0,
-		level_name: 'Warm up',
-		in_zone: false,
-		session_active: false,
-		rep_count: 0,
-		reps_left: 0,
-		notice: ''
 	});
 
 	const MAX_LEVELS = 10;
@@ -276,77 +222,6 @@
 		return Math.max(2, barX(high) - barX(low));
 	}
 
-	function authHeader() {
-		return {
-			Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-			'Content-Type': 'application/json'
-		};
-	}
-
-	async function loadSettings() {
-		try {
-			const response = await fetch('/rest/trainerSettings', { method: 'GET', headers: authHeader() });
-			if (response.ok) settings = { ...settings, ...(await response.json()) };
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function loadState() {
-		try {
-			const response = await fetch('/rest/trainerState', { method: 'GET', headers: authHeader() });
-			if (response.ok) trainerState = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	/* One writer at a time. Two controls moved in the same second used to race: every reply
-	 * carries the whole settings object, so the slower answer put the older value of the
-	 * other field back. Patches wait in line instead, and a caller can await the drain. */
-	let pending: Record<string, number | boolean | string> = {};
-	let drain: Promise<void> | null = null;
-
-	function saveSettings(patch: Partial<TrainerSettings>) {
-		Object.assign(pending, patch);
-		if (!drain) drain = flushSettings().finally(() => (drain = null));
-		return drain;
-	}
-
-	async function flushSettings(): Promise<void> {
-		while (Object.keys(pending).length > 0) {
-			const patch = pending;
-			pending = {};
-			try {
-				const response = await fetch('/rest/trainerSettings', {
-					method: 'POST',
-					headers: authHeader(),
-					body: JSON.stringify(patch)
-				});
-				if (response.ok) {
-					settings = { ...settings, ...(await response.json()) };
-				} else {
-					notifications.error('Setting rejected (' + response.status + ')', 3000);
-				}
-			} catch (error) {
-				console.error('Error:', error);
-			}
-		}
-	}
-
-	async function command(patch: Record<string, unknown>) {
-		try {
-			const response = await fetch('/rest/trainerState', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify(patch)
-			});
-			if (response.ok) trainerState = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
 	/* ------------------------------------------------------------ shock output ---
 	 * The 433 MHz transmitter on the header. Off unless it is switched on here: the
 	 * firmware refuses every command while shock_enabled is false, and every command
@@ -376,8 +251,7 @@
 	}
 
 	async function disableAllShocks() {
-		pending.shock_enabled = false;
-		settings.shock_enabled = false;
+		saveSettings({ shock_enabled: false });
 		try {
 			await stopShocks(authHeader());
 			notifications.success('Stop requested; output disabled', 3000);
@@ -416,11 +290,11 @@
 	}
 
 	onMount(() => {
-		loadSettings();
-		loadState();
+		trainer.loadSettings();
+		trainer.loadState();
 		loadShock();
 		const timer = setInterval(() => {
-			loadState();
+			trainer.loadState();
 			now = Date.now();
 		}, 1000);
 		const shockTimer = setInterval(loadShock, 2000);
@@ -894,7 +768,7 @@
 
 		<div class="fieldset">
 			<label class="label" for="repstarget">
-				Reps in a set ({settings.reps_target === 0 ? 'count up' : settings.reps_target + ', counting down'})
+				Reps in a set ({settings.reps_target === 0 ? 'count up' : settings.reps_target + ' to finish'})
 			</label>
 			<input
 				id="repstarget"
@@ -928,8 +802,8 @@
 			/>
 			<div class="label">
 				The rest counts down on the panel where the depth number sits, and the depth drops to the line
-				below it for the duration. If the rest runs out with nothing moving, the set finishes by itself.
-				0 turns the break off.
+				below it for the duration. The countdown running out only stops the clock; the reps
+				decide when the set is over. 0 turns the break off.
 			</div>
 		</div>
 

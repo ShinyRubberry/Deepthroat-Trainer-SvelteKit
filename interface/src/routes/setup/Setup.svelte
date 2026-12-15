@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { stopShocks } from '$lib/stopShocks';
 	import { onMount } from 'svelte';
-	import { page } from '$app/state';
-	import { user } from '$lib/stores/user';
 	import { notifications } from '$lib/components/toasts/notifications';
+	import {
+		trainer,
+		authHeaders as authHeader,
+		type TrainerSettings
+	} from '$lib/trainer/client.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Ruler from '~icons/tabler/ruler-measure';
@@ -15,7 +18,7 @@
 	 * shows the colours actually in use even before anything has been chosen. */
 	const colourFields = [
 		{ key: 'colour_bg', label: 'Background', fallback: '#000000' },
-		{ key: 'colour_track', label: 'Ring track', fallback: '#202020' },
+		{ key: 'colour_track', label: 'Ring track', fallback: '#383838' },
 		{ key: 'colour_accent', label: 'Ring value', fallback: '#00ffff' },
 		{ key: 'colour_zone', label: 'In the band', fallback: '#00ff00' },
 		{ key: 'colour_done', label: 'Hold complete', fallback: '#ffffff' },
@@ -34,83 +37,16 @@
 		saveSettings(patch as Partial<TrainerSettings>);
 	}
 
-	interface TrainerSettings {
-		reference_mm: number;
-		max_depth_mm: number;
-		calibration_mm: number;
-		level1_mm: number;
-		level2_mm: number;
-		level3_mm: number;
-		level4_mm: number;
-		level5_mm: number;
-		level1_max_mm: number;
-		level2_max_mm: number;
-		level3_max_mm: number;
-		level4_max_mm: number;
-		level5_max_mm: number;
-		hold_seconds: number;
-		auto_advance: boolean;
-		play_mode: number;
-		reps_target: number;
-		praise: string;
-		filter_tau_s: number;
-		session_stop_s: number;
-		units: number;
-		display_brightness: number;
-		dim_brightness: number;
-		display_timeout_s: number;
-		panel_centre_x: number;
-		panel_centre_y: number;
+	const settings = trainer.settings;
+	const trainerState = trainer.state;
+
+	function saveSettings(patch: Partial<TrainerSettings>) {
+		return trainer.saveSettings(patch);
 	}
 
-	interface TrainerState {
-		goal_level: number;
-		rep_count: number;
-		rep_target: number;
-		depth_raw_mm: number;
-		depth_mm: number;
-		reference_mm: number;
-		session_active: boolean;
+	function command(patch: Record<string, unknown>) {
+		return trainer.command(patch);
 	}
-
-	let settings: TrainerSettings & Partial<Record<(typeof colourFields)[number]['key'], string>> = $state({
-		reference_mm: 150,
-		max_depth_mm: 145,
-		calibration_mm: 0,
-		level1_mm: 40,
-		level2_mm: 60,
-		level3_mm: 80,
-		level4_mm: 100,
-		level5_mm: 120,
-		level1_max_mm: 60,
-		level2_max_mm: 80,
-		level3_max_mm: 100,
-		level4_max_mm: 120,
-		level5_max_mm: 140,
-		hold_seconds: 3,
-		auto_advance: false,
-		play_mode: 0,
-		reps_target: 0,
-		praise: 'GOOD THING',
-		filter_tau_s: 0.2,
-		session_stop_s: 8,
-		units: 0,
-		display_brightness: 70,
-		dim_brightness: 10,
-		display_timeout_s: 0,
-		panel_centre_x: 225,
-		panel_centre_y: 231
-	});
-
-	let trainerState: TrainerState = $state({
-		goal_level: 0,
-		rep_count: 0,
-		rep_target: 0,
-		depth_raw_mm: -1,
-		depth_mm: 0,
-		reference_mm: 150,
-		session_active: false
-	});
 
 	/* The two animations the trainer plays by itself. The names here are the quick
 	 * picks the panel is sized for; anything shorter fits too. */
@@ -171,71 +107,20 @@
 		loadShock();
 	}
 
-	function authHeader() {
-		return {
-			Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-			'Content-Type': 'application/json'
-		};
-	}
-
-	async function loadSettings() {
-		try {
-			const response = await fetch('/rest/trainerSettings', { method: 'GET', headers: authHeader() });
-			if (response.ok) settings = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function loadState() {
-		try {
-			const response = await fetch('/rest/trainerState', { method: 'GET', headers: authHeader() });
-			if (response.ok) trainerState = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function saveSettings(patch: Partial<TrainerSettings>) {
-		try {
-			const response = await fetch('/rest/trainerSettings', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify(patch)
-			});
-			if (response.ok) {
-				settings = await response.json();
-			} else {
-				notifications.error('Setting rejected (' + response.status + ')', 3000);
-			}
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
 	/* Play one of the panel animations now, so it can be seen without doing a rep. */
-	async function playEffect(kind: number) {
+	function playEffect(kind: number) {
 		const patch =
 			kind === 2
 				? { fx: 2, fx_count: trainerState.rep_count || 5, fx_text: settings.praise }
 				: { fx: 1, fx_count: (trainerState.rep_count || 0) + 1 };
-		try {
-			const response = await fetch('/rest/trainerState', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify(patch)
-			});
-			if (!response.ok) notifications.error('Command rejected (' + response.status + ')', 3000);
-		} catch (error) {
-			console.error('Error:', error);
-		}
+		return command(patch);
 	}
 
 	onMount(() => {
-		loadSettings();
-		loadState();
+		trainer.loadSettings();
+		trainer.loadState();
 		loadShock();
-		const timer = setInterval(loadState, 2000);
+		const timer = setInterval(() => trainer.loadState(), 2000);
 		const shockTimer = setInterval(loadShock, 3000);
 		return () => {
 			clearInterval(timer);
@@ -341,42 +226,6 @@
 			<div class="label">The panel and the live readout follow this.</div>
 		</div>
 
-		<div class="fieldset">
-			<label class="label" for="centrex">Panel centre X ({settings.panel_centre_x})</label>
-			<input
-				id="centrex"
-				type="range"
-				class="range range-secondary"
-				min="200"
-				max="280"
-				step="1"
-				bind:value={settings.panel_centre_x}
-				onchange={() => saveSettings({ panel_centre_x: settings.panel_centre_x })}
-			/>
-			<div class="label">
-				The round window is glued on by hand and is not always centred on the 480 wide panel, so
-				the whole layout is moved. The default came from measuring this board's window: about 15
-				px left of the middle.
-			</div>
-		</div>
-
-		<div class="fieldset">
-			<label class="label" for="centrey">Panel centre Y ({settings.panel_centre_y})</label>
-			<input
-				id="centrey"
-				type="range"
-				class="range range-secondary"
-				min="200"
-				max="280"
-				step="1"
-				bind:value={settings.panel_centre_y}
-				onchange={() => saveSettings({ panel_centre_y: settings.panel_centre_y })}
-			/>
-			<div class="label">
-				About 9 px above the middle on this board. Nudge either value until the ring looks centred
-				in the round window; the panel moves as you let the slider go.
-			</div>
-		</div>
 	</div>
 </SettingsCard>
 
