@@ -77,6 +77,20 @@ export interface TrainerState {
 	notice: string;
 }
 
+export interface TrainerCommand {
+	session_start: boolean;
+	session_stop: boolean;
+	zero: boolean;
+	reset_peak: boolean;
+	goal_level: number;
+	display_on: boolean;
+	menu_open: boolean;
+	menu_press: number;
+	fx: number;
+	fx_count: number;
+	fx_text: string;
+}
+
 export interface TrainerSettings {
 	reference_mm: number;
 	max_depth_mm: number;
@@ -164,16 +178,16 @@ export const trainerStateDefaults: TrainerState = {
 	zero: false,
 	reset_peak: false,
 	goal_level: 0,
-	display_on: false,
+	display_on: true,
 	menu_open: false,
 	menu_press: -1,
 	menu_locked: false,
 	sensor_present: false,
 	sensor_model_id: 0,
-	sensor_model: "unknown",
-	sensor_mode: "absent",
+	sensor_model: 'unknown',
+	sensor_mode: 'absent',
 	sensor_status: -1,
-	sensor_status_text: "no sample yet",
+	sensor_status_text: 'no sample yet',
 	range_mm: -1,
 	sensor_good: 0,
 	sensor_bad: 0,
@@ -188,7 +202,7 @@ export const trainerStateDefaults: TrainerState = {
 	peak_mm: 0,
 	gauge: 0,
 	level: 0,
-	level_name: "Warm up",
+	level_name: 'Warm up',
 	goal_mm: 0,
 	goal_limit_mm: 0,
 	in_zone: false,
@@ -205,7 +219,7 @@ export const trainerStateDefaults: TrainerState = {
 	rep_count: 0,
 	rep_break_s: 0,
 	rep_target: 0,
-	rep_armed: false,
+	rep_armed: true,
 	reps_left: 0,
 	last_session_peak_mm: 0,
 	last_session_avg_mm: 0,
@@ -213,7 +227,7 @@ export const trainerStateDefaults: TrainerState = {
 	last_session_holds: 0,
 	last_session_at: 0,
 	display_present: false,
-	display_on_state: false,
+	display_on_state: true,
 	display_brightness: 70,
 	display_frames: 0,
 	touch_present: false,
@@ -232,7 +246,7 @@ export const trainerStateDefaults: TrainerState = {
 	units: 0,
 	reference_mm: 150,
 	auto_advance: false,
-	notice: "",
+	notice: ''
 };
 
 export const trainerSettingsDefaults: TrainerSettings = {
@@ -265,7 +279,7 @@ export const trainerSettingsDefaults: TrainerSettings = {
 	level_count_down: false,
 	play_mode: 0,
 	reps_target: 0,
-	praise: "GOOD THING",
+	praise: 'GOOD THING',
 	filter_tau_s: 0.2,
 	session_stop_s: 8,
 	units: 0,
@@ -283,33 +297,33 @@ export const trainerSettingsDefaults: TrainerSettings = {
 	shock_min_gap_ms: 500,
 	panel_centre_x: 233,
 	panel_centre_y: 233,
-	colour_bg: "#000000",
-	colour_track: "#383838",
-	colour_accent: "#00ffff",
-	colour_zone: "#00ff00",
-	colour_done: "#ffffff",
-	colour_goal: "#ffa500",
-	colour_peak: "#7b7d7b",
-	colour_text: "#ffffff",
-	colour_dim: "#9c9d9c",
-	colour_warn: "#ff0000",
+	colour_bg: '#000000',
+	colour_track: '#383838',
+	colour_accent: '#00ffff',
+	colour_zone: '#00ff00',
+	colour_done: '#ffffff',
+	colour_goal: '#ffa500',
+	colour_peak: '#7b7d7b',
+	colour_text: '#ffffff',
+	colour_dim: '#9c9d9c',
+	colour_warn: '#ff0000',
 	ladder_base: 0,
 	ladder_width: 20,
 	ladder_preset_count: 0,
-	ladder_preset1_name: "",
+	ladder_preset1_name: '',
 	ladder_preset1_base: 0,
 	ladder_preset1_width: 20,
 	ladder_preset1_levels: 6,
-	ladder_preset2_name: "",
+	ladder_preset2_name: '',
 	ladder_preset2_base: 0,
 	ladder_preset2_width: 30,
 	ladder_preset2_levels: 4,
-	ladder_preset3_name: "",
+	ladder_preset3_name: '',
 	ladder_preset3_base: 0,
 	ladder_preset3_width: 40,
 	ladder_preset3_levels: 3,
-	ladder_preset4_name: "",
+	ladder_preset4_name: '',
 	ladder_preset4_base: 0,
 	ladder_preset4_width: 50,
-	ladder_preset4_levels: 2,
+	ladder_preset4_levels: 2
 };

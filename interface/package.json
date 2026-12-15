@@ -11,7 +11,7 @@
 		"lint": "prettier --plugin-search-dir . --check . && eslint .",
 		"format": "prettier --plugin-search-dir . --write .",
 		"gen:types": "node ../scripts/gen-types.mjs",
-		"check:contract": "node ../scripts/gen-types.mjs && git diff --exit-code -- src/lib/trainer/types.generated.ts"
+		"check:contract": "node ../scripts/gen-types.mjs && test -z \"$(git status --porcelain -- src/lib/trainer/types.generated.ts)\""
 	},
 	"devDependencies": {
 		"@iconify-json/tabler": "^1.2.19",

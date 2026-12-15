@@ -13,7 +13,7 @@ g++ -std=c++17 -O1 -Wall -Wextra -o build/test_trainer_math test_trainer_math.cp
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_session test_trainer_session.cpp
 ./build/test_trainer_session
 
-# The browser types, defaults and the firmware's JSON maps come from one schema.
+# The firmware's JSON maps and the shared schema must agree.
 python3 ../../scripts/check-contract.py
 
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_frames test_frames.cpp

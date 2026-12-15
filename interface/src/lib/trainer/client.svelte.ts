@@ -19,10 +19,11 @@ import {
 	trainerStateDefaults,
 	trainerSettingsDefaults,
 	type TrainerState,
+	type TrainerCommand,
 	type TrainerSettings
 } from './types.generated';
 
-export type { TrainerState, TrainerSettings };
+export type { TrainerState, TrainerCommand, TrainerSettings };
 
 /* The header every trainer/shock endpoint wants. Exported so the shock page can
  * use the same rule instead of copying it. */
@@ -59,7 +60,7 @@ class TrainerClient {
 	}
 
 	/* A command is a POST to the same object; the reply is the new state. */
-	async command(patch: Record<string, unknown>): Promise<void> {
+	async command(patch: Partial<TrainerCommand>): Promise<void> {
 		try {
 			const response = await fetch('/rest/trainerState', {
 				method: 'POST',

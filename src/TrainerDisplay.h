@@ -101,8 +101,11 @@ struct TrainerScreen
 struct PanelCrop
 {
     uint8_t *pixels = nullptr;
+    int x = 0;
+    int y = 0;
     int width = 0;
     int height = 0;
+    int status = 503; /* HTTP status the caller should use on failure */
     const char *error = nullptr;
 };
 

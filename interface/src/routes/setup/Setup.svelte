@@ -5,6 +5,7 @@
 	import {
 		trainer,
 		authHeaders as authHeader,
+		type TrainerCommand,
 		type TrainerSettings
 	} from '$lib/trainer/client.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
@@ -44,7 +45,7 @@
 		return trainer.saveSettings(patch);
 	}
 
-	function command(patch: Record<string, unknown>) {
+	function command(patch: Partial<TrainerCommand>) {
 		return trainer.command(patch);
 	}
 
@@ -156,8 +157,9 @@
 				The distance at which the depth counts as 0. Everything closer is depth.
 			</div>
 			<div class="label">
-				Right now: {trainerState.depth_raw_mm >= 0 ? trainerState.depth_raw_mm.toFixed(0) + ' mm' : '--'} in front of
-				the sensor, depth {trainerState.depth_mm.toFixed(1)} mm.
+				Right now: {trainerState.depth_raw_mm >= 0
+					? trainerState.depth_raw_mm.toFixed(0) + ' mm'
+					: '--'} in front of the sensor, depth {trainerState.depth_mm.toFixed(1)} mm.
 			</div>
 		</div>
 
@@ -191,8 +193,8 @@
 				onchange={() => saveSettings({ calibration_mm: settings.calibration_mm })}
 			/>
 			<div class="label">
-				Added to every distance. "Zero here" on the trainer page writes this value so the distance in
-				front of the sensor means depth 0.
+				Added to every distance. "Zero here" on the trainer page writes this value so the distance
+				in front of the sensor means depth 0.
 			</div>
 		</div>
 
@@ -225,7 +227,6 @@
 			</select>
 			<div class="label">The panel and the live readout follow this.</div>
 		</div>
-
 	</div>
 </SettingsCard>
 
@@ -264,8 +265,8 @@
 	{/snippet}
 
 	<div class="label">
-		What the trainer's panel draws with. A change repaints the panel at once, so the picker and
-		the panel do not sit out of step.
+		What the trainer's panel draws with. A change repaints the panel at once, so the picker and the
+		panel do not sit out of step.
 	</div>
 
 	<div class="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
@@ -299,15 +300,15 @@
 
 	<div class="label">
 		The game can send one shock command to a collar receiver through the module on GPIO {shock.pin}.
-		Switch it on, choose the model and set the caps on the Game page; this page only shows the
-		state and carries the panic button.
+		Switch it on, choose the model and set the caps on the Game page; this page only shows the state
+		and carries the panic button.
 	</div>
 
 	<div class="rounded-box bg-base-100 p-3">
 		{#if shock.enabled}
 			<span class="text-error font-bold">ARMED</span>
-			- {shock.model}, at most {shock.max_intensity} % for {shock.max_duration_ms} ms, one command
-			every {shock.min_gap_ms} ms.
+			- {shock.model}, at most {shock.max_intensity} % for {shock.max_duration_ms} ms, one command every
+			{shock.min_gap_ms} ms.
 		{:else}
 			<span class="font-bold">Off.</span> Nothing is transmitted.
 		{/if}

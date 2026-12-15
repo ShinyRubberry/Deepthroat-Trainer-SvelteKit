@@ -22,7 +22,7 @@
     },
     "display_on": {
       "type": "boolean",
-      "default": false
+      "default": true
     },
     "menu_open": {
       "type": "boolean",
@@ -186,7 +186,7 @@
     },
     "rep_armed": {
       "type": "boolean",
-      "default": false
+      "default": true
     },
     "reps_left": {
       "type": "number",
@@ -218,7 +218,7 @@
     },
     "display_on_state": {
       "type": "boolean",
-      "default": false
+      "default": true
     },
     "display_brightness": {
       "type": "number",
@@ -293,6 +293,52 @@
       "default": false
     },
     "notice": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "commands": {
+    "session_start": {
+      "type": "boolean",
+      "default": false
+    },
+    "session_stop": {
+      "type": "boolean",
+      "default": false
+    },
+    "zero": {
+      "type": "boolean",
+      "default": false
+    },
+    "reset_peak": {
+      "type": "boolean",
+      "default": false
+    },
+    "goal_level": {
+      "type": "number",
+      "default": 0
+    },
+    "display_on": {
+      "type": "boolean",
+      "default": true
+    },
+    "menu_open": {
+      "type": "boolean",
+      "default": false
+    },
+    "menu_press": {
+      "type": "number",
+      "default": -1
+    },
+    "fx": {
+      "type": "number",
+      "default": 0
+    },
+    "fx_count": {
+      "type": "number",
+      "default": 0
+    },
+    "fx_text": {
       "type": "string",
       "default": ""
     }

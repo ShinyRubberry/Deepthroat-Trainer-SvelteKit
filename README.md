@@ -480,7 +480,7 @@ dependency and are tested on a PC:
 test/host/run.sh
 # PASS: 289 checks, 0 failures
 # trainer session: 56 checks passed
-# contract: 74 state keys, 76 settings keys, both sides agree
+# contract: 74 state keys, 11 commands, 76 settings keys, both sides agree
 # 77 checks, 0 failures
 ```
 

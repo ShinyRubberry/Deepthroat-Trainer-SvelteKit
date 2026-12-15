@@ -85,7 +85,7 @@ inline void printFrameCrop(TrainerDisplay &display, int x, int y, int w, int h)
     }
 
     trainer::base64Encode(crop.pixels, bytes, text, textSize);
-    Serial.printf("frame x=%d y=%d w=%d h=%d b64=%u\n", x, y, crop.width, crop.height,
+    Serial.printf("frame x=%d y=%d w=%d h=%d b64=%u\n", crop.x, crop.y, crop.width, crop.height,
                   (unsigned)strlen(text));
     Serial.println(text);
     Serial.println("end");

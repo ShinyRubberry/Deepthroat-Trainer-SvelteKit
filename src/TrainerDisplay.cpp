@@ -1045,10 +1045,17 @@ PanelCrop TrainerDisplay::copyFrameCrop(int x, int y, int w, int h, int maxSide)
         if (w > maxSide) w = maxSide;
         if (h > maxSide) h = maxSide;
     }
-    if (x + w > TRAINER_TFT_WIDTH) w = TRAINER_TFT_WIDTH - x;
-    if (y + h > TRAINER_TFT_HEIGHT) h = TRAINER_TFT_HEIGHT - y;
+    if (x >= TRAINER_TFT_WIDTH || y >= TRAINER_TFT_HEIGHT)
+    {
+        crop.status = 400;
+        crop.error = "crop outside the panel";
+        return crop;
+    }
+    if (w > TRAINER_TFT_WIDTH - x) w = TRAINER_TFT_WIDTH - x;
+    if (h > TRAINER_TFT_HEIGHT - y) h = TRAINER_TFT_HEIGHT - y;
     if (w < 1 || h < 1)
     {
+        crop.status = 400;
         crop.error = "crop outside the panel";
         return crop;
     }
@@ -1078,6 +1085,8 @@ PanelCrop TrainerDisplay::copyFrameCrop(int x, int y, int w, int h, int maxSide)
     unlockFrame();
 
     crop.pixels = copy;
+    crop.x = x;
+    crop.y = y;
     crop.width = w;
     crop.height = h;
     return crop;

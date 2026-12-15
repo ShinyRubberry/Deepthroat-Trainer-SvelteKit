@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { trainer, type TrainerSettings } from '$lib/trainer/client.svelte';
+	import { trainer, type TrainerCommand, type TrainerSettings } from '$lib/trainer/client.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Target from '~icons/tabler/target-arrow';
 	import Play from '~icons/tabler/player-play';
@@ -13,7 +13,7 @@
 	const trainerState = trainer.state;
 	const settings = trainer.settings;
 
-	function command(patch: Record<string, unknown>) {
+	function command(patch: Partial<TrainerCommand>) {
 		return trainer.command(patch);
 	}
 
@@ -41,21 +41,35 @@
 	const RING_ARC = RING_CIRCUMFERENCE * 0.75;
 
 	let ringValue = $derived(Math.max(0, Math.min(1, trainerState.gauge)) * RING_ARC);
-	let ringPeak = $derived(Math.max(0, Math.min(1, trainerState.peak_mm / (settings.max_depth_mm || 1))) * RING_ARC);
+	let ringPeak = $derived(
+		Math.max(0, Math.min(1, trainerState.peak_mm / (settings.max_depth_mm || 1))) * RING_ARC
+	);
 	let ringGoal = $derived(
-		settings.max_depth_mm > 0 ? Math.max(0, Math.min(1, trainerState.goal_mm / settings.max_depth_mm)) * RING_ARC : 0
+		settings.max_depth_mm > 0
+			? Math.max(0, Math.min(1, trainerState.goal_mm / settings.max_depth_mm)) * RING_ARC
+			: 0
 	);
 	/* -135 puts the start of the dash pattern at the lower left, and the arc then
 	 * runs clockwise over the top, the same way the panel draws it. */
-	let peakAngle = $derived(135 + 270 * (settings.max_depth_mm > 0 ? trainerState.peak_mm / settings.max_depth_mm : 0));
-	let goalAngle = $derived(135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_mm / settings.max_depth_mm : 0));
+	let peakAngle = $derived(
+		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.peak_mm / settings.max_depth_mm : 0)
+	);
+	let goalAngle = $derived(
+		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_mm / settings.max_depth_mm : 0)
+	);
 	let limitAngle = $derived(
 		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_limit_mm / settings.max_depth_mm : 0)
 	);
 	let displayDepth = $derived(
-		trainerState.units === 1 ? trainerState.depth_mm / 10 : trainerState.units === 2 ? trainerState.depth_mm / 25.4 : trainerState.depth_mm
+		trainerState.units === 1
+			? trainerState.depth_mm / 10
+			: trainerState.units === 2
+				? trainerState.depth_mm / 25.4
+				: trainerState.depth_mm
 	);
-	let displayDepthText = $derived(trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1));
+	let displayDepthText = $derived(
+		trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1)
+	);
 
 	function formatSeconds(value: number) {
 		const total = Math.max(0, Math.round(value));
@@ -243,10 +257,14 @@
 						{trainerState.range_mm >= 0 ? trainerState.range_mm.toFixed(0) + ' mm' : '--'}
 					</div>
 					<div class="stat-desc">
-						{trainerState.sensor_model}{trainerState.sensor_model_id > 0 ? ' (0x' + trainerState.sensor_model_id.toString(16).toUpperCase() + ')' : ''}
+						{trainerState.sensor_model}{trainerState.sensor_model_id > 0
+							? ' (0x' + trainerState.sensor_model_id.toString(16).toUpperCase() + ')'
+							: ''}
 						&middot; {trainerState.sensor_mode}
 					</div>
-					<div class="stat-desc">{trainerState.sensor_status_text} ({trainerState.sensor_status})</div>
+					<div class="stat-desc">
+						{trainerState.sensor_status_text} ({trainerState.sensor_status})
+					</div>
 				</div>
 				<div class="stat">
 					<div class="stat-title">Peak</div>
@@ -256,12 +274,21 @@
 				<div class="stat">
 					<div class="stat-title">{trainerState.session_active ? 'Session' : 'Last session'}</div>
 					<div class="stat-value text-2xl">
-						{formatSeconds(trainerState.session_active ? trainerState.session_seconds : trainerState.last_session_seconds)}
+						{formatSeconds(
+							trainerState.session_active
+								? trainerState.session_seconds
+								: trainerState.last_session_seconds
+						)}
 					</div>
 					<div class="stat-desc">
-						avg {(trainerState.session_active ? trainerState.session_avg_mm : trainerState.last_session_avg_mm).toFixed(0)} mm &middot;
-						peak
-						{(trainerState.session_active ? trainerState.peak_mm : trainerState.last_session_peak_mm).toFixed(0)} mm
+						avg {(trainerState.session_active
+							? trainerState.session_avg_mm
+							: trainerState.last_session_avg_mm
+						).toFixed(0)} mm &middot; peak
+						{(trainerState.session_active
+							? trainerState.peak_mm
+							: trainerState.last_session_peak_mm
+						).toFixed(0)} mm
 					</div>
 					<div class="stat-desc">
 						{trainerState.session_active ? 'live' : trainerState.last_session_holds + ' holds'}
@@ -292,8 +319,8 @@
 					{soundOn ? 'SOUND ON' : 'SOUND OFF'}
 				</button>
 				<span class="label">
-					Confirms come from this phone's speaker: a tick per rep, a chime at the start and
-					end of a set, a low tone when you leave the band, and the level name spoken.
+					Confirms come from this phone's speaker: a tick per rep, a chime at the start and end of a
+					set, a low tone when you leave the band, and the level name spoken.
 				</span>
 			</div>
 
@@ -343,15 +370,22 @@
 						<option value={0}>Free play</option>
 						{#each levelNumbers() as level (level)}
 							<option value={level}>
-								Level {level} ({levelValue(level, 'mm').toFixed(0)}-{levelValue(level, 'max_mm').toFixed(0)} mm)
+								Level {level} ({levelValue(level, 'mm').toFixed(0)}-{levelValue(
+									level,
+									'max_mm'
+								).toFixed(0)} mm)
 							</option>
 						{/each}
 					</select>
 				</div>
 				<div class="grow">
 					<div class="label">
-						Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(0)} and
-						{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(0)} %
+						Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(
+							0
+						)} and
+						{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(
+							0
+						)} %
 					</div>
 					<progress
 						class="progress progress-primary w-full"
@@ -395,7 +429,8 @@
 				onchange={() => saveSettings({ display_brightness: settings.display_brightness })}
 			/>
 			<div class="label">
-				Panel: {trainerState.display_present ? 'present' : 'not found'}, {trainerState.display_frames} frames drawn
+				Panel: {trainerState.display_present ? 'present' : 'not found'}, {trainerState.display_frames}
+				frames drawn
 			</div>
 		</div>
 
@@ -442,8 +477,8 @@
 				<span class="text-base">Panel on</span>
 			</label>
 			<div class="label">
-				Touch: {trainerState.touch_present ? 'present' : 'not found'}, {trainerState.touch_presses} presses. A tap
-				starts or stops a session, a long press sets the zero reference.
+				Touch: {trainerState.touch_present ? 'present' : 'not found'}, {trainerState.touch_presses} presses.
+				A tap starts or stops a session, a long press sets the zero reference.
 			</div>
 		</div>
 	</div>
@@ -461,7 +496,9 @@
 		<div class="stat">
 			<div class="stat-title">Sensor</div>
 			<div class="stat-value text-xl">{trainerState.sensor_model}</div>
-			<div class="stat-desc">model id 0x{trainerState.sensor_model_id.toString(16).toUpperCase()}</div>
+			<div class="stat-desc">
+				model id 0x{trainerState.sensor_model_id.toString(16).toUpperCase()}
+			</div>
 			<div class="stat-desc">{trainerState.sensor_mode}</div>
 		</div>
 		<div class="stat">
@@ -488,8 +525,8 @@
 	</div>
 
 	<div class="mt-4 text-sm opacity-70">
-		The sensor sits on the same I2C bus as the touch controller and the display expander:
-		SDA GPIO47, SCL GPIO48, address 0x29, 3.3 V. A second device on that bus at 0x29 is not
-		possible without moving the touch controller.
+		The sensor sits on the same I2C bus as the touch controller and the display expander: SDA
+		GPIO47, SCL GPIO48, address 0x29, 3.3 V. A second device on that bus at 0x29 is not possible
+		without moving the touch controller.
 	</div>
 </SettingsCard>

@@ -1975,10 +1975,7 @@ void setup()
             queryInt(url, "w", 64), queryInt(url, "h", 64), 240);
         if (crop.pixels == nullptr)
         {
-            const int status = (crop.error != nullptr && strcmp(crop.error, "crop outside the panel") == 0)
-                                   ? 400
-                                   : 503;
-            return request->reply(status, "text/plain", crop.error != nullptr ? crop.error : "crop failed");
+            return request->reply(crop.status, "text/plain", crop.error != nullptr ? crop.error : "crop failed");
         }
 
         PsychicResponse response(request);
@@ -1986,8 +1983,8 @@ void setup()
         response.setContentType("application/octet-stream");
         response.addHeader("X-Frame-W", String(crop.width).c_str());
         response.addHeader("X-Frame-H", String(crop.height).c_str());
-        response.addHeader("X-Frame-X", String(queryInt(url, "x", 0)).c_str());
-        response.addHeader("X-Frame-Y", String(queryInt(url, "y", 0)).c_str());
+        response.addHeader("X-Frame-X", String(crop.x).c_str());
+        response.addHeader("X-Frame-Y", String(crop.y).c_str());
         response.setContent(crop.pixels, (size_t)crop.width * (size_t)crop.height * 2u);
         const esp_err_t sent = response.send();
         free(crop.pixels);
