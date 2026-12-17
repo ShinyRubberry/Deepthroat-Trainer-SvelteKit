@@ -9,7 +9,6 @@
 		type TrainerSettings
 	} from '$lib/trainer/client.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
-	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Ruler from '~icons/tabler/ruler-measure';
 	import Sparkles from '~icons/tabler/sparkles';
 	import Palette from '~icons/tabler/palette';
@@ -48,10 +47,6 @@
 	function command(patch: Partial<TrainerCommand>) {
 		return trainer.command(patch);
 	}
-
-	/* The two animations the trainer plays by itself. The names here are the quick
-	 * picks the panel is sized for; anything shorter fits too. */
-	const PRAISE_PICKS = ['GOOD GIRL', 'GOOD BOY', 'GOOD THING'];
 
 	/* The 433 MHz output as the firmware reports it. The full set of controls lives on the
 	 * Game page; this page shows the state and carries the same panic button, so the switch

@@ -110,12 +110,6 @@ class TrainerClient {
 	subscribe(): () => void {
 		return socket.on<TrainerState>('trainer', (data) => Object.assign(this.state, data));
 	}
-
-	/* Polling, for the pages that do not subscribe. */
-	pollState(intervalMs = 2000): () => void {
-		const timer = setInterval(() => this.loadState(), intervalMs);
-		return () => clearInterval(timer);
-	}
 }
 
 export const trainer = new TrainerClient();

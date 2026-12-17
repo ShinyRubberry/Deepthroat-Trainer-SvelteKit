@@ -41,25 +41,14 @@
 	const RING_ARC = RING_CIRCUMFERENCE * 0.75;
 
 	let ringValue = $derived(Math.max(0, Math.min(1, trainerState.gauge)) * RING_ARC);
-	let ringPeak = $derived(
-		Math.max(0, Math.min(1, trainerState.peak_mm / (settings.max_depth_mm || 1))) * RING_ARC
-	);
-	let ringGoal = $derived(
-		settings.max_depth_mm > 0
-			? Math.max(0, Math.min(1, trainerState.goal_mm / settings.max_depth_mm)) * RING_ARC
-			: 0
-	);
 	/* -135 puts the start of the dash pattern at the lower left, and the arc then
 	 * runs clockwise over the top, the same way the panel draws it. */
-	let peakAngle = $derived(
-		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.peak_mm / settings.max_depth_mm : 0)
-	);
-	let goalAngle = $derived(
-		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_mm / settings.max_depth_mm : 0)
-	);
-	let limitAngle = $derived(
-		135 + 270 * (settings.max_depth_mm > 0 ? trainerState.goal_limit_mm / settings.max_depth_mm : 0)
-	);
+	function angleFor(mm: number) {
+		return 135 + 270 * (settings.max_depth_mm > 0 ? mm / settings.max_depth_mm : 0);
+	}
+	let peakAngle = $derived(angleFor(trainerState.peak_mm));
+	let goalAngle = $derived(angleFor(trainerState.goal_mm));
+	let limitAngle = $derived(angleFor(trainerState.goal_limit_mm));
 	let displayDepth = $derived(
 		trainerState.units === 1
 			? trainerState.depth_mm / 10

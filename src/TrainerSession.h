@@ -164,8 +164,7 @@ public:
             break;
 
         case CommandKind::ResetPeak:
-            _peakMm = 0.0f;
-            _view.peakMm = 0.0f;
+            clearPeak();
             pushText(SessionEventKind::Notice, "peak cleared");
             break;
 
@@ -423,12 +422,12 @@ private:
         pushText(SessionEventKind::Notice, text);
     }
 
-    void push(SessionEventKind kind, uint8_t level = 0, uint16_t rep = 0, uint16_t target = 0,
-              float seconds = 0.0f)
+    SessionEvent *append(SessionEventKind kind, uint8_t level, uint16_t rep,
+                         uint16_t target, float seconds)
     {
         if (_pendingCount >= kSessionPendingEvents)
         {
-            return;
+            return nullptr;
         }
         SessionEvent &event = _pending[_pendingCount++];
         event = SessionEvent();
@@ -437,23 +436,23 @@ private:
         event.rep = rep;
         event.target = target;
         event.seconds = seconds;
+        return &event;
+    }
+
+    void push(SessionEventKind kind, uint8_t level = 0, uint16_t rep = 0, uint16_t target = 0,
+              float seconds = 0.0f)
+    {
+        append(kind, level, rep, target, seconds);
     }
 
     void pushText(SessionEventKind kind, const char *text, uint8_t level = 0, uint16_t rep = 0,
                   uint16_t target = 0, float seconds = 0.0f)
     {
-        if (_pendingCount >= kSessionPendingEvents)
+        SessionEvent *event = append(kind, level, rep, target, seconds);
+        if (event != nullptr)
         {
-            return;
+            snprintf(event->text, sizeof(event->text), "%s", (text != nullptr) ? text : "");
         }
-        SessionEvent &event = _pending[_pendingCount++];
-        event = SessionEvent();
-        event.kind = kind;
-        event.level = level;
-        event.rep = rep;
-        event.target = target;
-        event.seconds = seconds;
-        snprintf(event.text, sizeof(event.text), "%s", (text != nullptr) ? text : "");
     }
 
     int drain(SessionEvent out[kSessionEventsPerTick], int max)
