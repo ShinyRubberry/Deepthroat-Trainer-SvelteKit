@@ -22,7 +22,6 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <freertos/queue.h>
 #include <esp_partition.h>
 #include "FlashSafety.h"
 #include <WiFi.h>
@@ -44,6 +43,9 @@
 #include "TrainerSensor.h"
 #include "TrainerShock.h"
 #include "TrainerSession.h"
+#include "TrainerCalibration.h"
+#include "TrainerCommands.h"
+#include "TrainerScreenBuilder.h"
 #include "trainer_math.h"
 
 #define SERIAL_BAUD_RATE 115200
@@ -248,15 +250,8 @@ static bool menuOpen = false;
 static char menuNotice[28] = "";
 static uint32_t menuNoticeMs = 0;
 
-/* The calibration guide: which step it is on, the two captured distances, and the window of
- * recent readings that decides whether the head has stopped moving. */
-static uint8_t calStep = trainer::kCalStepOff;
-static float calZeroMm = -1.0f;
-static float calFullMm = -1.0f;
-static float calSamples[trainer::kCalibrationSamples] = {0};
-static int calSampleCount = 0;
-static float calRangeMm = -1.0f;
-static bool calStable = false;
+/* The calibration guide owns its step, sample window and captures. */
+static trainer::TrainerCalibration calibration;
 static void startCalibration();
 static void cancelCalibration();
 static void captureCalibrationPoint();
@@ -743,8 +738,8 @@ static void zeroReference()
 
 /* -------------------------------------------------------------- commands ---- */
 
-/* A client command arrives from the network task, and only its flags are read here -
- * never a copy of the whole state. The framework calls this handler AFTER it has
+/* A client command arrives from the network task, and only its plain flags are read
+ * here - never a copy of the whole state. The framework calls this handler AFTER it has
  * released the service lock, and TrainerState carries Arduino Strings that the
  * trainer task writes at the same moment. A String shares its buffer by reference
  * count, and that count is not thread safe, so copying the state here corrupts a
@@ -752,33 +747,14 @@ static void zeroReference()
  *
  *     free() -> poison_allocated_region -> esp_psram_check_ptr_addr   (assert)
  *
- * which is the crash that killed the httpd task twice. Every flag below is a plain
- * value, so reading them one by one under the lock is safe. */
-struct TrainerCommand
-{
-    bool sessionStart;
-    bool sessionStop;
-    bool zero;
-    bool resetPeak;
-    bool setGoal;
-    int goalLevel;
-    bool setMenu;
-    bool menuOpen;
-    int menuPress;
-};
+ * which is the crash that killed the httpd task twice. Every flag we copy is a plain
+ * value, so reading them under the lock is safe. The decode, clear mask and queue
+ * live in TrainerCommands.h. */
+static trainer::ActionInbox commandInbox;
 
-/* Commands arrive on the network task and are carried out on the trainer task, the
- * only task that touches TrainerSession, the menu and the sensor. The queue is the
- * seam: the handler below never mutates session state. */
-static QueueHandle_t trainerCommandQueue = nullptr;
-
-static void postTrainerCommand(const TrainerCommand &command)
+static void postTrainerCommand(const trainer::Action &action)
 {
-    if (trainerCommandQueue == nullptr)
-    {
-        return;
-    }
-    if (xQueueSend(trainerCommandQueue, &command, 0) != pdTRUE)
+    if (!commandInbox.submit(action))
     {
         Serial.println("[trainer] command queue full");
     }
@@ -786,16 +762,12 @@ static void postTrainerCommand(const TrainerCommand &command)
 
 static void startSession()
 {
-    TrainerCommand command = {};
-    command.sessionStart = true;
-    postTrainerCommand(command);
+    postTrainerCommand(trainer::Action{trainer::ActionKind::StartSession, 0});
 }
 
 static void stopSession()
 {
-    TrainerCommand command = {};
-    command.sessionStop = true;
-    postTrainerCommand(command);
+    postTrainerCommand(trainer::Action{trainer::ActionKind::StopSession, 0});
 }
 
 static void applyTrainerStateToSession(const String &originId)
@@ -805,64 +777,40 @@ static void applyTrainerStateToSession(const String &originId)
         return; /* telemetry push, not a command */
     }
 
-    TrainerCommand command = {};
-    trainerStateService.read([&command](TrainerState &state)
+    trainer::ClientIntent intent;
+    trainerStateService.read([&intent](TrainerState &state)
                              {
-        command.sessionStart = state.sessionStart;
-        command.sessionStop = state.sessionStop;
-        command.zero = state.zero;
-        command.resetPeak = state.resetPeak;
-        command.setGoal = true;
-        command.goalLevel = state.goalLevel;
-        command.setMenu = true;
-        command.menuOpen = state.menuOpen;
-        command.menuPress = state.menuPress; });
+        intent.sessionStart = state.sessionStart;
+        intent.sessionStop = state.sessionStop;
+        intent.zero = state.zero;
+        intent.resetPeak = state.resetPeak;
+        intent.goalLevel = state.goalLevel;
+        intent.menuOpen = state.menuOpen;
+        intent.menuPress = state.menuPress; });
+
+    const trainer::CommandPlan plan = trainer::planClientCommands(intent);
 
     /* Clear the one-shot flags before posting: a client that sends the same body
      * twice must not queue the same command twice. menu_open and goal_level are
      * state, not one-shots; the trainer task compares them when it runs. */
-    if (command.sessionStart)
+    if (plan.clearMask != 0)
     {
-        trainerStateService.update([](TrainerState &state)
+        const uint8_t mask = plan.clearMask;
+        trainerStateService.update([mask](TrainerState &state)
                                    {
-            state.sessionStart = false;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_DEVICE_ORIGIN);
-    }
-    if (command.sessionStop)
-    {
-        trainerStateService.update([](TrainerState &state)
-                                   {
-            state.sessionStop = false;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_DEVICE_ORIGIN);
-    }
-    if (command.zero)
-    {
-        trainerStateService.update([](TrainerState &state)
-                                   {
-            state.zero = false;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_DEVICE_ORIGIN);
-    }
-    if (command.resetPeak)
-    {
-        trainerStateService.update([](TrainerState &state)
-                                   {
-            state.resetPeak = false;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_DEVICE_ORIGIN);
-    }
-    if (command.menuPress >= 0)
-    {
-        trainerStateService.update([](TrainerState &state)
-                                   {
-            state.menuPress = -1;
+            if (mask & trainer::kClearSessionStart) state.sessionStart = false;
+            if (mask & trainer::kClearSessionStop) state.sessionStop = false;
+            if (mask & trainer::kClearZero) state.zero = false;
+            if (mask & trainer::kClearResetPeak) state.resetPeak = false;
+            if (mask & trainer::kClearMenuPress) state.menuPress = -1;
             return StateUpdateResult::CHANGED; },
                                    TRAINER_DEVICE_ORIGIN);
     }
 
-    postTrainerCommand(command);
+    if (!commandInbox.submitBatch(plan.actions, plan.count))
+    {
+        Serial.println("[trainer] command queue full");
+    }
 
     /* display_on is a state field only: the display task reads it, so nothing to
      * do here. */
@@ -888,8 +836,6 @@ static void startPanelEffect(uint8_t kind, uint16_t count, const char *text)
 
 static void buildSnapshot()
 {
-    TrainerScreen screen;
-
     /* A play that is running owns the glass. The menu closes itself the moment a set
      * starts, whichever way it was started - a tap on the panel, the web interface, or a
      * level that climbed into the next one. */
@@ -900,63 +846,34 @@ static void buildSnapshot()
     }
 
     const trainer::SessionView &view = trainerSession.view();
-    screen.depthMm = depthMm;
-    screen.peakMm = view.peakMm;
-    screen.maxDepthMm = cfg().max_depth_mm;
-    screen.gauge = trainer::gaugeFraction(depthMm, cfg().max_depth_mm);
-    screen.peakGauge = trainer::gaugeFraction(view.peakMm, cfg().max_depth_mm);
-    screen.level = view.level;
-    screen.goalLevel = view.goalLevel;
-    screen.goalMm = view.goalMm;
-    screen.goalLimitMm = view.goalLimitMm;
-    screen.holdProgress = view.holdProgress;
-    screen.holdSeconds = view.holdSecondsHeld;
-    screen.holdNeeded = view.holdSecondsNeeded;
-    screen.inZone = view.inZone;
-    screen.holdComplete = view.holdComplete;
-    screen.sessionActive = view.active;
-    screen.sessionSeconds = view.seconds;
-    screen.sessionAvgMm = view.avgMm;
-    screen.sessionHolds = view.holds;
-    screen.sensorOk = sensor.present();
-    screen.batteryKnown = true; /* readBatteryVolts() always returns a value; on USB it is the charging voltage */
-    screen.batteryV = readBatteryVolts();
-    screen.unit = cfg().units;
-
-    /* Rep mode: the count replaces the level name on the panel. */
-    screen.repMode = playModeReps();
-    screen.repCount = view.repCount;
-    screen.repBreakS = view.breakS;
-    screen.repTarget = view.repTarget;
-
-    /* The panel menu. Its own flag and notice come from this task; the mode and the level
-     * it shows are the ones already in use, so the menu never displays a second truth. */
-    screen.menuOpen = menuOpen;
-    screen.menuLocked = !trainer::menuUsable(view.active);
-    screen.menuMode = (uint8_t)trainer::clampPlayMode((int)cfg().play_mode);
-    screen.menuLevel = view.goalLevel;
-    screen.levelCount = (uint8_t)levelCount();
-    strncpy(screen.menuNotice, menuNotice, sizeof(screen.menuNotice) - 1);
-    screen.menuNotice[sizeof(screen.menuNotice) - 1] = '\0';
-    screen.menuNoticeMs = menuNoticeMs;
-
-    /* The calibration guide, when it runs. It needs the same snapshot the other screens do. */
-    screen.calStep = (uint8_t)calStep;
-    screen.calRangeMm = calRangeMm;
-    screen.calZeroMm = calZeroMm;
-    screen.calFullMm = calFullMm;
-    screen.calStable = calStable;
+    trainer::ScreenInputs in;
+    in.depthMm = depthMm;
+    in.maxDepthMm = cfg().max_depth_mm;
+    in.unit = cfg().units;
+    in.playMode = cfg().play_mode;
+    in.levelCount = cfg().level_count;
+    in.sensorOk = sensor.present();
+    in.batteryKnown = true; /* readBatteryVolts() always returns a value; on USB it is the charging voltage */
+    in.batteryV = readBatteryVolts();
+    in.menuOpen = menuOpen;
+    in.menuNotice = menuNotice;
+    in.menuNoticeMs = menuNoticeMs;
+    in.calStep = (uint8_t)calibration.step();
+    in.calRangeMm = calibration.rangeMm();
+    in.calZeroMm = calibration.zeroMm();
+    in.calFullMm = calibration.fullMm();
+    in.calStable = calibration.stable();
 
     /* A panel animation in flight. Its start time lives in the state, so it survives
      * this snapshot being rebuilt ten times a second and ends on its own clock. */
-    trainerStateService.read([&screen](TrainerState &state)
+    char fxText[24] = "";
+    trainerStateService.read([&in, &fxText](TrainerState &state)
                              {
-        screen.fx = state.fx;
-        screen.fxStartMs = state.fxStartMs;
-        screen.fxCount = state.fxCount;
-        strncpy(screen.fxText, state.fxText, sizeof(screen.fxText) - 1);
-        screen.fxText[sizeof(screen.fxText) - 1] = '\0';
-    });
+        in.fx = state.fx;
+        in.fxStartMs = state.fxStartMs;
+        in.fxCount = state.fxCount;
+        snprintf(fxText, sizeof(fxText), "%s", state.fxText); });
+    in.fxText = fxText;
 
     /* The footer is one short line; the panel has room for about 28 characters
      * at this size. The signal strength earns its place there: a weak link is the
@@ -974,9 +891,9 @@ static void buildSnapshot()
     {
         snprintf(footer, sizeof(footer), "AP %s", WiFi.softAPIP().toString().c_str());
     }
-    strncpy(screen.footer, footer, sizeof(screen.footer) - 1);
-    screen.footer[sizeof(screen.footer) - 1] = '\0';
+    in.footer = footer;
 
+    const TrainerScreen screen = trainer::buildScreen(in, view);
     portENTER_CRITICAL(&snapshotMux);
     screenSnapshot = screen;
     portEXIT_CRITICAL(&snapshotMux);
@@ -1208,11 +1125,11 @@ static void publishState()
         state.touchIrqPulses = touch.irqPulses();
         state.touchFrames = touch.touchFrames();
         if (state.sensorSuspended != sensor.suspended()) { state.sensorSuspended = sensor.suspended(); changed = true; }
-        if (state.calStep != calStep) { state.calStep = calStep; changed = true; }
-        if (fabsf(state.calRangeMm - calRangeMm) >= 0.5f) { state.calRangeMm = calRangeMm; changed = true; }
-        if (fabsf(state.calZeroMm - calZeroMm) >= 0.5f) { state.calZeroMm = calZeroMm; changed = true; }
-        if (fabsf(state.calFullMm - calFullMm) >= 0.5f) { state.calFullMm = calFullMm; changed = true; }
-        if (state.calStable != calStable) { state.calStable = calStable; changed = true; }
+        if (state.calStep != (uint8_t)calibration.step()) { state.calStep = (uint8_t)calibration.step(); changed = true; }
+        if (fabsf(state.calRangeMm - calibration.rangeMm()) >= 0.5f) { state.calRangeMm = calibration.rangeMm(); changed = true; }
+        if (fabsf(state.calZeroMm - calibration.zeroMm()) >= 0.5f) { state.calZeroMm = calibration.zeroMm(); changed = true; }
+        if (fabsf(state.calFullMm - calibration.fullMm()) >= 0.5f) { state.calFullMm = calibration.fullMm(); changed = true; }
+        if (state.calStable != calibration.stable()) { state.calStable = calibration.stable(); changed = true; }
         if (fabsf(state.batteryV - battery) >= 0.05f) { state.batteryV = battery; changed = true; }
         if (!state.batteryKnown) { state.batteryKnown = true; changed = true; }
 
@@ -1253,7 +1170,7 @@ static void closeMenu()
  * guide if it is up, otherwise toggle the menu. One function, so the two cannot drift. */
 static void pressMenuChip()
 {
-    if (calStep != trainer::kCalStepOff)
+    if (calibration.active())
     {
         cancelCalibration();
         return;
@@ -1356,38 +1273,18 @@ static void applyMenuPress(int row, float dx)
  * reads 0, the difference between them is the travel that reaches full scale - so the two
  * numbers the trainer uses come out of the two positions rather than out of a slider.
  *
- * A capture is only taken from a reading that has stopped moving. A head in motion gives a
- * number it was passing through, and a scale built on one of those is wrong everywhere. */
+ * The state machine lives in TrainerCalibration.h; this keeps the sensor, notices and
+ * settings write around it. */
 
 static void calibrationSample()
 {
-    const float range = sensor.rangeMm();
-    if (!trainer::rangeIsUsable(range))
-    {
-        return; /* a missing sample must not enter the window as a number */
-    }
-    for (int i = trainer::kCalibrationSamples - 1; i > 0; --i)
-    {
-        calSamples[i] = calSamples[i - 1];
-    }
-    calSamples[0] = range;
-    if (calSampleCount < trainer::kCalibrationSamples)
-    {
-        calSampleCount++;
-    }
-    calRangeMm = range; /* the newest first: what the sensor sees now */
-    calStable = trainer::readingIsStable(calSamples, calSampleCount);
+    calibration.sample(sensor.rangeMm());
 }
 
 static void startCalibration()
 {
     sensor.resume(); /* the whole point is to read the sensor at each end */
-    calStep = trainer::kCalStepZero;
-    calZeroMm = -1.0f;
-    calFullMm = -1.0f;
-    calSampleCount = 0;
-    calRangeMm = sensor.rangeMm();
-    calStable = false;
+    calibration.start(sensor.rangeMm());
     closeMenu(); /* the guide takes the panel */
     setNotice("calibration: put the head at the 0 position");
     Serial.println("[cal] step 1: capture the 0 position");
@@ -1395,86 +1292,73 @@ static void startCalibration()
 
 static void cancelCalibration()
 {
-    if (calStep == trainer::kCalStepOff)
+    if (!calibration.cancel())
     {
         return;
     }
-    calStep = trainer::kCalStepOff;
     setNotice("calibration cancelled");
     Serial.println("[cal] cancelled");
 }
 
 static void captureCalibrationPoint()
 {
-    if (calStep == trainer::kCalStepOff)
+    const trainer::CalibrationOutcome outcome = calibration.capture();
+    switch (outcome.kind)
     {
+    case trainer::CalibrationOutcomeKind::Idle:
         return;
-    }
 
-    if (calStep == trainer::kCalStepDone)
-    {
-        cancelCalibration();
-        setNotice("calibration finished");
-        return;
-    }
-
-    if (!calStable)
-    {
+    case trainer::CalibrationOutcomeKind::NotStable:
         snprintf(menuNotice, sizeof(menuNotice), "HOLD STILL");
         menuNoticeMs = millis();
         setNotice("wait for the reading to stop moving");
         return;
-    }
 
-    const float captured = trainer::readingAverage(calSamples, calSampleCount);
-
-    if (calStep == trainer::kCalStepZero)
-    {
-        calZeroMm = captured;
-        calStep = trainer::kCalStepFull;
-        calSampleCount = 0;
-        calStable = false;
+    case trainer::CalibrationOutcomeKind::ZeroCaptured:
         setNotice("calibration: put the head at the full position");
-        Serial.printf("[cal] 0 position captured at %d mm\n", (int)lroundf(calZeroMm));
+        Serial.printf("[cal] 0 position captured at %d mm\n", (int)lroundf(outcome.zeroMm));
         return;
-    }
 
-    /* The full position. */
-    calFullMm = captured;
-    float travel = 0.0f;
-    if (!trainer::calibrationTravel(calZeroMm, calFullMm, &travel))
+    case trainer::CalibrationOutcomeKind::TravelRefused:
     {
         char buffer[72];
         snprintf(buffer, sizeof(buffer), "refused: travel %d mm, capture the 0 point again",
-                 (int)lroundf(travel));
+                 (int)lroundf(outcome.travelMm));
         setNotice(buffer);
-        snprintf(menuNotice, sizeof(menuNotice), "TRAVEL %d mm - RETRY", (int)lroundf(travel));
+        snprintf(menuNotice, sizeof(menuNotice), "TRAVEL %d mm - RETRY", (int)lroundf(outcome.travelMm));
         menuNoticeMs = millis();
-        calStep = trainer::kCalStepZero;
-        calSampleCount = 0;
-        calStable = false;
         Serial.printf("[cal] %s\n", buffer);
         return;
     }
 
-    /* Write it. The reference IS the captured 0 distance now, the travel is the scale, and the
-     * old trim is meaningless against a new reference, so it goes to zero. */
-    const float zero = calZeroMm;
-    trainerSettingsService.update([zero, travel](TrainerSettings &value)
-                                  {
-        value.reference_mm = zero;
-        value.max_depth_mm = travel;
-        value.calibration_mm = 0.0f;
-        return StateUpdateResult::CHANGED; },
-                                  TRAINER_PANEL_ORIGIN);
+    case trainer::CalibrationOutcomeKind::Calibrated:
+    {
+        /* Write it. The reference IS the captured 0 distance now, the travel is the scale, and the
+         * old trim is meaningless against a new reference, so it goes to zero. */
+        const float zero = outcome.zeroMm;
+        const float travel = outcome.travelMm;
+        trainerSettingsService.update([zero, travel](TrainerSettings &value)
+                                      {
+            value.reference_mm = zero;
+            value.max_depth_mm = travel;
+            value.calibration_mm = 0.0f;
+            return StateUpdateResult::CHANGED; },
+                                      TRAINER_PANEL_ORIGIN);
 
-    char buffer[80];
-    snprintf(buffer, sizeof(buffer), "calibrated: 0 at %d mm, full at %d mm, travel %d mm",
-             (int)lroundf(zero), (int)lroundf(calFullMm), (int)lroundf(travel));
-    setNotice(buffer);
-    Serial.printf("[cal] %s\n", buffer);
-    esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
-    calStep = trainer::kCalStepDone;
+        char buffer[80];
+        snprintf(buffer, sizeof(buffer), "calibrated: 0 at %d mm, full at %d mm, travel %d mm",
+                 (int)lroundf(outcome.zeroMm), (int)lroundf(outcome.fullMm), (int)lroundf(travel));
+        setNotice(buffer);
+        Serial.printf("[cal] %s\n", buffer);
+        esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHSUCCESS);
+        return;
+    }
+
+    case trainer::CalibrationOutcomeKind::Finished:
+        Serial.println("[cal] cancelled");
+        setNotice("calibration finished");
+        return;
+    }
 }
 
 /* ------------------------------------------------------------------ touch ---- */
@@ -1507,7 +1391,7 @@ static void handleTouch()
 
     /* The calibration guide: a tap anywhere captures the reading on the glass, and a long press
      * gives up. Both are what the guide's own text says. */
-    if (calStep != trainer::kCalStepOff)
+    if (calibration.active())
     {
         if (event == TrainerTouch::Event::longPress)
         {
@@ -1554,71 +1438,86 @@ static void handleTouch()
 
 /* Runs on the trainer task. Every command that touches the session, the menu, the
  * calibration guide or the sensor lands here, in the order the queue received it. */
-static void runTrainerCommand(const TrainerCommand &command)
+static void runTrainerCommand(const trainer::Action &action)
 {
-    if (command.sessionStart)
+    switch (action.kind)
     {
+    case trainer::ActionKind::StartSession:
         startSessionNow();
-    }
-    if (command.sessionStop)
-    {
+        break;
+
+    case trainer::ActionKind::StopSession:
         stopSessionNow();
-    }
-    if (command.zero)
-    {
+        break;
+
+    case trainer::ActionKind::ZeroReference:
         zeroReference();
-    }
-    if (command.resetPeak)
+        break;
+
+    case trainer::ActionKind::ResetPeak:
     {
         trainer::Command reset;
         reset.kind = trainer::CommandKind::ResetPeak;
         reset.nowMs = millis();
         trainerSession.apply(reset, buildTrainingConfig());
-    }
-    if (command.setGoal && command.goalLevel != trainerSession.goalLevel())
-    {
-        trainer::Command goal;
-        goal.kind = trainer::CommandKind::SetGoal;
-        goal.value = command.goalLevel;
-        goal.nowMs = millis();
-        trainerSession.apply(goal, buildTrainingConfig());
+        break;
     }
 
-    /* The panel menu. The panel sets this flag itself; a client may set it too, which is
-     * how the menu is exercised without a finger on the glass. Both go through the same
-     * open, which refuses while a session runs. */
-    if (command.setMenu && command.menuOpen != menuOpen)
+    case trainer::ActionKind::SetGoal:
+        if (action.value != trainerSession.goalLevel())
+        {
+            trainer::Command goal;
+            goal.kind = trainer::CommandKind::SetGoal;
+            goal.value = action.value;
+            goal.nowMs = millis();
+            trainerSession.apply(goal, buildTrainingConfig());
+        }
+        break;
+
+    case trainer::ActionKind::SetMenu:
     {
-        if (command.menuOpen)
+        /* The panel sets this flag itself; a client may set it too, which is
+         * how the menu is exercised without a finger on the glass. Both go through the same
+         * open, which refuses while a session runs. */
+        const bool wanted = action.value != 0;
+        if (wanted != menuOpen)
         {
-            openMenu();
+            if (wanted)
+            {
+                openMenu();
+            }
+            else
+            {
+                closeMenu();
+            }
+            const bool nowOpen = menuOpen;
+            trainerStateService.update([nowOpen](TrainerState &state)
+                                       {
+                state.menuOpen = nowOpen;
+                return StateUpdateResult::CHANGED; },
+                                       TRAINER_DEVICE_ORIGIN);
         }
-        else
-        {
-            closeMenu();
-        }
-        const bool wanted = menuOpen;
-        trainerStateService.update([wanted](TrainerState &state)
-                                   {
-            state.menuOpen = wanted;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_DEVICE_ORIGIN);
+        break;
     }
 
-    if (command.menuPress >= 0)
-    {
-        if (command.menuPress == trainer::kMenuPressCapture)
+    case trainer::ActionKind::MenuPress:
+        if (action.value < 0)
+        {
+            break;
+        }
+        if (action.value == trainer::kMenuPressCapture)
         {
             captureCalibrationPoint();
         }
-        else if (command.menuPress == trainer::kMenuPressChip)
+        else if (action.value == trainer::kMenuPressChip)
         {
             pressMenuChip();
         }
-        else if (menuOpen && command.menuPress < trainer::kMenuRowCount)
+        else if (menuOpen && action.value < trainer::kMenuRowCount)
         {
-            applyMenuPress(command.menuPress, 0.0f);
+            applyMenuPress(action.value, 0.0f);
         }
+        break;
     }
 }
 
@@ -1686,11 +1585,10 @@ void trainerTask(void *pvParameters)
             printStatusLine();
         }
 
-        /* Commands from the network task, carried out here where the session, the
-         * menu and the sensor are owned. */
-        TrainerCommand queued = {};
-        while (trainerCommandQueue != nullptr &&
-               xQueueReceive(trainerCommandQueue, &queued, 0) == pdTRUE)
+        /* Commands from the network task, touch and console, carried out here where
+         * the session, the menu and the sensor are owned. */
+        trainer::Action queued;
+        while (commandInbox.take(queued))
         {
             runTrainerCommand(queued);
         }
@@ -1698,7 +1596,7 @@ void trainerTask(void *pvParameters)
         /* The sensor sleeps while nothing runs: no samples, no I2C traffic, and the panel shows
          * -- instead of a number nobody is measuring. A touch or a session wakes it. The guide
          * needs it awake for as long as it runs. */
-        if (calStep != trainer::kCalStepOff)
+        if (calibration.active())
         {
             calibrationSample();
         }
@@ -2020,9 +1918,13 @@ void setup()
     esp32sveltekit.getServer()->on("/rest/frame", HTTP_GET, esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
                                    {
         const String url = request->query();
-        const PanelCrop crop = display.copyFrameCrop(
-            queryInt(url, "x", 0), queryInt(url, "y", 0),
-            queryInt(url, "w", 64), queryInt(url, "h", 64), 240);
+        CropRequest cropRequest;
+        cropRequest.x = queryInt(url, "x", 0);
+        cropRequest.y = queryInt(url, "y", 0);
+        cropRequest.w = queryInt(url, "w", 64);
+        cropRequest.h = queryInt(url, "h", 64);
+        cropRequest.maxSide = 240;
+        const PanelCrop crop = display.crop(cropRequest);
         if (crop.pixels == nullptr)
         {
             return request->reply(crop.status, "text/plain", crop.error != nullptr ? crop.error : "crop failed");
@@ -2061,49 +1963,10 @@ void setup()
         esp32sveltekit.getSecurityManager()->wrapRequest(
             [](PsychicRequest *request)
             {
-                JsonDocument doc;
-                if (deserializeJson(doc, request->body()) != DeserializationError::Ok)
-                    return request->reply(400, "text/plain", "bad json");
-
-                party::Config next = partyService.config();
-                if (!doc["enabled"].isNull())
-                    next.enabled = doc["enabled"].as<bool>();
-
-                const char *mode = doc["mode"] | "";
-                if (mode[0] != '\0')
-                {
-                    if (strcmp(mode, "off") == 0)
-                        next.mode = party::Mode::Off;
-                    else if (strcmp(mode, "infra") == 0)
-                        next.mode = party::Mode::Infra;
-                    else if (strcmp(mode, "adhoc") == 0)
-                        next.mode = party::Mode::Adhoc;
-                    else
-                        return request->reply(400, "text/plain", "mode is off, infra or adhoc");
-                }
-
-                const char *partyName = doc["party"] | "";
-                if (partyName[0] != '\0')
-                    snprintf(next.name, sizeof next.name, "%s", partyName);
-                if (!doc["device"].isNull())
-                {
-                    const char *deviceName = doc["device"] | "";
-                    if (strlen(deviceName) >= sizeof next.device)
-                        return request->reply(400, "text/plain", "device name too long");
-                    snprintf(next.device, sizeof next.device, "%s", deviceName);
-                }
-                const char *secret = doc["secret"] | "";
-                if (secret[0] != '\0')
-                {
-                    if (strlen(secret) < 16 || strlen(secret) >= sizeof next.secret)
-                        return request->reply(400, "text/plain", "secret must be 16 to 63 characters");
-                    snprintf(next.secret, sizeof next.secret, "%s", secret);
-                }
-                if (next.enabled && next.mode != party::Mode::Off && strlen(next.secret) < 16)
-                    return request->reply(400, "text/plain", "party needs a shared secret");
-
-                if (!partyService.apply(next))
-                    return request->reply(400, "text/plain", "rejected");
+                const String body = request->body();
+                const char *error = nullptr;
+                if (!partyService.patchConfig(body.c_str(), &error))
+                    return request->reply(400, "text/plain", error != nullptr ? error : "rejected");
 
                 const esp_err_t sent = request->reply(200, "application/json", "{\"restart\":true}");
                 RestartService::restartNow();
@@ -2211,12 +2074,6 @@ void setup()
 
     lastValidSampleMs = millis();
     lastActivityMs = millis();
-
-    trainerCommandQueue = xQueueCreate(8, sizeof(TrainerCommand));
-    if (trainerCommandQueue == nullptr)
-    {
-        Serial.println("[trainer] no command queue");
-    }
 
     xTaskCreatePinnedToCore(trainerTask, "trainer", 8192, NULL, 3, &trainerTaskHandle, 1);
     xTaskCreatePinnedToCore(displayTask, "display", 4096, NULL, 2, &displayTaskHandle, 1);

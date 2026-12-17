@@ -67,7 +67,13 @@ inline void printStateLine(TrainerDisplay &display, const TrainerConsoleState &s
 
 inline void printFrameCrop(TrainerDisplay &display, int x, int y, int w, int h)
 {
-    const PanelCrop crop = display.copyFrameCrop(x, y, w, h, 120);
+    CropRequest request;
+    request.x = x;
+    request.y = y;
+    request.w = w;
+    request.h = h;
+    request.maxSide = 120;
+    const PanelCrop crop = display.crop(request);
     if (crop.pixels == nullptr)
     {
         Serial.printf("ERR %s\n", crop.error != nullptr ? crop.error : "crop failed");

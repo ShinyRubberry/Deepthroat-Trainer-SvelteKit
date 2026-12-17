@@ -1002,41 +1002,19 @@ void TrainerDisplay::drawCalibration(const TrainerScreen &screen)
     }
 }
 
-PanelCrop TrainerDisplay::copyFrameCrop(int x, int y, int w, int h, int maxSide)
+PanelCrop TrainerDisplay::crop(const CropRequest &request)
 {
     PanelCrop crop;
-    uint16_t *frame = frameBuffer();
-    if (frame == nullptr)
+    const uint16_t *frame = frameBuffer();
+    const CropPlan plan = planCrop(request, TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT, frame != nullptr);
+    if (!plan.ok())
     {
-        crop.error = "no panel";
+        crop.status = plan.status;
+        crop.error = plan.error;
         return crop;
     }
 
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (w < 1) w = 1;
-    if (h < 1) h = 1;
-    if (maxSide > 0)
-    {
-        if (w > maxSide) w = maxSide;
-        if (h > maxSide) h = maxSide;
-    }
-    if (x >= TRAINER_TFT_WIDTH || y >= TRAINER_TFT_HEIGHT)
-    {
-        crop.status = 400;
-        crop.error = "crop outside the panel";
-        return crop;
-    }
-    if (w > TRAINER_TFT_WIDTH - x) w = TRAINER_TFT_WIDTH - x;
-    if (h > TRAINER_TFT_HEIGHT - y) h = TRAINER_TFT_HEIGHT - y;
-    if (w < 1 || h < 1)
-    {
-        crop.status = 400;
-        crop.error = "crop outside the panel";
-        return crop;
-    }
-
-    const size_t bytes = (size_t)w * (size_t)h * 2u;
+    const size_t bytes = (size_t)plan.w * (size_t)plan.h * 2u;
     uint8_t *copy = (uint8_t *)malloc(bytes);
     if (copy == nullptr)
     {
@@ -1052,19 +1030,19 @@ PanelCrop TrainerDisplay::copyFrameCrop(int x, int y, int w, int h, int maxSide)
         crop.error = "display busy";
         return crop;
     }
-    for (int row = 0; row < h; ++row)
+    for (int row = 0; row < plan.h; ++row)
     {
-        memcpy(copy + (size_t)row * (size_t)w * 2u,
-               frame + (size_t)(y + row) * (size_t)TRAINER_TFT_WIDTH + (size_t)x,
-               (size_t)w * 2u);
+        memcpy(copy + (size_t)row * (size_t)plan.w * 2u,
+               frame + (size_t)(plan.y + row) * (size_t)TRAINER_TFT_WIDTH + (size_t)plan.x,
+               (size_t)plan.w * 2u);
     }
     unlockFrame();
 
     crop.pixels = copy;
-    crop.x = x;
-    crop.y = y;
-    crop.width = w;
-    crop.height = h;
+    crop.x = plan.x;
+    crop.y = plan.y;
+    crop.width = plan.w;
+    crop.height = plan.h;
     return crop;
 }
 

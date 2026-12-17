@@ -18,32 +18,6 @@ constexpr uint8_t kApChannel = 6;
 constexpr uint8_t kApMaxClients = 4;
 constexpr uint32_t kBrowseEveryMs = 15000;
 
-const char *modeName(Mode mode)
-{
-    switch (mode)
-    {
-    case Mode::Infra:
-        return "infra";
-    case Mode::Adhoc:
-        return "adhoc";
-    default:
-        return "off";
-    }
-}
-
-const char *kindName(uint8_t kind) { return kind == kKindReward ? "reward" : "push"; }
-
-Mode modeFromName(const char *name)
-{
-    if (name == nullptr)
-        return Mode::Off;
-    if (strcmp(name, "infra") == 0)
-        return Mode::Infra;
-    if (strcmp(name, "adhoc") == 0)
-        return Mode::Adhoc;
-    return Mode::Off;
-}
-
 } // namespace
 
 void TrainerParty::begin(const char *firmware)
@@ -294,11 +268,8 @@ void TrainerParty::sendPacket(const char *buf, size_t size)
     }
 
     Peer snapshot[kMaxPeers];
-    size_t count = 0;
     xSemaphoreTake(_lock, portMAX_DELAY);
-    for (size_t i = 0; i < kMaxPeers; ++i)
-        if (_peers[i].used && (beacon || _peers[i].replay.verified))
-            snapshot[count++] = _peers[i];
+    const size_t count = _core.targetPeers(beacon, snapshot, kMaxPeers);
     xSemaphoreGive(_lock);
     for (size_t i = 0; i < count; ++i)
     {
@@ -360,93 +331,39 @@ void TrainerParty::pollBeacon()
 bool TrainerParty::acceptPacket(JsonDocument &doc, const String &fromIp)
 {
     const bool beacon = doc["kind"].isNull();
-    const char *id = beacon ? (doc["id"] | "") : (doc["from"] | "");
-    const char *partyName = doc["party"] | "";
-    const char *session = doc["session"] | "";
-    const char *recipient = doc["recipient"] | "";
-    const uint32_t counter = doc["counter"] | 0u;
-    if (!id[0] || strlen(id) >= sizeof _id || strcmp(id, _id) == 0 ||
-        strcmp(partyName, _cfg.name) != 0 || strlen(session) != 32)
-        return false;
+    IncomingPacket packet;
+    packet.beacon = beacon;
+    packet.id = beacon ? (doc["id"] | "") : (doc["from"] | "");
+    packet.party = doc["party"] | "";
+    packet.session = doc["session"] | "";
+    packet.recipient = doc["recipient"] | "";
+    packet.counter = doc["counter"] | 0u;
+    packet.fromIp = fromIp.c_str();
 
-    bool accepted = false;
     xSemaphoreTake(_lock, portMAX_DELAY);
-    Peer *slot = nullptr;
-    for (size_t i = 0; i < kMaxPeers; ++i)
-        if (_peers[i].used && strcmp(_peers[i].id, id) == 0)
-        {
-            slot = &_peers[i];
-            break;
-        }
-    if (!slot && beacon)
-    {
-        for (size_t i = 0; i < kMaxPeers; ++i)
-            if (!_peers[i].used)
-            {
-                slot = &_peers[i];
-                *slot = Peer{};
-                slot->used = true;
-                snprintf(slot->id, sizeof slot->id, "%s", id);
-                break;
-            }
-    }
-    if (slot && slot->replay.discover(session))
-    {
-        if (recipient[0])
-            accepted = slot->replay.accept(session, recipient, _session, counter);
-        else if (beacon && !slot->replay.verified)
-            accepted = true; /* first contact: let the roster learn the name and host flag */
-        if (accepted)
-        {
-            snprintf(slot->ip, sizeof slot->ip, "%s", fromIp.c_str());
-            slot->lastSeenMs = millis();
-        }
-    }
+    const bool accepted = _core.accept(packet, _id, _cfg.name, _session, millis());
     xSemaphoreGive(_lock);
     return accepted;
 }
 
 void TrainerParty::addPeer(JsonDocument &doc, const String &fromIp)
 {
-    const char *id = doc["id"] | "";
-    const char *partyName = doc["party"] | "";
-    if (id[0] == '\0' || strcmp(id, _id) == 0)
-        return; /* our own beacon comes back on the broadcast address */
-    if (strcmp(partyName, _cfg.name) != 0)
-        return; /* another party in the same air, ignore it */
+    PeerInfo info;
+    info.id = doc["id"] | "";
+    info.party = doc["party"] | "";
+    info.name = doc["name"] | info.id;
+    info.fw = doc["fw"] | "";
+    info.ip = fromIp.c_str();
+    info.host = (doc["host"] | 0) == 1;
 
-    const bool claimsHost = (doc["host"] | 0) == 1;
-    if (claimsHost && strcmp(_role, "host") == 0 && _cfg.mode == Mode::Adhoc &&
-        strcmp(id, _id) < 0)
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    const AddPeerResult result = _core.addPeer(info, _id, _cfg.name, _role, _cfg.mode, millis());
+    xSemaphoreGive(_lock);
+    if (result == AddPeerResult::YieldToHost)
     {
         /* Two APs on one table. The lower id keeps it; the higher one restarts to join. */
         _yieldToHost = true;
-        return;
     }
-
-    xSemaphoreTake(_lock, portMAX_DELAY);
-    Peer *slot = nullptr;
-    for (size_t i = 0; i < kMaxPeers; ++i)
-    {
-        if (_peers[i].used && strcmp(_peers[i].id, id) == 0)
-        {
-            slot = &_peers[i];
-            break;
-        }
-        if (!_peers[i].used && slot == nullptr)
-            slot = &_peers[i];
-    }
-    if (slot != nullptr)
-    {
-        slot->used = true;
-        snprintf(slot->id, sizeof slot->id, "%s", id);
-        snprintf(slot->name, sizeof slot->name, "%s", (const char *)(doc["name"] | id));
-        snprintf(slot->fw, sizeof slot->fw, "%s", (const char *)(doc["fw"] | ""));
-        snprintf(slot->ip, sizeof slot->ip, "%s", fromIp.c_str());
-        slot->host = claimsHost;
-        slot->lastSeenMs = millis();
-    }
-    xSemaphoreGive(_lock);
 }
 
 void TrainerParty::pollBrowse()
@@ -472,13 +389,8 @@ void TrainerParty::pollBrowse()
 
 void TrainerParty::prunePeers()
 {
-    const uint32_t now = millis();
     xSemaphoreTake(_lock, portMAX_DELAY);
-    for (size_t i = 0; i < kMaxPeers; ++i)
-    {
-        if (_peers[i].used && (uint32_t)(now - _peers[i].lastSeenMs) > kPeerExpireMs)
-            _peers[i].used = false;
-    }
+    _core.prune(millis());
     xSemaphoreGive(_lock);
 }
 
@@ -521,6 +433,73 @@ bool TrainerParty::apply(const Config &next)
     return true;
 }
 
+bool TrainerParty::patchConfig(const char *json, const char **error)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json) != DeserializationError::Ok)
+    {
+        *error = "bad json";
+        return false;
+    }
+
+    Config next = config();
+    if (!doc["enabled"].isNull())
+        next.enabled = doc["enabled"].as<bool>();
+
+    const char *mode = doc["mode"] | "";
+    if (mode[0] != '\0')
+    {
+        if (strcmp(mode, "off") == 0)
+            next.mode = Mode::Off;
+        else if (strcmp(mode, "infra") == 0)
+            next.mode = Mode::Infra;
+        else if (strcmp(mode, "adhoc") == 0)
+            next.mode = Mode::Adhoc;
+        else
+        {
+            *error = "mode is off, infra or adhoc";
+            return false;
+        }
+    }
+
+    const char *partyName = doc["party"] | "";
+    if (partyName[0] != '\0')
+        snprintf(next.name, sizeof next.name, "%s", partyName);
+    if (!doc["device"].isNull())
+    {
+        const char *deviceName = doc["device"] | "";
+        if (strlen(deviceName) >= sizeof next.device)
+        {
+            *error = "device name too long";
+            return false;
+        }
+        snprintf(next.device, sizeof next.device, "%s", deviceName);
+    }
+    const char *secret = doc["secret"] | "";
+    if (secret[0] != '\0')
+    {
+        if (strlen(secret) < 16 || strlen(secret) >= sizeof next.secret)
+        {
+            *error = "secret must be 16 to 63 characters";
+            return false;
+        }
+        snprintf(next.secret, sizeof next.secret, "%s", secret);
+    }
+
+    const char *invalid = configError(next);
+    if (invalid != nullptr)
+    {
+        *error = invalid;
+        return false;
+    }
+    if (!apply(next))
+    {
+        *error = "rejected";
+        return false;
+    }
+    return true;
+}
+
 Config TrainerParty::config() {
     Config copy;
     xSemaphoreTake(_lock, portMAX_DELAY);
@@ -546,11 +525,8 @@ String TrainerParty::statusJson()
                                            : WiFi.localIP().toString();
     doc["mdns"] = _servicesUp;
 
-    size_t count = 0;
     xSemaphoreTake(_lock, portMAX_DELAY);
-    for (size_t i = 0; i < kMaxPeers; ++i)
-        if (_peers[i].used)
-            ++count;
+    const size_t count = _core.peerCount();
     xSemaphoreGive(_lock);
     doc["peers"] = count;
 
@@ -565,20 +541,21 @@ String TrainerParty::peersJson()
     JsonArray list = doc["peers"].to<JsonArray>();
     const uint32_t now = millis();
 
+    Peer peers[kMaxPeers];
     xSemaphoreTake(_lock, portMAX_DELAY);
-    for (size_t i = 0; i < kMaxPeers; ++i)
-    {
-        if (!_peers[i].used)
-            continue;
-        JsonObject item = list.add<JsonObject>();
-        item["id"] = _peers[i].id;
-        item["name"] = _peers[i].name;
-        item["ip"] = _peers[i].ip;
-        item["fw"] = _peers[i].fw;
-        item["host"] = _peers[i].host;
-        item["ageMs"] = (uint32_t)(now - _peers[i].lastSeenMs);
-    }
+    const size_t count = _core.usedPeers(peers, kMaxPeers);
     xSemaphoreGive(_lock);
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        JsonObject item = list.add<JsonObject>();
+        item["id"] = peers[i].id;
+        item["name"] = peers[i].name;
+        item["ip"] = peers[i].ip;
+        item["fw"] = peers[i].fw;
+        item["host"] = peers[i].host;
+        item["ageMs"] = (uint32_t)(now - peers[i].lastSeenMs);
+    }
 
     doc["count"] = list.size();
     String out;
@@ -588,38 +565,11 @@ String TrainerParty::peersJson()
 
 void TrainerParty::append(uint8_t kind, const char *name, const char *payload, bool outgoing)
 {
-    char nameCopy[sizeof(_events[0].name)] = "";
-    uint32_t seq = 0;
+    char nameCopy[kEventName] = "";
+    snprintf(nameCopy, sizeof nameCopy, "%s", name != nullptr ? name : "");
 
     xSemaphoreTake(_lock, portMAX_DELAY);
-    size_t slot = kMaxEvents;
-    size_t oldest = 0;
-    uint32_t oldestSeq = 0xFFFFFFFFu;
-    for (size_t i = 0; i < kMaxEvents; ++i)
-    {
-        if (_events[i].seq == 0)
-        {
-            slot = i;
-            break;
-        }
-        if (_events[i].seq < oldestSeq)
-        {
-            oldestSeq = _events[i].seq;
-            oldest = i;
-        }
-    }
-    if (slot == kMaxEvents)
-        slot = oldest; /* full: the oldest event is the one to lose */
-
-    Event &e = _events[slot];
-    e.seq = ++_seq;
-    e.ms = millis();
-    e.kind = kind;
-    snprintf(e.name, sizeof e.name, "%s", name != nullptr ? name : "");
-    snprintf(e.payload, sizeof e.payload, "%s", payload != nullptr ? payload : "{}");
-    e.sent = !outgoing;
-    seq = e.seq;
-    snprintf(nameCopy, sizeof nameCopy, "%s", e.name);
+    const uint32_t seq = _core.appendEvent(kind, name, payload, outgoing, millis());
     xSemaphoreGive(_lock);
 
     Serial.printf("party: #%u %s %s %s\n", (unsigned)seq, kindName(kind), nameCopy,
@@ -656,17 +606,8 @@ void TrainerParty::setGameMode(const char *mode)
 void TrainerParty::pumpEvents()
 {
     Event batch[4];
-    size_t count = 0;
-
     xSemaphoreTake(_lock, portMAX_DELAY);
-    for (size_t i = 0; i < kMaxEvents && count < 4; ++i)
-    {
-        if (_events[i].seq != 0 && !_events[i].sent)
-        {
-            batch[count++] = _events[i];
-            _events[i].sent = true;
-        }
-    }
+    const size_t count = _core.takeUnsent(batch, 4);
     xSemaphoreGive(_lock);
     if (count == 0)
         return;
@@ -748,12 +689,14 @@ String TrainerParty::eventsJson(uint32_t sinceSeq)
     JsonArray events = doc["events"].to<JsonArray>();
     uint32_t last = 0;
 
+    Event stored[kMaxEvents];
     xSemaphoreTake(_lock, portMAX_DELAY);
-    for (size_t i = 0; i < kMaxEvents; ++i)
+    const size_t count = _core.eventsSince(sinceSeq, stored, kMaxEvents);
+    xSemaphoreGive(_lock);
+
+    for (size_t i = 0; i < count; ++i)
     {
-        const Event &e = _events[i];
-        if (e.seq == 0 || e.seq <= sinceSeq)
-            continue;
+        const Event &e = stored[i];
         JsonDocument payload;
         if (deserializeJson(payload, e.payload) != DeserializationError::Ok)
             continue;
@@ -766,7 +709,6 @@ String TrainerParty::eventsJson(uint32_t sinceSeq)
         if (e.seq > last)
             last = e.seq;
     }
-    xSemaphoreGive(_lock);
 
     doc["last"] = last;
     String out;
