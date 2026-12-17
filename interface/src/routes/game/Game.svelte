@@ -514,7 +514,7 @@
 	<!-- The ladder: every level's band on the measuring range, which is the same range the
 	     ring shows. A glance here says whether the game is set up sanely. -->
 	<div class="rounded-box bg-base-100 mt-2 p-3">
-		<svg viewBox="0 0 {600} {26 + levelsInUse().length * 24}" class="w-full">
+		<svg viewBox="0 0 620 {26 + levelsInUse().length * 24}" class="w-full">
 			<line x1="40" y1="14" x2="580" y2="14" stroke="currentColor" stroke-opacity="0.3" />
 			{#each [0, 0.25, 0.5, 0.75, 1] as f}
 				<line

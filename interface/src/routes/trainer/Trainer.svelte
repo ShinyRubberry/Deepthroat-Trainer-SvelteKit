@@ -250,7 +250,7 @@
 		</svg>
 
 		<div class="w-full space-y-4">
-			<div class="stats stats-vertical shadow sm:stats-horizontal">
+			<div class="stats stats-vertical stats-stack shadow">
 				<div class="stat">
 					<div class="stat-title">Distance</div>
 					<div class="stat-value text-2xl">
