@@ -999,33 +999,6 @@ void TrainerDisplay::drawCalibration(const TrainerScreen &screen)
     }
 }
 
-void TrainerDisplay::panelTest(const char *tag)
-{
-    if (!_present)
-    {
-        Serial.printf("[pt] %s: panel not present\n", tag);
-        return;
-    }
-    Serial.printf("[pt] %s: red\n", tag);
-    _gfx->fillScreen(0xF800);
-    delay(1200);
-    Serial.printf("[pt] %s: bars\n", tag);
-    _gfx->fillScreen(0x0000);
-    const uint16_t bars[6] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x07FF, 0xFD20};
-    for (int i = 0; i < 6; i++)
-    {
-        _gfx->fillRect(0, i * 40, 466, 40, bars[i]);
-    }
-    _gfx->drawRect(0, 0, 466, 466, 0xFFFF);
-    _gfx->setTextColor(0xFFFF);
-    _gfx->setTextSize(5);
-    _gfx->setCursor(150, 220);
-    _gfx->print(tag);
-    delay(2000);
-    _valid = false;
-    Serial.printf("[pt] %s: done\n", tag);
-}
-
 PanelCrop TrainerDisplay::copyFrameCrop(int x, int y, int w, int h, int maxSide)
 {
     PanelCrop crop;

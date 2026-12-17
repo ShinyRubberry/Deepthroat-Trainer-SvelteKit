@@ -1893,14 +1893,6 @@ void displayTask(void *pvParameters)
 
         display.render(screen);
 
-        /* BRING-UP (temporary): the same pattern from inside the display task, which is
-         * where every real frame is drawn. */
-        static uint32_t taskFrames = 0;
-        if (++taskFrames == 40)
-        {
-            display.panelTest("TASK");
-        }
-
         vTaskDelayUntil(&lastWake, period);
     }
 }
@@ -1933,7 +1925,6 @@ void setup()
     i2cBusScan();
 
     display.begin();
-    display.panelTest("SETUP");
 
     Wire.setClock(TRAINER_I2C_SPEED);
     sensor.begin(Wire);

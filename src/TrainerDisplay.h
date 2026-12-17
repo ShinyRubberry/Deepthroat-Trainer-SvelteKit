@@ -149,10 +149,6 @@ public:
      * the span passes 180 degrees, so a long sweep is drawn in pieces. */
     void fillArcSafe(float start, float end, uint16_t color);
 
-    /* BRING-UP (temporary): paints a known pattern so a blank panel can be blamed on the
-     * panel path or on the trainer state, not guessed at. Remove with the port. */
-    void panelTest(const char *tag);
-
     /* Repaints everything on the next render() call. Needed after a unit change
      * or a session reset, when the whole layout shifts. */
     void invalidate() { _valid = false; }

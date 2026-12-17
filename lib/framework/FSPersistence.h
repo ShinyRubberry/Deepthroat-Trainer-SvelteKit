@@ -44,7 +44,10 @@ public:
 
         if (!settingsFile && _fs->exists(_filePath))
         {
-            _readError = true;
+            if (!quarantineDamagedFile())
+            {
+                _readError = true;
+            }
             return;
         }
         if (settingsFile)
@@ -60,7 +63,10 @@ public:
             }
             settingsFile.close();
             // Preserve a damaged file for recovery rather than overwriting it with defaults.
-            _readError = true;
+            if (!quarantineDamagedFile())
+            {
+                _readError = true;
+            }
             return;
         }
 
@@ -137,6 +143,21 @@ private:
     update_handler_id_t _updateHandlerId;
     SemaphoreHandle_t _writeLock;
     bool _readError = false;
+
+    /* Keep a damaged file next to the original, then start again with defaults. Without
+     * this, _readError would block every future save while the UI still reports success. */
+    bool quarantineDamagedFile()
+    {
+        String backupPath = String(_filePath) + ".bad";
+        _fs->remove(backupPath);
+        if (!_fs->rename(_filePath, backupPath))
+        {
+            return false;
+        }
+        applyDefaults();
+        writeToFS();
+        return true;
+    }
 
     // We assume we have a _filePath with format "/directory1/directory2/filename"
     // We create a directory for each missing parent
