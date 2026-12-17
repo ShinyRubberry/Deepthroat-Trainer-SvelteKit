@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ModalComponent } from 'svelte-modals';
+	import { openModal } from '$lib/components/openModal';
 	import { onDestroy, onMount } from 'svelte';
 	import { socket } from '$lib/stores/socket';
 	import { modals } from 'svelte-modals';
@@ -178,7 +178,7 @@
 	}
 
 	function scanForNetworks() {
-		modals.open(ScanNetworks as unknown as ModalComponent<any>, {
+		openModal(ScanNetworks, {
 			storeNetwork: (ssid: string) => {
 				console.log('Storing network:', ssid);
 				modals.close();
@@ -188,7 +188,7 @@
 	}
 
 	function handleNewNetwork(ssid?: string) {
-		modals.open(EditNetwork as unknown as ModalComponent<any>, {
+		openModal(EditNetwork, {
 			title: 'Add network',
 			networkEditable: {
 				ssid: ssid || '',
@@ -208,7 +208,7 @@
 	}
 
 	function handleEdit(index: number) {
-		modals.open(EditNetwork as unknown as ModalComponent<any>, {
+		openModal(EditNetwork, {
 			title: 'Edit network',
 			networkEditable: $state.snapshot(wifiSettings.wifi_networks[index]), // Deep copy
 			onSaveNetwork: async (editedNetwork: KnownNetworkItem) => {
@@ -219,7 +219,7 @@
 	}
 
 	function confirmDelete(index: number) {
-		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
+		openModal(ConfirmDialog, {
 			title: 'Delete Network?',
 			message: `Are you sure you want to delete network \'${wifiSettings.wifi_networks[index].ssid}\'?`,
 			labels: {
@@ -235,7 +235,7 @@
 
 	function isNetworkListTooLong() {
 		if (wifiSettings.wifi_networks.length >= 5) {
-			modals.open(InfoDialog as unknown as ModalComponent<any>, {
+			openModal(InfoDialog, {
 				title: 'Reached Maximum Networks',
 				message:
 					'You have reached the maximum number of networks. Please delete one to add another.',

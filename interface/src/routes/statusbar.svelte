@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ModalComponent } from 'svelte-modals';
+	import { openModal } from '$lib/components/openModal';
 	import { page } from '$app/state';
 	import { telemetry } from '$lib/stores/telemetry';
 	import { modals } from 'svelte-modals';
@@ -25,7 +25,7 @@
 	}
 
 	function confirmSleep() {
-		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
+		openModal(ConfirmDialog, {
 			title: 'Confirm Power Down',
 			message: 'Are you sure you want to switch off the device?',
 			labels: {

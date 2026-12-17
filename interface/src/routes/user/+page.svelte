@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ModalComponent } from 'svelte-modals';
+	import { openModal } from '$lib/components/openModal';
 	import type { PageData } from './$types';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -106,7 +106,7 @@
 	function confirmDelete(index: number) {
 		const settings = securitySettings;
 		if (!settings) return;
-		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
+		openModal(ConfirmDialog, {
 			title: 'Confirm Delete User',
 			message:
 				'Are you sure you want to delete the user "' +
@@ -128,7 +128,7 @@
 	function handleEdit(index: number) {
 		const settings = securitySettings;
 		if (!settings) return;
-		modals.open(EditUser as unknown as ModalComponent<any>, {
+		openModal(EditUser, {
 			title: 'Edit User',
 			user: { ...settings.users[index] }, // Shallow Copy
 			onSaveUser: (editedUser: userSetting) => {
@@ -142,7 +142,7 @@
 	function handleNewUser() {
 		const settings = securitySettings;
 		if (!settings) return;
-		modals.open(EditUser as unknown as ModalComponent<any>, {
+		openModal(EditUser, {
 			title: 'Add User',
 			onSaveUser: (newUser: userSetting) => {
 				settings.users = [...settings.users, newUser];

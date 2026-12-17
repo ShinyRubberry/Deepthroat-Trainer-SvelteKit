@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ModalComponent } from 'svelte-modals';
+	import { openModal } from '$lib/components/openModal';
 	import { onDestroy, onMount } from 'svelte';
 	import { modals } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
@@ -64,7 +64,7 @@
 	}
 
 	function confirmRestart() {
-		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
+		openModal(ConfirmDialog, {
 			title: 'Confirm Restart',
 			message: 'Are you sure you want to restart the device?',
 			labels: {
@@ -88,7 +88,7 @@
 	}
 
 	function confirmReset() {
-		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
+		openModal(ConfirmDialog, {
 			title: 'Confirm Factory Reset',
 			message: 'Are you sure you want to reset the device to its factory defaults?',
 			labels: {
@@ -112,7 +112,7 @@
 	}
 
 	function confirmSleep() {
-		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
+		openModal(ConfirmDialog, {
 			title: 'Confirm Going to Sleep',
 			message: 'Are you sure you want to put the device into sleep?',
 			labels: {
