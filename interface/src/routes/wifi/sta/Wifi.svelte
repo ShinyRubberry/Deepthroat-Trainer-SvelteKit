@@ -180,7 +180,6 @@
 	function scanForNetworks() {
 		openModal(ScanNetworks, {
 			storeNetwork: (ssid: string) => {
-				console.log('Storing network:', ssid);
 				modals.close();
 				handleNewNetwork(ssid);
 			}

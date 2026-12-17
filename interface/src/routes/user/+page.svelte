@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { openModal } from '$lib/components/openModal';
 	import type { PageData } from './$types';
-	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { modals } from 'svelte-modals';
 	import { slide } from 'svelte/transition';

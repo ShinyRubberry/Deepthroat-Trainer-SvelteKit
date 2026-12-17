@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { untrack } from 'svelte';
-	import { onDestroy, onMount } from 'svelte';
 	import { socket } from '$lib/stores/socket';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';

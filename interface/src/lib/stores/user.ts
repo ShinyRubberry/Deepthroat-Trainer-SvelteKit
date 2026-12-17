@@ -22,7 +22,7 @@ let empty = {
 function createStore() {
 	const { subscribe, set } = writable(empty);
 
-	// retrieve store from sessionStorage / localStorage if available
+	// restore a saved login from localStorage if it is valid JSON
 	try {
 		const userdata = localStorage.getItem('user');
 		if (userdata) {
@@ -50,7 +50,6 @@ function createStore() {
 			localStorage.setItem('user', JSON.stringify(userdata));
 		},
 		invalidate: () => {
-			console.log('Log out user');
 			set(empty);
 			// remove localStorage "user"
 			localStorage.removeItem('user');
