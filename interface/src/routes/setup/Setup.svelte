@@ -67,10 +67,10 @@
 		trainer.loadSettings();
 		trainer.loadState();
 		loadShock();
-		const timer = setInterval(() => trainer.loadState(), 2000);
+		const unsubscribe = trainer.subscribe();
 		const shockTimer = setInterval(loadShock, 3000);
 		return () => {
-			clearInterval(timer);
+			unsubscribe();
 			clearInterval(shockTimer);
 		};
 	});

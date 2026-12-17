@@ -265,12 +265,13 @@
 		trainer.loadSettings();
 		trainer.loadState();
 		loadShock();
+		const unsubscribe = trainer.subscribe();
 		const timer = setInterval(() => {
-			trainer.loadState();
 			now = Date.now();
 		}, 1000);
 		const shockTimer = setInterval(loadShock, 2000);
 		return () => {
+			unsubscribe();
 			clearInterval(timer);
 			clearInterval(shockTimer);
 		};

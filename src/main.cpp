@@ -55,9 +55,10 @@
  * this project, plus spare. */
 #define NUMBER_OF_ENDPOINTS 64
 
-/* How often the browser is pushed a new state. The panel runs faster, at
- * TRAINER_DISPLAY_TASK_HZ, and reads the shared snapshot directly. */
-#define STATE_PUSH_INTERVAL_MS 200
+/* How often the browser is pushed a new state. The panel snapshot is rebuilt
+ * faster than that, so the display task always has a recent sample to draw. */
+#define STATE_PUSH_INTERVAL_MS 100
+#define SNAPSHOT_INTERVAL_MS 50
 
 /* A depth change smaller than this does not count as activity and is not worth
  * an event; without the threshold every sample would be a push. */
@@ -146,6 +147,7 @@ static float depthRawMm = 0.0f;
 static uint32_t lastValidSampleMs = 0;
 static uint32_t lastActivityMs = 0;
 static uint32_t lastStatePushMs = 0;
+static uint32_t lastSnapshotMs = 0;
 static char notice[96] = "";
 static uint32_t noticeSetMs = 0;
 
@@ -1586,11 +1588,14 @@ void trainerTask(void *pvParameters)
         }
 
         /* Commands from the network task, touch and console, carried out here where
-         * the session, the menu and the sensor are owned. */
+         * the session, the menu and the sensor are owned. A command forces a state
+         * push below so the UI sees the result without waiting for the interval. */
+        bool commandsRan = false;
         trainer::Action queued;
         while (commandInbox.take(queued))
         {
             runTrainerCommand(queued);
+            commandsRan = true;
         }
 
         /* The sensor sleeps while nothing runs: no samples, no I2C traffic, and the panel shows
@@ -1745,10 +1750,15 @@ void trainerTask(void *pvParameters)
             }
         }
 
-        if ((millis() - lastStatePushMs) >= STATE_PUSH_INTERVAL_MS)
+        const uint32_t publishNowMs = millis();
+        if (commandsRan || (publishNowMs - lastSnapshotMs) >= SNAPSHOT_INTERVAL_MS)
         {
-            lastStatePushMs = millis();
+            lastSnapshotMs = publishNowMs;
             buildSnapshot();
+        }
+        if (commandsRan || (publishNowMs - lastStatePushMs) >= STATE_PUSH_INTERVAL_MS)
+        {
+            lastStatePushMs = publishNowMs;
             publishState();
         }
 
