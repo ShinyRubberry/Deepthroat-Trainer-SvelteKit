@@ -88,14 +88,15 @@ static TrainerColours g_colours;
 
 void TrainerDisplay::setColours(const TrainerColours &colours)
 {
-    g_colours = colours;
-    /* Everything on the panel was drawn in the old palette, so none of it is valid any more.
-     * drawStatic() is exactly the reset this needs: it wipes the screen and empties every cache,
-     * so the next render() repaints the lot in the new colours. */
-    if (_gfx != nullptr)
+    /* Settings updates arrive on the network task; render() runs on the display task.
+     * The frame lock keeps the palette swap out of the middle of a compose. */
+    if (!lockFrame())
     {
-        drawStatic();
+        return;
     }
+    g_colours = colours;
+    _valid = false; /* the next render() repaints the whole frame in the new palette */
+    unlockFrame();
 }
 
 /* ------------------------------------------------------------------- panel -- */
@@ -174,14 +175,16 @@ bool TrainerDisplay::begin()
 void TrainerDisplay::setBrightness(uint8_t percent)
 {
     _brightness = (percent > 100) ? 100 : percent;
-    if (!_present)
+    if (!_present || !lockFrame())
     {
         return;
     }
     /* An AMOLED has no backlight to dim: 0x51 scales the emitted brightness. The
      * panel takes 0..255; percent maps onto the top of that range, because a lower
-     * ceiling makes the lowest setting grey instead of off. */
+     * ceiling makes the lowest setting grey instead of off. The frame lock serialises
+     * the QSPI command against a display task flush. */
     _panel->setBrightness((uint8_t)((uint32_t)_brightness * 255u / 100u));
+    unlockFrame();
 }
 
 /* ------------------------------------------------------------------ drawing -- */

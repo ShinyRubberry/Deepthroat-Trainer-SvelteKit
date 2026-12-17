@@ -7,7 +7,7 @@
 		type TrainerCommand,
 		type TrainerSettings
 	} from '$lib/trainer/client.svelte';
-	import { stopShocks } from '$lib/stopShocks';
+	import { ShockMonitor } from '$lib/shock.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Ladder from '~icons/tabler/list-numbers';
 	import Sliders from '~icons/tabler/adjustments-horizontal';
@@ -25,37 +25,8 @@
 		return trainer.saveSettings(patch);
 	}
 
-	interface ShockStatus {
-		enabled: boolean;
-		model: string;
-		id: number;
-		channel: number;
-		max_intensity: number;
-		max_duration_ms: number;
-		min_gap_ms: number;
-		pin: number;
-		ready: boolean;
-		active: boolean;
-		frames: number;
-		rejects: number;
-		last_reason: string;
-	}
-
-	let shock: ShockStatus = $state({
-		enabled: false,
-		model: 'petrainer',
-		id: 1,
-		channel: 0,
-		max_intensity: 30,
-		max_duration_ms: 2000,
-		min_gap_ms: 500,
-		pin: 2,
-		ready: false,
-		active: false,
-		frames: 0,
-		rejects: 0,
-		last_reason: ''
-	});
+	const shockMonitor = new ShockMonitor();
+	const shock = shockMonitor.state;
 
 	const MAX_LEVELS = 10;
 	const PRAISE_PICKS = ['GOOD GIRL', 'GOOD BOY', 'GOOD THING'];
@@ -245,13 +216,8 @@
 	let now = $state(Date.now());
 	const testArmed = $derived(now < testArmedUntil);
 
-	async function loadShock() {
-		try {
-			const response = await fetch('/rest/shock', { method: 'GET', headers: authHeader() });
-			if (response.ok) shock = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
+	function loadShock() {
+		return shockMonitor.load();
 	}
 
 	/* One shocker setting, written to the device and read back from /rest/shock. */
@@ -263,24 +229,19 @@
 	async function disableAllShocks() {
 		settings.shock_enabled = false;
 		saveSettings({ shock_enabled: false });
-		try {
-			await stopShocks(authHeader());
-			notifications.success('Stop requested; output disabled', 3000);
-		} catch (error) {
-			console.error('Error:', error);
-			notifications.error('The stop did not get through', 3000);
-		}
-		loadShock();
+		await shockMonitor.stop();
 	}
 
 	/* A test shot at the cap or 30 %, whichever is lower, for 300 ms. */
 	async function testFire() {
-		if (!testArmed) {
-			testArmedUntil = Date.now() + ARM_MS;
-			now = Date.now();
+		const clickedAt = Date.now();
+		if (!(clickedAt < testArmedUntil)) {
+			testArmedUntil = clickedAt + ARM_MS;
+			now = clickedAt;
 			return;
 		}
 		testArmedUntil = 0;
+		now = clickedAt;
 		try {
 			const response = await fetch('/rest/shock/fire', {
 				method: 'POST',

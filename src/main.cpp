@@ -2085,8 +2085,13 @@ void setup()
                 const char *partyName = doc["party"] | "";
                 if (partyName[0] != '\0')
                     snprintf(next.name, sizeof next.name, "%s", partyName);
-                const char *deviceName = doc["device"] | "";
-                snprintf(next.device, sizeof next.device, "%s", deviceName);
+                if (!doc["device"].isNull())
+                {
+                    const char *deviceName = doc["device"] | "";
+                    if (strlen(deviceName) >= sizeof next.device)
+                        return request->reply(400, "text/plain", "device name too long");
+                    snprintf(next.device, sizeof next.device, "%s", deviceName);
+                }
                 const char *secret = doc["secret"] | "";
                 if (secret[0] != '\0')
                 {

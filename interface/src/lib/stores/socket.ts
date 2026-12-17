@@ -65,13 +65,14 @@ function createWebSocket() {
 		let eventListeners = listeners.get(event);
 		if (!eventListeners) return;
 
-		if (!eventListeners.size) {
-			sendEvent('unsubscribe', event);
-		}
 		if (listener) {
-			eventListeners?.delete(listener);
-		} else {
+			eventListeners.delete(listener);
+		}
+		if (!listener || eventListeners.size === 0) {
 			listeners.delete(event);
+			if (!socketEvents.includes(event as SocketEvent)) {
+				sendEvent('unsubscribe', event);
+			}
 		}
 	}
 

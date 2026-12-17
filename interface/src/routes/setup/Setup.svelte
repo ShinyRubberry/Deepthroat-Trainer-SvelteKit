@@ -1,10 +1,7 @@
 <script lang="ts">
-	import { stopShocks } from '$lib/stopShocks';
 	import { onMount } from 'svelte';
-	import { notifications } from '$lib/components/toasts/notifications';
 	import {
 		trainer,
-		authHeaders as authHeader,
 		type TrainerCommand,
 		type TrainerSettings
 	} from '$lib/trainer/client.svelte';
@@ -12,6 +9,7 @@
 	import Ruler from '~icons/tabler/ruler-measure';
 	import Sparkles from '~icons/tabler/sparkles';
 	import Palette from '~icons/tabler/palette';
+	import { ShockMonitor } from '$lib/shock.svelte';
 	import Bolt from '~icons/tabler/bolt';
 
 	/* The panel's palette. The fallbacks are the same values the firmware ships with, so the page
@@ -51,57 +49,10 @@
 	/* The 433 MHz output as the firmware reports it. The full set of controls lives on the
 	 * Game page; this page shows the state and carries the same panic button, so the switch
 	 * can be turned off from wherever the operator happens to be. */
-	interface ShockStatus {
-		enabled: boolean;
-		model: string;
-		id: number;
-		channel: number;
-		max_intensity: number;
-		max_duration_ms: number;
-		min_gap_ms: number;
-		pin: number;
-		ready: boolean;
-		active: boolean;
-		frames: number;
-		rejects: number;
-		last_reason: string;
-	}
-
-	let shock: ShockStatus = $state({
-		enabled: false,
-		model: 'petrainer',
-		id: 1,
-		channel: 0,
-		max_intensity: 30,
-		max_duration_ms: 2000,
-		min_gap_ms: 500,
-		pin: 2,
-		ready: false,
-		active: false,
-		frames: 0,
-		rejects: 0,
-		last_reason: ''
-	});
-
-	async function loadShock() {
-		try {
-			const response = await fetch('/rest/shock', { method: 'GET', headers: authHeader() });
-			if (response.ok) shock = await response.json();
-		} catch (error) {
-			console.error('Error:', error);
-		}
-	}
-
-	async function disableAllShocks() {
-		try {
-			await stopShocks(authHeader());
-			notifications.success('Stop requested; output disabled', 3000);
-		} catch (error) {
-			console.error('Error:', error);
-			notifications.error('The stop did not get through', 3000);
-		}
-		loadShock();
-	}
+	const shockMonitor = new ShockMonitor();
+	const shock = shockMonitor.state;
+	const loadShock = () => shockMonitor.load();
+	const disableAllShocks = () => shockMonitor.stop();
 
 	/* Play one of the panel animations now, so it can be seen without doing a rep. */
 	function playEffect(kind: number) {

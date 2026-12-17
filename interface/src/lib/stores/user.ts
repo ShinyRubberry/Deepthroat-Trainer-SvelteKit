@@ -23,9 +23,17 @@ function createStore() {
 	const { subscribe, set } = writable(empty);
 
 	// retrieve store from sessionStorage / localStorage if available
-	const userdata = localStorage.getItem('user');
-	if (userdata) {
-		set(JSON.parse(userdata));
+	try {
+		const userdata = localStorage.getItem('user');
+		if (userdata) {
+			set(JSON.parse(userdata));
+		}
+	} catch {
+		try {
+			localStorage.removeItem('user');
+		} catch {
+			/* storage unavailable */
+		}
 	}
 
 	return {

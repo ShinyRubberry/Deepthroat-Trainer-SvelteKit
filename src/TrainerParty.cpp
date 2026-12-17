@@ -394,7 +394,9 @@ bool TrainerParty::acceptPacket(JsonDocument &doc, const String &fromIp)
     {
         if (recipient[0])
             accepted = slot->replay.accept(session, recipient, _session, counter);
-        if (accepted || (!slot->replay.verified && beacon && !recipient[0]))
+        else if (beacon && !slot->replay.verified)
+            accepted = true; /* first contact: let the roster learn the name and host flag */
+        if (accepted)
         {
             snprintf(slot->ip, sizeof slot->ip, "%s", fromIp.c_str());
             slot->lastSeenMs = millis();
