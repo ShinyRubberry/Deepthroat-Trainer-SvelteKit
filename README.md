@@ -300,7 +300,7 @@ configuration.
 
 | Gesture | Effect |
 | --- | --- |
-| Tap on the gauge (outside the burger button) | start a session. A tap during a session ends it and stores its totals |
+| Tap on the gauge | only the burger button acts (open menu → `PLAY` → `START` to start, `CANCEL` to stop); other taps are misses |
 | Tap the burger button | open the menu home: `SETTINGS` top, `PLAY` middle, X close icon bottom |
 | Tap `PLAY` | `MODE` toggles HOLD GOAL ↔ COUNT REPS, `LEVEL` opens the stepper (wraps through free play and 1–10), `START` starts a session and closes the menu |
 | Tap `CANCEL` (middle row during a session) | stops the session and returns to the gauge |

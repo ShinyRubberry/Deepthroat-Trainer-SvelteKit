@@ -105,8 +105,8 @@ bottom X close icon.
 
 ### Gauge (no menu page, `menu_page = 0`)
 
-- Tap anywhere outside the menu button starts/stops a session, as today. The menu
-  button takes priority.
+- Taps on the gauge outside the menu button are misses (they only wake the sensor
+  and display). Sessions start via the menu's PLAY -> START and stop via CANCEL.
 - Menu button tap toggles the menu, including while a session is active (the session
   keeps running behind the menu until cancelled; `CANCEL` on Home stops it).
 - Gauge content is re-spaced upward to keep the game view clear of the button band
@@ -135,9 +135,8 @@ bottom X close icon.
 - `MODE` tap toggles play mode in place (`HOLD GOAL` ↔ `COUNT REPS`), same settings
   write as the old PLAY row; stays on Play page; value updates immediately.
 - `LEVEL` tap opens Level page.
-- `START` starts a session through the same command path as tapping the gauge, then
-  closes the menu so the gauge shows the running session. (Gauge tap-anywhere
-  quick-start with the current options stays.)
+- `START` starts a session and closes the menu so the gauge shows the running
+  session; it is the only start path on the panel.
 - Values reflect live state/settings (`menuMode`, goal level/level count).
 - Session-active guard: MODE/LEVEL/START refuse with `PLAYING - <name> LOCKED` if a
   session was started externally while this page is open.

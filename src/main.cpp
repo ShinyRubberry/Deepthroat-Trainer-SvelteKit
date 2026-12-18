@@ -1602,20 +1602,12 @@ static void handleTouch()
         return; /* a tap that misses every control leaves the menu up */
     }
 
-    /* On the gauge the menu button takes priority; a tap anywhere else starts a session, and
-     * a tap during a session ends it. */
+    /* On the gauge only the burger button does anything: sessions start through the
+     * menu's PLAY -> START and end through the menu's CANCEL. A tap elsewhere on the
+     * gauge is a miss (it still wakes the sensor/display). */
     if (trainer::menuButtonHit(dx, dy))
     {
         pressMenuButton();
-        return;
-    }
-    if (trainerSession.active())
-    {
-        stopSession();
-    }
-    else
-    {
-        startSession();
     }
 }
 

@@ -680,7 +680,7 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
     }
     else if (!screen.sessionActive)
     {
-        snprintf(buffer, sizeof(buffer), "tap to start a session");
+        snprintf(buffer, sizeof(buffer), "open menu to start");
     }
     else if (screen.holdComplete)
     {
