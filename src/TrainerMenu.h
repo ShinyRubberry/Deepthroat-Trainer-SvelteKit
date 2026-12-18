@@ -229,6 +229,35 @@ inline bool menuActionAllowed(uint8_t page, int action)
     }
 }
 
+/* ---------------------------------------------------------------- rotation ---- */
+
+/* Map a physical panel point back into the logical UI coordinate system for a
+ * canvas software rotation in quarter turns clockwise (Arduino_GFX Canvas
+ * convention: 0 none, 1 = 90 CW, 2 = 180, 3 = 90 CCW). */
+inline void menuRotateTouch(uint8_t rotation, int16_t panelX, int16_t panelY, int16_t span,
+                            float *uiX, float *uiY)
+{
+    switch (rotation & 3u)
+    {
+    case 1:
+        *uiX = (float)panelY;
+        *uiY = (float)(span - 1 - panelX);
+        break;
+    case 2:
+        *uiX = (float)(span - 1 - panelX);
+        *uiY = (float)(span - 1 - panelY);
+        break;
+    case 3:
+        *uiX = (float)(span - 1 - panelY);
+        *uiY = (float)panelX;
+        break;
+    default:
+        *uiX = (float)panelX;
+        *uiY = (float)panelY;
+        break;
+    }
+}
+
 /* ---------------------------------------------------------------- gestures ---- */
 
 enum class SwipeDirection : int8_t

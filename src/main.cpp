@@ -1550,8 +1550,13 @@ static void handleTouch()
      * again rather than showing --. */
     sensor.resume();
 
-    const float dx = (float)touch.x() - (float)TRAINER_PANEL_CENTRE_X;
-    const float dy = (float)touch.y() - (float)TRAINER_PANEL_CENTRE_Y;
+    /* The UI is drawn in software-rotated canvas coordinates; map the physical
+     * panel touch back into that logical frame before hit-testing. */
+    float uiX = 0.0f;
+    float uiY = 0.0f;
+    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, touch.x(), touch.y(), TRAINER_TFT_WIDTH, &uiX, &uiY);
+    const float dx = uiX - (float)TRAINER_PANEL_CENTRE_X;
+    const float dy = uiY - (float)TRAINER_PANEL_CENTRE_Y;
 
     /* Swipes are optional shortcuts: right goes back one page (and cancels the calibration
      * guide); a page with several pages in the future can use left/right to turn them. The

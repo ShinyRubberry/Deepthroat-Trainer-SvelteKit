@@ -265,6 +265,21 @@ int main()
                    menuActionAllowed(kPageCalGuide, kMenuPressBack));
     expectTrue("cal guide refuses start", !menuActionAllowed(kPageCalGuide, kMenuPressPlayStart));
 
+    /* ---- software rotation touch mapping ---------------------------------- */
+    {
+        float ux = 0.0f, uy = 0.0f;
+        menuRotateTouch(0, 12, 34, 466, &ux, &uy);
+        expectTrue("rotation 0 leaves the point unchanged", ux == 12.0f && uy == 34.0f);
+        menuRotateTouch(3, 0, 0, 466, &ux, &uy);
+        expectTrue("rotation 3 maps physical top-left to UI top-right", ux == 465.0f && uy == 0.0f);
+        menuRotateTouch(3, 466 - 1, 0, 466, &ux, &uy);
+        expectTrue("rotation 3 maps physical top-right to UI bottom-right", ux == 465.0f && uy == 465.0f);
+        menuRotateTouch(3, 233, 232, 466, &ux, &uy);
+        expectTrue("rotation 3 maps the physical centre to the UI centre", ux == 233.0f && uy == 233.0f);
+        menuRotateTouch(1, 0, 0, 466, &ux, &uy);
+        expectTrue("rotation 1 is the opposite quarter turn", ux == 0.0f && uy == 465.0f);
+    }
+
     /* ---- swipe classifier -------------------------------------------------- */
     expectInt("a right swipe is recognised",
               (int)classifySwipe(50.0f, 0.0f, 300), (int)SwipeDirection::right);

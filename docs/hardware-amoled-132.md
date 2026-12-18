@@ -54,11 +54,16 @@ carries its own init table (sleep out, `SPIMODECTL 0x80`, `0x3A 0x55`, brightnes
 If a future unit stays dark with that table, the vendor sequence above is the
 fallback: it is the table that is known to run on this glass.
 
-The 8 GRAM columns right of the window (472..479) are outside the 466-px frame and
-power up green, showing as a green line on the right rim once the panel lights.
-`TrainerDisplay::begin()` clears that strip black once at init and resets the
-driver's cached window (`setRotation(0)`), so the next full-frame flush writes to
-columns 6..471 again rather than into the strip window.
+The GRAM columns outside the window (0..5 and 472..479) power up green and show as
+edge lines once the panel lights, and the visible window itself is green until the
+first frame arrives. `TrainerDisplay::begin()` clears both outside strips black,
+resets the driver's cached window (`setRotation(0)`), and pushes one black frame so
+the panel is blank from the first moment of boot.
+
+The board is mounted 90° clockwise from upright, so the UI canvas is software
+rotated 90° counter-clockwise (`TRAINER_PANEL_ROTATION 3` on the canvas; the CO5300
+itself does not rotate) and touch coordinates are mapped back with
+`menuRotateTouch()`.
 
 ## 4. Power
 

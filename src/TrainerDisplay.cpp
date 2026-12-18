@@ -9,6 +9,48 @@
 #include "fonts/FreeSansBold12pt7b.h"
 #include "fonts/FreeSansBold24pt7b.h"
 
+/* The library's CO5300 init table turns the panel on before anything has been
+ * written, so its uninitialised (green) GRAM flashes during boot. This subclass
+ * runs the same init but leaves display-on to begin(), after the GRAM strips are
+ * cleared and one black frame has been pushed. */
+class TrainerCO5300 : public Arduino_CO5300
+{
+public:
+    using Arduino_CO5300::Arduino_CO5300;
+
+protected:
+    void tftInit() override
+    {
+        if (_rst != GFX_NOT_DEFINED)
+        {
+            pinMode(_rst, OUTPUT);
+            digitalWrite(_rst, HIGH);
+            delay(10);
+            digitalWrite(_rst, LOW);
+            delay(CO5300_RST_DELAY);
+            digitalWrite(_rst, HIGH);
+            delay(CO5300_RST_DELAY);
+        }
+        else
+        {
+            _bus->sendCommand(CO5300_C_SWRESET);
+            delay(CO5300_RST_DELAY);
+        }
+
+        _bus->sendCommand(CO5300_C_SLPOUT);
+        delay(CO5300_SLPOUT_DELAY);
+        _bus->beginWrite();
+        _bus->writeC8D8(0xFE, 0x00);
+        _bus->writeC8D8(CO5300_W_SPIMODECTL, 0x80);
+        _bus->writeC8D8(CO5300_W_PIXFMT, 0x55);
+        _bus->writeC8D8(CO5300_W_WCTRLD1, 0x20);
+        _bus->writeC8D8(CO5300_W_WDBRIGHTNESSVALHBM, 0xFF);
+        _bus->writeC8D8(CO5300_W_WCE, 0x00);
+        _bus->endWrite();
+        invertDisplay(false);
+    }
+};
+
 /* ------------------------------------------------------------------ layout -- */
 
 /* The centre of the visible round window inside the framebuffer. It is a variable and not a
@@ -125,10 +167,10 @@ bool TrainerDisplay::begin()
      * is the library's CO5300 table (sleep out, SPIMODECTL 0x80, 16 bit/pixel,
      * brightness, display on) and needs no vendor translation: the vendor demo runs
      * a SH8601 driver against the same panel and the register set lines up. */
-    _panel = new Arduino_CO5300(_qspi, TRAINER_TFT_RST, 0 /* rotation */,
-                                TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT,
-                                TRAINER_TFT_COL_OFFSET, 0 /* row_offset1 */,
-                                0 /* col_offset2 */, 0 /* row_offset2 */);
+    _panel = new TrainerCO5300(_qspi, TRAINER_TFT_RST, 0 /* rotation */,
+                               TRAINER_TFT_WIDTH, TRAINER_TFT_HEIGHT,
+                               TRAINER_TFT_COL_OFFSET, 0 /* row_offset1 */,
+                               0 /* col_offset2 */, 0 /* row_offset2 */);
     _display = _panel;
     _gfx = _display;
     _present = _display->begin(TRAINER_QSPI_HZ);
@@ -138,23 +180,28 @@ bool TrainerDisplay::begin()
         return false;
     }
 
-    /* Clear the right-hand strip of GRAM columns the 466-wide window never addresses
-     * (6 + 466 = 472 .. 479). Uninitialised they power up green and show as a green
-     * line on the right rim once the panel is lit. The driver's cached window is
-     * invalidated afterwards, or the next flush would skip its CASET/PASET/RAMWR and
-     * write into the strip window instead of the visible frame. */
+    /* Clear the GRAM columns outside the 466-wide window: 0..5 and 472..479.
+     * Uninitialised they power up green and show as an edge line on the rim once
+     * the panel is lit. The driver's cached window is invalidated afterwards, or
+     * the next flush would skip its CASET/PASET/RAMWR and write into a strip window. */
     {
-        const int16_t stripStart = TRAINER_TFT_COL_OFFSET + TRAINER_TFT_WIDTH;
-        const int16_t stripWidth = TRAINER_TFT_GRAM_SIZE - stripStart;
-        _qspi->beginWrite();
-        _qspi->writeC8D16D16(0x2A, stripStart, TRAINER_TFT_GRAM_SIZE - 1); /* CASET */
-        _qspi->writeC8D16D16(0x2B, 0, TRAINER_TFT_GRAM_SIZE - 1);          /* PASET */
-        _qspi->writeCommand(0x2C);                                        /* RAMWR */
-        for (int i = 0; i < stripWidth * TRAINER_TFT_GRAM_SIZE; i++)
+        auto clearStrip = [&](int16_t first, int16_t last)
         {
-            _qspi->write16(0);
+            _qspi->beginWrite();
+            _qspi->writeC8D16D16(0x2A, first, last);                          /* CASET */
+            _qspi->writeC8D16D16(0x2B, 0, TRAINER_TFT_GRAM_SIZE - 1);          /* PASET */
+            _qspi->writeCommand(0x2C);                                        /* RAMWR */
+            for (int i = 0; i < (last - first + 1) * TRAINER_TFT_GRAM_SIZE; i++)
+            {
+                _qspi->write16(0);
+            }
+            _qspi->endWrite();
+        };
+        if (TRAINER_TFT_COL_OFFSET > 0)
+        {
+            clearStrip(0, TRAINER_TFT_COL_OFFSET - 1);
         }
-        _qspi->endWrite();
+        clearStrip(TRAINER_TFT_COL_OFFSET + TRAINER_TFT_WIDTH, TRAINER_TFT_GRAM_SIZE - 1);
         /* setRotation(0) resets the cached window so the next flush re-sends it
          * (setAddrWindow with the same box would be a no-op). */
         _display->setRotation(0);
@@ -170,6 +217,7 @@ bool TrainerDisplay::begin()
     if (_canvas != nullptr && _canvas->begin(GFX_SKIP_OUTPUT_BEGIN))
     {
         _gfx = _canvas;
+        _gfx->setRotation(TRAINER_PANEL_ROTATION);
         Serial.printf("[display] canvas %dx%d in PSRAM, %u kB, blitted to the panel\n",
                       (int)_canvas->width(), (int)_canvas->height(),
                       (unsigned)(TRAINER_TFT_WIDTH * TRAINER_TFT_HEIGHT * 2 / 1024));
@@ -189,6 +237,15 @@ bool TrainerDisplay::begin()
 
     _gfx->fillScreen(COL_BG);
     _gfx->setTextWrap(false);
+    /* Push one black frame while the panel is still off: the visible window's GRAM
+     * is uninitialised (green) until the first render, which would flash green
+     * during setup. Then turn the panel on and apply its brightness. */
+    if (_canvas != nullptr)
+    {
+        _gfx->flush();
+    }
+    _qspi->sendCommand(CO5300_C_DISPON);
+    delay(10);
     setBrightness(_brightness);
 
     Serial.printf("[display] %dx%d ready\n", (int)_gfx->width(), (int)_gfx->height());
@@ -835,12 +892,20 @@ void TrainerDisplay::drawCenteredFit(const GFXfont *font, uint8_t scale, int16_t
 
 float TrainerDisplay::touchDx(const TrainerScreen &screen) const
 {
-    return (float)screen.touchX - (float)CX;
+    float uiX = 0.0f;
+    float uiY = 0.0f;
+    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, screen.touchX, screen.touchY, TRAINER_TFT_WIDTH,
+                             &uiX, &uiY);
+    return uiX - (float)CX;
 }
 
 float TrainerDisplay::touchDy(const TrainerScreen &screen) const
 {
-    return (float)screen.touchY - (float)CY;
+    float uiX = 0.0f;
+    float uiY = 0.0f;
+    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, screen.touchX, screen.touchY, TRAINER_TFT_WIDTH,
+                             &uiX, &uiY);
+    return uiY - (float)CY;
 }
 
 bool TrainerDisplay::touchOn(const TrainerScreen &screen, int action) const
