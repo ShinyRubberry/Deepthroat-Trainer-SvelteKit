@@ -467,7 +467,7 @@
 			</label>
 			<div class="label">
 				Touch: {trainerState.touch_present ? 'present' : 'not found'}, {trainerState.touch_presses} presses.
-				A tap starts or stops a session, a long press sets the zero reference.
+				A tap on the gauge starts or stops a session, the burger button opens the menu; swipe right goes back.
 			</div>
 		</div>
 	</div>

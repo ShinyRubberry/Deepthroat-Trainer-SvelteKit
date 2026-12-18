@@ -2,9 +2,10 @@
 """Check the panel menu over REST, on the device, without a finger.
 
 The menu is driven from the glass, and the glass is on Basti's desk, so the menu's own
-commands are reachable over HTTP: `menu_open` is published and may be set, and `menu_press`
-takes a row index. Both go through the same open and the same row handler a tap goes through,
-which is what makes this a test of the feature rather than of a parallel one.
+commands are reachable over HTTP: `menu_open` is published and may be set, `menu_page` is
+published, and `menu_press` takes a named action id. They go through the same open, page and
+action handlers a tap goes through, which is what makes this a test of the feature rather than
+of a parallel one.
 
     python3 scripts/menu-check.py                      # 192.168.2.248, admin/admin
     python3 scripts/menu-check.py --device http://x --user u --password p
@@ -65,11 +66,26 @@ def main():
     def post(body):
         return call("/rest/trainerState", body)
 
+    # Named actions, as TrainerMenu.h defines them.
+    HOME_PLAY, HOME_SETTINGS, HOME_CLOSE = 0, 1, 2
+    PLAY_MODE, PLAY_LEVEL, PLAY_START = 3, 4, 5
+    BACK, LEVEL_MINUS, LEVEL_PLUS = 6, 7, 8
+    CAL_CAPTURE, MENU_BUTTON = 9, 10
+    SETTINGS_WIFI, SETTINGS_CALIBRATION = 11, 12
+    CAL_SET_ZERO, CAL_FULL = 13, 14
+
+    def press(action, settle=True):
+        post({"menu_press": action})
+        if settle:
+            time.sleep(args.settle)
+        return state()
+
     st = state()
-    check("the menu fields are in the state", all(k in st for k in ("menu_open", "menu_locked", "menu_press")),
-          f"open={st.get('menu_open')} locked={st.get('menu_locked')} press={st.get('menu_press')}")
+    check("the menu fields are in the state",
+          all(k in st for k in ("menu_open", "menu_press", "menu_page")),
+          f"open={st.get('menu_open')} page={st.get('menu_page')} press={st.get('menu_press')}")
     check("the menu starts closed", st.get("menu_open") is False)
-    check("with nothing running it is not locked", st.get("menu_locked") is False)
+    check("the gauge is page 0", st.get("menu_page") == 0)
 
     mode0, level0 = settings()["play_mode"], st["goal_level"]
     print(f"\nbefore: play_mode={mode0}, goal_level={level0}")
@@ -78,53 +94,110 @@ def main():
         post({"menu_open": True})
         time.sleep(args.settle)
         st = state()
-        check("the menu opens", st.get("menu_open") is True)
+        check("the menu opens on the home page", st.get("menu_open") is True and st.get("menu_page") == 1,
+              f"page={st.get('menu_page')}")
         check("the panel keeps drawing while it is up", st["display_frames"] > frames,
               f"{frames} -> {st['display_frames']}")
 
-        post({"menu_press": 0})
-        time.sleep(args.settle)
+        st = press(HOME_PLAY)
+        check("PLAY opens the play page", st.get("menu_open") is True and st.get("menu_page") == 2,
+              f"page={st.get('menu_page')}")
+        check("the press was consumed", st.get("menu_press") == -1)
+
         mode1 = settings()["play_mode"]
-        check("the PLAY row switched the play mode", mode1 != mode0, f"{mode0} -> {mode1}")
-        check("the press was consumed", state().get("menu_press") == -1)
-        check("the menu stays up after a row press", state().get("menu_open") is True)
+        st = press(PLAY_MODE)
+        check("MODE switched the play mode", settings()["play_mode"] != mode0, f"{mode0} -> {settings()['play_mode']}")
+        check("the play page stays up after MODE", st.get("menu_page") == 2, f"page={st.get('menu_page')}")
 
-        level1 = state()["goal_level"]
-        post({"menu_press": 1})
-        time.sleep(args.settle)
-        level2 = state()["goal_level"]
-        check("the LEVEL row stepped the level", level2 != level1, f"{level1} -> {level2}")
+        st = press(PLAY_LEVEL)
+        check("LEVEL opens the level page", st.get("menu_page") == 3, f"page={st.get('menu_page')}")
+        level1 = st["goal_level"]
+        st = press(LEVEL_PLUS)
+        check("the level stepped up", st["goal_level"] != level1, f"{level1} -> {st['goal_level']}")
+        level2 = st["goal_level"]
+        st = press(LEVEL_MINUS)
+        check("the level stepped back", st["goal_level"] != level2, f"{level2} -> {st['goal_level']}")
 
-        post({"menu_press": 2})
-        time.sleep(args.settle)
-        check("the CLOSE row closed the menu", state().get("menu_open") is False)
+        st = press(BACK)
+        check("BACK returns to the play page", st.get("menu_page") == 2, f"page={st.get('menu_page')}")
+        st = press(BACK)
+        check("BACK returns to the home page", st.get("menu_page") == 1, f"page={st.get('menu_page')}")
+
+        st = press(HOME_SETTINGS)
+        check("SETTINGS opens the settings page", st.get("menu_page") == 4, f"page={st.get('menu_page')}")
+        st = press(SETTINGS_WIFI)
+        check("WI-FI opens the wifi page", st.get("menu_page") == 5, f"page={st.get('menu_page')}")
+        st = press(BACK)
+        check("wifi BACK returns to settings", st.get("menu_page") == 4, f"page={st.get('menu_page')}")
+        st = press(SETTINGS_CALIBRATION)
+        check("CALIBRATE opens the choice page", st.get("menu_page") == 6, f"page={st.get('menu_page')}")
+        st = press(CAL_FULL)
+        check("the calibration guide opens", st.get("menu_page") == 7 and st.get("cal_step", 0) != 0,
+              f"page={st.get('menu_page')} cal_step={st.get('cal_step')}")
+        st = press(BACK)
+        check("guide BACK cancels to the choice page",
+              st.get("menu_page") == 6 and st.get("cal_step") == 0,
+              f"page={st.get('menu_page')} cal_step={st.get('cal_step')}")
+        st = press(BACK)
+        check("choice BACK returns to settings", st.get("menu_page") == 4, f"page={st.get('menu_page')}")
+        st = press(BACK)
+        check("settings BACK returns home", st.get("menu_page") == 1, f"page={st.get('menu_page')}")
+        st = press(HOME_CLOSE)
+        check("CLOSE leaves the menu", st.get("menu_open") is False and st.get("menu_page") == 0,
+              f"page={st.get('menu_page')}")
 
         mode2 = settings()["play_mode"]
-        post({"menu_press": 0})
+        post({"menu_press": HOME_PLAY})
         time.sleep(args.settle)
-        check("a row press with no menu open does nothing", settings()["play_mode"] == mode2,
+        st = state()
+        check("a press with no menu open does nothing",
+              settings()["play_mode"] == mode2 and st.get("menu_page") == 0,
               f"play_mode still {mode2}")
 
-        print("\n--- the lock: a play is running ---")
+        post({"menu_press": MENU_BUTTON})
+        time.sleep(args.settle)
+        check("the menu button opens the menu from the gauge",
+              state().get("menu_open") is True and state().get("menu_page") == 1)
+
+        post({"menu_press": CAL_CAPTURE})
+        time.sleep(args.settle)
+        check("capture on home is ignored", state().get("menu_page") == 1 and state().get("cal_step") == 0)
+
+        post({"menu_open": False})
+        time.sleep(args.settle)
+        check("menu_open false closes it", state().get("menu_open") is False)
+
+        print("\n--- during a play: the menu opens and offers CANCEL ---")
         post({"session_start": True})
         time.sleep(args.settle + 1)
         st = state()
         check("the session started", st.get("session_active") is True)
-        check("the menu reports itself locked", st.get("menu_locked") is True)
 
         post({"menu_open": True})
         time.sleep(args.settle)
-        check("the menu refuses to open during a play", state().get("menu_open") is False)
+        st = state()
+        check("the menu opens during a play", st.get("menu_open") is True and st.get("menu_page") == 1,
+              f"page={st.get('menu_page')}")
+
+        st = press(HOME_SETTINGS)
+        check("SETTINGS opens during a play", st.get("menu_page") == 4, f"page={st.get('menu_page')}")
+        st = press(SETTINGS_WIFI)
+        check("WI-FI opens during a play", st.get("menu_page") == 5, f"page={st.get('menu_page')}")
+        press(BACK)
+        st = press(SETTINGS_CALIBRATION)
+        check("CALIBRATE is refused during a play",
+              st.get("menu_page") == 4 and st.get("cal_step") == 0,
+              f"page={st.get('menu_page')} cal_step={st.get('cal_step')}")
+        st = press(BACK)
+        check("BACK returns to home during a play", st.get("menu_page") == 1, f"page={st.get('menu_page')}")
 
         mode3, level3 = settings()["play_mode"], state()["goal_level"]
-        post({"menu_press": 0})
-        time.sleep(args.settle)
-        post({"menu_press": 1})
-        time.sleep(args.settle)
-        check("the play mode cannot change during a play", settings()["play_mode"] == mode3,
-              f"{mode3} -> {settings()['play_mode']}")
-        check("the level cannot change during a play", state()["goal_level"] == level3,
-              f"{level3} -> {state()['goal_level']}")
+        st = press(HOME_PLAY)
+        check("the middle row cancels the game",
+              state().get("session_active") is False and st.get("menu_open") is False and st.get("menu_page") == 0,
+              f"session={state().get('session_active')} page={st.get('menu_page')}")
+        check("cancelling leaves play mode and level alone",
+              settings()["play_mode"] == mode3 and state()["goal_level"] == level3)
     finally:
         if state().get("session_active"):
             post({"session_stop": True})
@@ -135,11 +208,10 @@ def main():
 
     st = state()
     check("the session was stopped again", st.get("session_active") is False)
-    check("the menu unlocks when the play ends", st.get("menu_locked") is False)
     post({"menu_open": True})
     time.sleep(args.settle)
     check("and it opens again", state().get("menu_open") is True)
-    post({"menu_press": 2})
+    post({"menu_press": HOME_CLOSE})
     time.sleep(args.settle)
 
     check("the device is left as it was found",

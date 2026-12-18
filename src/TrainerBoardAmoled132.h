@@ -34,6 +34,11 @@
 #define TRAINER_PANEL_CENTRE_X 233
 #define TRAINER_PANEL_CENTRE_Y 233
 
+/* Software UI rotation in quarter turns clockwise (0..3). The board is mounted
+ * 90 degrees clockwise from upright, so the UI is drawn rotated 90 degrees
+ * counter-clockwise (3) to read upright in the mount; touch is mapped back. */
+#define TRAINER_PANEL_ROTATION 3
+
 /* QSPI: command and pixels share these four data lines. */
 #define TRAINER_QSPI_CS 10
 #define TRAINER_QSPI_SCK 11
@@ -45,8 +50,9 @@
 #define TRAINER_TFT_TE 9  /* tearing-effect line, not used by the driver */
 #define TRAINER_QSPI_HZ 40000000
 
-/* The panel's column offset inside its GRAM. */
+/* The panel's column offset inside its 480x480 GRAM. */
 #define TRAINER_TFT_COL_OFFSET 6
+#define TRAINER_TFT_GRAM_SIZE 480
 
 /* No backlight pin on this board. -1 means "the panel sets its own brightness". */
 #define TRAINER_TFT_BL (-1)
@@ -73,8 +79,6 @@
 #define TRAINER_TOUCH_RST 7
 #define TRAINER_TOUCH_IRQ 6
 
-#define TRAINER_TOUCH_TAP_MS 600
-#define TRAINER_TOUCH_LONGPRESS_MS 1500
 #define TRAINER_TOUCH_POLL_MS 50
 #define TRAINER_TOUCH_FAIL_LIMIT 4
 

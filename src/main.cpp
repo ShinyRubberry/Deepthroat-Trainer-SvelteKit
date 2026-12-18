@@ -46,6 +46,7 @@
 #include "TrainerCalibration.h"
 #include "TrainerCommands.h"
 #include "TrainerScreenBuilder.h"
+#include "TrainerMenu.h"
 #include "trainer_math.h"
 
 #define SERIAL_BAUD_RATE 115200
@@ -239,16 +240,18 @@ static int queryInt(const String &query, const char *key, int fallback)
 
 static void openMenu();
 static void closeMenu();
-static void pressMenuChip();
-static void applyMenuPress(int row, float dx);
+static void pressMenuButton();
+static void applyMenuAction(int action);
 static void refuseWhilePlaying(const char *what);
+static void setMenuNotice(const char *text);
+static bool menuIsOpen();
 
-/* The panel menu. Its open flag is published in the state, so a client can see what the
- * glass is doing and can drive the same code path a finger uses - which is how the menu is
- * tested without a person standing at the board. The notice is the answer a refused tap
- * gets; the panel shows it for a couple of seconds. */
+/* The panel menu. Its open flag and current page are published in the state, so a client
+ * can see what the glass is doing and can drive the same code path a finger uses - which is
+ * how the menu is tested without a person standing at the board. The notice is the answer a
+ * refused tap or a result gets; the panel shows it for a couple of seconds. */
 #define TRAINER_PANEL_ORIGIN "trainerPanel"
-static bool menuOpen = false;
+static uint8_t menuPage = trainer::kPageGauge;
 static char menuNotice[28] = "";
 static uint32_t menuNoticeMs = 0;
 
@@ -281,6 +284,12 @@ static void setNotice(const char *text)
      * task) and from the command handler (network task) and read by both as well. */
     snprintf(notice, sizeof(notice), "%s", (text != nullptr) ? text : "");
     noticeSetMs = millis();
+}
+
+static void setMenuNotice(const char *text)
+{
+    snprintf(menuNotice, sizeof(menuNotice), "%s", (text != nullptr) ? text : "");
+    menuNoticeMs = millis();
 }
 
 static void refreshSettings(bool invalidateDisplay)
@@ -715,6 +724,7 @@ static void zeroReference()
     if (!sensor.present() || !trainer::rangeIsUsable(sensor.rangeMm()))
     {
         setNotice("zero needs a valid distance");
+        setMenuNotice("zero needs a valid distance");
         esp32sveltekit.getNotificationService()->pushNotification("No usable distance to zero at", PUSHWARNING);
         return;
     }
@@ -734,6 +744,7 @@ static void zeroReference()
     char buffer[64];
     snprintf(buffer, sizeof(buffer), "zero set at %d mm", (int)lroundf(sensor.rangeMm()));
     setNotice(buffer);
+    setMenuNotice(buffer);
     esp32sveltekit.getNotificationService()->pushNotification(buffer, PUSHINFO);
     Serial.printf("[trainer] %s (calibration %d mm)\n", buffer, (int)lroundf(calibration));
 }
@@ -838,13 +849,13 @@ static void startPanelEffect(uint8_t kind, uint16_t count, const char *text)
 
 static void buildSnapshot()
 {
-    /* A play that is running owns the glass. The menu closes itself the moment a set
-     * starts, whichever way it was started - a tap on the panel, the web interface, or a
-     * level that climbed into the next one. */
-    if (menuOpen && trainerSession.active())
+    /* The calibration guide owns the panel while it runs; a session started externally
+     * still closes it (cancelling the guide) so the game is not blocked. The ordinary
+     * menu stays usable during a play: its middle row becomes CANCEL. */
+    if (calibration.active() && trainerSession.active())
     {
         closeMenu();
-        setNotice("menu closed - a play is running");
+        setNotice("calibration cancelled - a play is running");
     }
 
     const trainer::SessionView &view = trainerSession.view();
@@ -857,14 +868,43 @@ static void buildSnapshot()
     in.sensorOk = sensor.present();
     in.batteryKnown = true; /* readBatteryVolts() always returns a value; on USB it is the charging voltage */
     in.batteryV = readBatteryVolts();
-    in.menuOpen = menuOpen;
+    in.menuOpen = menuIsOpen();
+    in.menuPage = menuPage;
     in.menuNotice = menuNotice;
     in.menuNoticeMs = menuNoticeMs;
+    in.touchPressed = touch.pressed();
+    in.touchX = touch.x();
+    in.touchY = touch.y();
     in.calStep = (uint8_t)calibration.step();
     in.calRangeMm = calibration.rangeMm();
     in.calZeroMm = calibration.zeroMm();
     in.calFullMm = calibration.fullMm();
     in.calStable = calibration.stable();
+
+    /* The Wi-Fi reference page reads the live radio state; the gauge no longer carries a
+     * footer. */
+    char wifiSsid[33] = "";
+    char wifiIp[16] = "";
+    if (WiFi.status() == WL_CONNECTED)
+    {
+        in.wifiConnected = true;
+        in.wifiAp = false;
+        snprintf(wifiSsid, sizeof(wifiSsid), "%s", WiFi.SSID().c_str());
+        snprintf(wifiIp, sizeof(wifiIp), "%s", WiFi.localIP().toString().c_str());
+        in.wifiRssi = (int16_t)WiFi.RSSI();
+    }
+    else
+    {
+        in.wifiConnected = false;
+        in.wifiAp = (WiFi.getMode() & WIFI_MODE_AP) != 0;
+        if (in.wifiAp)
+        {
+            snprintf(wifiSsid, sizeof(wifiSsid), "%s", WiFi.softAPSSID().c_str());
+            snprintf(wifiIp, sizeof(wifiIp), "%s", WiFi.softAPIP().toString().c_str());
+        }
+    }
+    in.wifiSsid = wifiSsid;
+    in.wifiIp = wifiIp;
 
     /* A panel animation in flight. Its start time lives in the state, so it survives
      * this snapshot being rebuilt ten times a second and ends on its own clock. */
@@ -876,24 +916,6 @@ static void buildSnapshot()
         in.fxCount = state.fxCount;
         snprintf(fxText, sizeof(fxText), "%s", state.fxText); });
     in.fxText = fxText;
-
-    /* The footer is one short line; the panel has room for about 28 characters
-     * at this size. The signal strength earns its place there: a weak link is the
-     * usual reason this device is hard to reach. */
-    char footer[40];
-    if (!sensor.present())
-    {
-        snprintf(footer, sizeof(footer), "no sensor on I2C");
-    }
-    else if (WiFi.status() == WL_CONNECTED)
-    {
-        snprintf(footer, sizeof(footer), "%s %ddBm", WiFi.localIP().toString().c_str(), WiFi.RSSI());
-    }
-    else
-    {
-        snprintf(footer, sizeof(footer), "AP %s", WiFi.softAPIP().toString().c_str());
-    }
-    in.footer = footer;
 
     const TrainerScreen screen = trainer::buildScreen(in, view);
     portENTER_CRITICAL(&snapshotMux);
@@ -1090,11 +1112,11 @@ static void publishState()
         if (fabsf(state.sessionDeepSeconds - view.deepSeconds) >= 0.2f) { state.sessionDeepSeconds = view.deepSeconds; changed = true; }
         if (state.sessionHolds != view.holds) { state.sessionHolds = view.holds; changed = true; }
         if (state.playMode != cfg().play_mode) { state.playMode = cfg().play_mode; changed = true; }
-        /* The menu's own view: whether it is up, and whether a set is running that makes it
-         * refuse. Both are published so the glass can be read from the web interface. */
-        if (state.menuOpen != menuOpen) { state.menuOpen = menuOpen; changed = true; }
-        const bool menuLocked = !trainer::menuUsable(sessionActive);
-        if (state.menuLocked != menuLocked) { state.menuLocked = menuLocked; changed = true; }
+        /* The menu's own view: whether it is up, which page is showing, and whether a set is
+         * running that makes it refuse. Published so the glass can be read from the web. */
+        const bool open = menuIsOpen();
+        if (state.menuOpen != open) { state.menuOpen = open; changed = true; }
+        if (state.menuPage != menuPage) { state.menuPage = menuPage; changed = true; }
         if (state.repTarget != cfg().reps_target) { state.repTarget = cfg().reps_target; changed = true; }
         if (state.repCount != view.repCount) { state.repCount = view.repCount; changed = true; }
         if (state.repArmed != view.repArmed) { state.repArmed = view.repArmed; changed = true; }
@@ -1151,11 +1173,16 @@ static void publishState()
  * opens them, and the long press that zeros the depth scale. All of it decides what the set
  * counts, so all of it is fixed for the length of a set - changing the goal or the zero under
  * a running play makes the numbers meaningless, and the zero silently moves every reading. */
+static bool menuIsOpen()
+{
+    return menuPage != trainer::kPageGauge;
+}
+
 static void refuseWhilePlaying(const char *what)
 {
-    snprintf(menuNotice, sizeof(menuNotice), "PLAYING - %s LOCKED", what);
-    menuNoticeMs = millis();
-    char buffer[64];
+    char buffer[28];
+    snprintf(buffer, sizeof(buffer), "PLAYING - %s LOCKED", what);
+    setMenuNotice(buffer);
     snprintf(buffer, sizeof(buffer), "%s locked while a play is running", what);
     setNotice(buffer);
     Serial.printf("[menu] refused: a session is running (%s)\n", what);
@@ -1163,106 +1190,246 @@ static void refuseWhilePlaying(const char *what)
 
 static void closeMenu()
 {
-    /* Nothing to repaint by hand: the display draws the menu only while the snapshot says
-     * it is open, and it repaints the whole frame when that flag goes away. */
-    menuOpen = false;
-}
-
-/* What the menu chip does, for a finger and for a client that drives it: leave the calibration
- * guide if it is up, otherwise toggle the menu. One function, so the two cannot drift. */
-static void pressMenuChip()
-{
+    /* Closing from the calibration guide gives up the guide, the same way BACK does. */
     if (calibration.active())
     {
-        cancelCalibration();
-        return;
+        calibration.cancel();
     }
-    if (menuOpen)
-    {
-        closeMenu();
-        setNotice("menu closed");
-    }
-    else
+    menuPage = trainer::kPageGauge;
+}
+
+/* What the menu button does, for a finger and for a client that drives it: open the home page
+ * from the gauge, or close whatever menu page is up. */
+static void pressMenuButton()
+{
+    if (menuPage == trainer::kPageGauge)
     {
         openMenu();
+        return;
     }
+    closeMenu();
+    setNotice("menu closed");
+    Serial.println("[menu] closed");
 }
 
 static void openMenu()
 {
-    if (!trainer::menuUsable(trainerSession.active()))
-    {
-        refuseWhilePlaying("MENU");
-        return;
-    }
-    if (menuOpen)
+    if (menuIsOpen())
     {
         return;
     }
-    menuOpen = true;
+    menuPage = trainer::kPageHome;
     setNotice("menu open");
     Serial.println("[menu] open");
 }
 
-static void applyMenuPress(int row, float dx)
+static void stepMenuLevel(int direction)
 {
-    if (!trainer::menuUsable(trainerSession.active()))
+    const int next = trainer::menuLevelStep(trainerSession.goalLevel(), levelCount(), direction);
+    /* A distinct origin: the panel is a local controller, and the command handler
+     * ignores the origin the device publishes its own telemetry under. */
+    trainerStateService.update([next](TrainerState &state)
+                               {
+        state.goalLevel = next;
+        return StateUpdateResult::CHANGED; },
+                               TRAINER_PANEL_ORIGIN);
+    char buffer[48];
+    if (next == 0)
     {
-        refuseWhilePlaying("MENU");
+        snprintf(buffer, sizeof(buffer), "level: free play");
+    }
+    else
+    {
+        snprintf(buffer, sizeof(buffer), "level %d of %d", next, levelCount());
+    }
+    setNotice(buffer);
+    Serial.printf("[menu] %s\n", buffer);
+}
+
+/* One handler for a finger and for the REST/console menu hook. Actions only act on the page
+ * they belong to; anything else is ignored, exactly as a tap in a gap does nothing. */
+static void applyMenuAction(int action)
+{
+    if (action < 0)
+    {
+        return;
+    }
+    if (action == trainer::kMenuPressMenuButton)
+    {
+        pressMenuButton();
+        return;
+    }
+    if (menuPage == trainer::kPageGauge)
+    {
+        return;
+    }
+    if (!trainer::menuActionAllowed(menuPage, action))
+    {
         return;
     }
 
-    switch (row)
+    const bool sessionActive = trainerSession.active();
+    switch (menuPage)
     {
-    case trainer::kMenuRowMode:
-    {
-        const int mode = trainer::nextPlayMode((int)cfg().play_mode);
-        trainerSettingsService.update([mode](TrainerSettings &value)
-                                      {
-            value.play_mode = (uint8_t)mode;
-            return StateUpdateResult::CHANGED; },
-                                      TRAINER_PANEL_ORIGIN);
-        char buffer[48];
-        snprintf(buffer, sizeof(buffer), "play: %s", trainer::playModeName(mode));
-        setNotice(buffer);
-        Serial.printf("[menu] %s\n", buffer);
-        break;
-    }
-    case trainer::kMenuRowLevel:
-    {
-        /* The left third of the row steps back, the rest steps forward, so a level can be
-         * reached from either side without walking the whole way round. */
-        const int next = trainer::menuLevelStep(trainerSession.goalLevel(), levelCount(), trainer::menuStepDirection(dx));
-        /* A distinct origin: the panel is a local controller, and the command handler
-         * ignores the origin the device publishes its own telemetry under. */
-        trainerStateService.update([next](TrainerState &state)
-                                   {
-            state.goalLevel = next;
-            return StateUpdateResult::CHANGED; },
-                                   TRAINER_PANEL_ORIGIN);
-        char buffer[48];
-        if (next == 0)
+    case trainer::kPageHome:
+        if (action == trainer::kMenuPressHomePlay)
         {
-            snprintf(buffer, sizeof(buffer), "level: free play");
+            if (sessionActive)
+            {
+                /* The middle row is CANCEL while a game runs: stop the session and go
+                 * straight back to the gauge. */
+                stopSessionNow();
+                menuPage = trainer::kPageGauge;
+                setNotice("session cancelled");
+                setMenuNotice("session cancelled");
+                Serial.println("[menu] session cancelled");
+            }
+            else
+            {
+                menuPage = trainer::kPagePlay;
+            }
         }
-        else
+        else if (action == trainer::kMenuPressHomeSettings)
         {
-            snprintf(buffer, sizeof(buffer), "level %d of %d", next, levelCount());
+            menuPage = trainer::kPageSettings;
         }
-        setNotice(buffer);
-        Serial.printf("[menu] %s\n", buffer);
-        break;
-    }
-    case trainer::kMenuRowCalibrate:
-        /* Two points, and the guide takes the panel from here. */
-        startCalibration();
+        else if (action == trainer::kMenuPressHomeClose)
+        {
+            closeMenu();
+            setNotice("menu closed");
+            Serial.println("[menu] closed");
+        }
         break;
 
-    case trainer::kMenuRowClose:
-        closeMenu();
-        setNotice("menu closed");
-        Serial.println("[menu] closed");
+    case trainer::kPagePlay:
+        if (action == trainer::kMenuPressPlayMode)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("MODE");
+                break;
+            }
+            const int mode = trainer::nextPlayMode((int)cfg().play_mode);
+            trainerSettingsService.update([mode](TrainerSettings &value)
+                                          {
+                value.play_mode = (uint8_t)mode;
+                return StateUpdateResult::CHANGED; },
+                                          TRAINER_PANEL_ORIGIN);
+            char buffer[48];
+            snprintf(buffer, sizeof(buffer), "play: %s", trainer::playModeName(mode));
+            setNotice(buffer);
+            Serial.printf("[menu] %s\n", buffer);
+        }
+        else if (action == trainer::kMenuPressPlayLevel)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("LEVEL");
+                break;
+            }
+            menuPage = trainer::kPageLevel;
+        }
+        else if (action == trainer::kMenuPressPlayStart)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("START");
+                break;
+            }
+            menuPage = trainer::kPageGauge;
+            startSession();
+        }
+        else if (action == trainer::kMenuPressBack)
+        {
+            menuPage = trainer::kPageHome;
+        }
         break;
+
+    case trainer::kPageLevel:
+        if (action == trainer::kMenuPressLevelMinus || action == trainer::kMenuPressLevelPlus)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("LEVEL");
+                break;
+            }
+            stepMenuLevel(action == trainer::kMenuPressLevelMinus ? -1 : 1);
+        }
+        else if (action == trainer::kMenuPressBack)
+        {
+            menuPage = trainer::kPagePlay;
+        }
+        break;
+
+    case trainer::kPageSettings:
+        if (action == trainer::kMenuPressSettingsWifi)
+        {
+            menuPage = trainer::kPageWifi;
+        }
+        else if (action == trainer::kMenuPressSettingsCalibration)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("CALIBRATE");
+                break;
+            }
+            menuPage = trainer::kPageCalibrate;
+        }
+        else if (action == trainer::kMenuPressBack)
+        {
+            menuPage = trainer::kPageHome;
+        }
+        break;
+
+    case trainer::kPageWifi:
+        if (action == trainer::kMenuPressBack)
+        {
+            menuPage = trainer::kPageSettings;
+        }
+        break;
+
+    case trainer::kPageCalibrate:
+        if (action == trainer::kMenuPressCalSetZero)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("CALIBRATE");
+                break;
+            }
+            zeroReference();
+        }
+        else if (action == trainer::kMenuPressCalFull)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("CALIBRATE");
+                break;
+            }
+            startCalibration();
+        }
+        else if (action == trainer::kMenuPressBack)
+        {
+            menuPage = trainer::kPageSettings;
+        }
+        break;
+
+    case trainer::kPageCalGuide:
+        if (action == trainer::kMenuPressBack)
+        {
+            cancelCalibration();
+            menuPage = trainer::kPageCalibrate;
+        }
+        else if (action == trainer::kMenuPressCalCapture)
+        {
+            if (sessionActive)
+            {
+                refuseWhilePlaying("CALIBRATE");
+                break;
+            }
+            captureCalibrationPoint();
+        }
+        break;
+
     default:
         break;
     }
@@ -1287,7 +1454,7 @@ static void startCalibration()
 {
     sensor.resume(); /* the whole point is to read the sensor at each end */
     calibration.start(sensor.rangeMm());
-    closeMenu(); /* the guide takes the panel */
+    menuPage = trainer::kPageCalGuide; /* the guide is a menu page of its own */
     setNotice("calibration: put the head at the 0 position");
     Serial.println("[cal] step 1: capture the 0 position");
 }
@@ -1311,8 +1478,7 @@ static void captureCalibrationPoint()
         return;
 
     case trainer::CalibrationOutcomeKind::NotStable:
-        snprintf(menuNotice, sizeof(menuNotice), "HOLD STILL");
-        menuNoticeMs = millis();
+        setMenuNotice("HOLD STILL");
         setNotice("wait for the reading to stop moving");
         return;
 
@@ -1327,8 +1493,9 @@ static void captureCalibrationPoint()
         snprintf(buffer, sizeof(buffer), "refused: travel %d mm, capture the 0 point again",
                  (int)lroundf(outcome.travelMm));
         setNotice(buffer);
-        snprintf(menuNotice, sizeof(menuNotice), "TRAVEL %d mm - RETRY", (int)lroundf(outcome.travelMm));
-        menuNoticeMs = millis();
+        char panel[28];
+        snprintf(panel, sizeof(panel), "TRAVEL %d mm - RETRY", (int)lroundf(outcome.travelMm));
+        setMenuNotice(panel);
         Serial.printf("[cal] %s\n", buffer);
         return;
     }
@@ -1357,8 +1524,12 @@ static void captureCalibrationPoint()
     }
 
     case trainer::CalibrationOutcomeKind::Finished:
-        Serial.println("[cal] cancelled");
+        Serial.println("[cal] finished");
         setNotice("calibration finished");
+        if (menuPage == trainer::kPageCalGuide)
+        {
+            menuPage = trainer::kPageSettings;
+        }
         return;
     }
 }
@@ -1379,60 +1550,64 @@ static void handleTouch()
      * again rather than showing --. */
     sensor.resume();
 
-    const float dx = (float)touch.x() - (float)TRAINER_PANEL_CENTRE_X;
-    const float dy = (float)touch.y() - (float)TRAINER_PANEL_CENTRE_Y;
+    /* The UI is drawn in software-rotated canvas coordinates; map the physical
+     * panel touch back into that logical frame before hit-testing. */
+    float uiX = 0.0f;
+    float uiY = 0.0f;
+    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, touch.x(), touch.y(), TRAINER_TFT_WIDTH, &uiX, &uiY);
+    const float dx = uiX - (float)TRAINER_PANEL_CENTRE_X;
+    const float dy = uiY - (float)TRAINER_PANEL_CENTRE_Y;
 
-    /* The chip answers over its whole target, whatever the press's length. A finger that rests
-     * on a button a moment too long used to fall through to the long press, which solves the
-     * depth zero - a hidden way to move the whole scale while aiming at a menu. */
-    if (trainer::menuButtonHit(dx, dy))
+    /* Swipes are optional shortcuts: right goes back one page (and cancels the calibration
+     * guide); a page with several pages in the future can use left/right to turn them. The
+     * visible BACK and CLOSE controls stay the guaranteed path. */
+    if (event == TrainerTouch::Event::swipeLeft || event == TrainerTouch::Event::swipeRight)
     {
-        pressMenuChip();
-        return;
-    }
-
-    /* The calibration guide: a tap anywhere captures the reading on the glass, and a long press
-     * gives up. Both are what the guide's own text says. */
-    if (calibration.active())
-    {
-        if (event == TrainerTouch::Event::longPress)
+        if (event != TrainerTouch::Event::swipeRight)
+        {
+            return;
+        }
+        if (menuPage == trainer::kPageCalGuide)
         {
             cancelCalibration();
+            menuPage = trainer::kPageCalibrate;
             return;
         }
-        captureCalibrationPoint();
+        if (menuIsOpen())
+        {
+            applyMenuAction(trainer::kMenuPressBack);
+        }
         return;
     }
 
-    if (event == TrainerTouch::Event::longPress)
+    /* The calibration guide: BACK and the primary CAPTURE/FINISH button are hit-tested; a tap
+     * anywhere else does nothing. */
+    if (menuPage == trainer::kPageCalGuide)
     {
-        if (!trainer::menuUsable(trainerSession.active()))
+        const int action = trainer::menuHitAction(trainer::kPageCalGuide, dx, dy);
+        if (action >= 0)
         {
-            refuseWhilePlaying("ZERO");
-            return;
+            applyMenuAction(action);
         }
-        zeroReference();
         return;
     }
 
-    if (menuOpen)
+    if (menuIsOpen())
     {
-        const int row = trainer::menuRowAt(dy);
-        if (row >= 0)
+        const int action = trainer::menuHitAction(menuPage, dx, dy);
+        if (action >= 0)
         {
-            applyMenuPress(row, dx);
+            applyMenuAction(action);
         }
-        return; /* a tap that misses every row leaves the menu up */
+        return; /* a tap that misses every control leaves the menu up */
     }
 
-    /* A tap starts a session, and a tap during a session ends it. */
-    if (trainerSession.active())
+    /* On the gauge only the burger button does anything: sessions start through the
+     * menu's PLAY -> START and end through the menu's CANCEL. A tap elsewhere on the
+     * gauge is a miss (it still wakes the sensor/display). */
+    if (trainer::menuButtonHit(dx, dy))
     {
-        stopSession();
-    }
-    else
-    {
-        startSession();
+        pressMenuButton();
     }
 }
 
@@ -1482,7 +1657,7 @@ static void runTrainerCommand(const trainer::Action &action)
          * how the menu is exercised without a finger on the glass. Both go through the same
          * open, which refuses while a session runs. */
         const bool wanted = action.value != 0;
-        if (wanted != menuOpen)
+        if (wanted != menuIsOpen())
         {
             if (wanted)
             {
@@ -1492,10 +1667,12 @@ static void runTrainerCommand(const trainer::Action &action)
             {
                 closeMenu();
             }
-            const bool nowOpen = menuOpen;
-            trainerStateService.update([nowOpen](TrainerState &state)
+            const bool nowOpen = menuIsOpen();
+            const uint8_t page = menuPage;
+            trainerStateService.update([nowOpen, page](TrainerState &state)
                                        {
                 state.menuOpen = nowOpen;
+                state.menuPage = page;
                 return StateUpdateResult::CHANGED; },
                                        TRAINER_DEVICE_ORIGIN);
         }
@@ -1503,22 +1680,7 @@ static void runTrainerCommand(const trainer::Action &action)
     }
 
     case trainer::ActionKind::MenuPress:
-        if (action.value < 0)
-        {
-            break;
-        }
-        if (action.value == trainer::kMenuPressCapture)
-        {
-            captureCalibrationPoint();
-        }
-        else if (action.value == trainer::kMenuPressChip)
-        {
-            pressMenuChip();
-        }
-        else if (menuOpen && action.value < trainer::kMenuRowCount)
-        {
-            applyMenuPress(action.value, 0.0f);
-        }
+        applyMenuAction(action.value);
         break;
     }
 }
@@ -1605,7 +1767,7 @@ void trainerTask(void *pvParameters)
         {
             calibrationSample();
         }
-        else if (!trainerSession.active() && !menuOpen && !sensor.suspended() &&
+        else if (!trainerSession.active() && !menuIsOpen() && !sensor.suspended() &&
                  (millis() - lastActivityMs) > TRAINER_SENSOR_IDLE_MS)
         {
             sensor.suspend();
@@ -1732,7 +1894,7 @@ void trainerTask(void *pvParameters)
         if (g_consoleMenuPress)
         {
             g_consoleMenuPress = false;
-            pressMenuChip();
+            pressMenuButton();
         }
 
         /* A session asked for over the serial console. The console raises the flag and the task

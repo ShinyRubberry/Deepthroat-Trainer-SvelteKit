@@ -9,7 +9,7 @@ export interface TrainerState {
 	display_on: boolean;
 	menu_open: boolean;
 	menu_press: number;
-	menu_locked: boolean;
+	menu_page: number;
 	sensor_present: boolean;
 	sensor_model_id: number;
 	sensor_model: string;
@@ -181,7 +181,7 @@ export const trainerStateDefaults: TrainerState = {
 	display_on: true,
 	menu_open: false,
 	menu_press: -1,
-	menu_locked: false,
+	menu_page: 0,
 	sensor_present: false,
 	sensor_model_id: 0,
 	sensor_model: 'unknown',

@@ -54,6 +54,17 @@ carries its own init table (sleep out, `SPIMODECTL 0x80`, `0x3A 0x55`, brightnes
 If a future unit stays dark with that table, the vendor sequence above is the
 fallback: it is the table that is known to run on this glass.
 
+The GRAM columns outside the window (0..5 and 472..479) power up green and show as
+edge lines once the panel lights, and the visible window itself is green until the
+first frame arrives. `TrainerDisplay::begin()` clears both outside strips black,
+resets the driver's cached window (`setRotation(0)`), and pushes one black frame so
+the panel is blank from the first moment of boot.
+
+The board is mounted 90° clockwise from upright, so the UI canvas is software
+rotated 90° counter-clockwise (`TRAINER_PANEL_ROTATION 3` on the canvas; the CO5300
+itself does not rotate) and touch coordinates are mapped back with
+`menuRotateTouch()`.
+
 ## 4. Power
 
 `Set_VbatPowerON()` in the vendor demo is `gpio_set_level(18, 1)`, and it is the first

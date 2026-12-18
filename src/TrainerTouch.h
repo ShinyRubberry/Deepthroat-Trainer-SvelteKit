@@ -23,9 +23,9 @@
  *      gated on it. A slow poll stays in place as a fallback for a board whose
  *      interrupt line is not connected.
  *
- *   Only two gestures are used by the trainer, and each is reported once per
- *   press: a tap toggles a session, a long press sets the zero reference at the
- *   distance that is in front of the sensor at that moment.
+ *   Each press is classified once on release and reported once: a tap, or a
+ *   horizontal swipe left/right. There is no long press; every action is a
+ *   visible tap target and swipes are optional shortcuts.
  */
 
 #include <Arduino.h>
@@ -42,7 +42,8 @@ public:
     {
         none,
         tap,
-        longPress
+        swipeLeft,
+        swipeRight
     };
 
     /* The controller is reset on its own GPIO, so no external expander handle is
@@ -105,9 +106,10 @@ private:
     bool _asleep = false;
     bool _sleepLogged = false;
     bool _pressed = false;
-    bool _longFired = false;
     int16_t _x = 0;
     int16_t _y = 0;
+    int16_t _pressX = 0;
+    int16_t _pressY = 0;
     uint32_t _pressStartMs = 0;
     uint32_t _presses = 0;
     uint32_t _lastReadMs = 0;

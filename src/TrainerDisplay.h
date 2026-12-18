@@ -26,6 +26,7 @@
 #include "TrainerConfig.h"
 #include "TrainerCrop.h"
 #include "TrainerScreen.h"
+#include "TrainerMenu.h"
 #include "trainer_math.h"
 
 class TrainerDisplay
@@ -49,8 +50,7 @@ public:
      * colours on the next render(). */
     void setColours(const TrainerColours &colours);
 
-    /* Draws the frame. Only the parts that changed since the previous call are
-     * painted. */
+    /* Draws the frame. The canvas is composed from scratch and blitted once. */
     void render(const TrainerScreen &screen);
 
     /* Repaints everything on the next render() call. Needed after a unit change
@@ -86,7 +86,7 @@ private:
     void drawSessionLine(const TrainerScreen &screen);
     void drawHoldBar(const TrainerScreen &screen);
     void drawBattery(bool known, float volts);
-    void drawFooter(const TrainerScreen &screen);
+    void drawSensorMissing(const TrainerScreen &screen);
 
     /* A full-panel animation: a rep counted, or a finished set. The trainer task starts
      * it and it ends by itself after its duration, so the normal layout always returns. */
@@ -94,26 +94,30 @@ private:
 
     void eraseBox(int16_t cx, int16_t cy, int16_t halfWidth, int16_t halfHeight);
     void drawCentered(const GFXfont *font, uint8_t scale, int16_t cx, int16_t cy, const char *text, uint16_t color);
-    /* The same call, but placed by its left edge: the menu's labels sit on one side and
-     * its values on the other. */
-    void drawLeftAligned(const GFXfont *font, uint8_t scale, int16_t left, int16_t cy, const char *text, uint16_t color);
+    /* Centred, truncated with an ellipsis when wider than maxWidth. */
+    void drawCenteredFit(const GFXfont *font, uint8_t scale, int16_t cx, int16_t cy, const char *text,
+                         int16_t maxWidth, uint16_t color);
     static int16_t textWidth(const GFXfont *font, const char *text, uint8_t scale);
+    bool touchOn(const TrainerScreen &screen, int action) const;
+    float touchDx(const TrainerScreen &screen) const;
+    float touchDy(const TrainerScreen &screen) const;
 
-    /* The menu: a chip under the hold bar opens it, the rows pick a mode and a level, and
-     * a long press closes it. The chip is part of the static frame, so it is drawn with
-     * the panel and only repainted when its locked state changes. */
+    /* The menu: a 240x110 button in the gauge's bottom gap opens a tile home and shallow
+     * subpages. Swipes are optional shortcuts; every action has a visible target. */
     void drawMenuButton(const TrainerScreen &screen);
-    void drawMenu(const TrainerScreen &screen, uint32_t nowMs);
-    void drawMenuRow(int row, const char *label, const char *value, uint16_t valueColor);
-    void drawMenuNotice(const TrainerScreen &screen, uint32_t nowMs);
+    void drawMenuPage(const TrainerScreen &screen, uint32_t nowMs);
+    void drawCard(const trainer::MenuRect &rect, const char *label, uint16_t labelColor,
+                  const char *value, uint16_t valueColor, bool pressed, bool twoLine,
+                  bool filled = false, bool danger = false);
+    void drawPrimaryButton(const char *label, bool enabled, bool pressed);
+    void drawNavIcon(bool closeIcon, bool pressed);
+    void drawLevelGlyph(const trainer::MenuRect &rect, bool plus, bool pressed);
+    void drawWifiPage(const TrainerScreen &screen, int pressedAction);
+    void drawNoticeBanner(const TrainerScreen &screen, uint32_t nowMs, int16_t cy);
 
-    /* The calibration guide: a page of its own with one instruction at a time and the live
-     * sensor reading, so the operator can see it stop moving before capturing it. */
-    void drawCalibration(const TrainerScreen &screen);
-    bool _calDrawn = false;
-    uint8_t _calDrawnStep = 0xFF;
-    char _calDrawnLive[24] = "";
-    char _calDrawnNote[32] = "";
+    /* The calibration guide: BACK top, one instruction at a time, live reading, and a
+     * CAPTURE/FINISH button that only enables when the reading is stable. */
+    void drawCalibration(const TrainerScreen &screen, uint32_t nowMs);
 
     /* One data bus into the panel's own GRAM. No RGB panel object, and no PSRAM
      * canvas either: the panel holds the frame and the drawing writes straight into it. */
@@ -148,13 +152,11 @@ private:
     String _lastUnit;
     String _lastLevelLine;
     String _lastSessionLine;
-    String _lastFooter;
     String _lastPeakLine;
     int16_t _lastReadoutWidth = 0;
     int16_t _lastUnitWidth = 0;
     int16_t _lastLevelWidth = 0;
     int16_t _lastSessionWidth = 0;
-    int16_t _lastFooterWidth = 0;
     int16_t _lastPeakWidth = 0;
     float _lastHoldProgress = -1.0f;
     bool _lastSessionActive = false;
@@ -168,14 +170,4 @@ private:
     bool _fxCleared = false;
     int16_t _fxRingDrawn[TRAINER_FX_RINGS] = {-1, -1, -1};
 
-    /* The menu's own caches: the panel is scanned out while it is written, so a menu that
-     * repainted itself every frame would flash. It clears once when it opens and after
-     * that only a row whose value changed is painted again. */
-    bool _menuDrawn = false;
-    int _menuDrawnMode = -1;
-    int _menuDrawnLevel = -9999;
-    int _menuDrawnCount = -1;
-    int _menuButtonLocked = -1; /* -1 = nothing drawn yet */
-    char _menuDrawnNotice[sizeof(((TrainerScreen *)nullptr)->menuNotice)] = "";
-    int16_t _lastMenuNoticeWidth = 0;
 };

@@ -147,8 +147,8 @@ http://dtt-trainer-<id>.local        # mDNS, when the network resolves .local
 http://<the address it got>
 ```
 
-The status bar of the web UI shows the address, and so does the footer line on the
-panel.
+The status bar of the web UI shows the address, and so does the panel's
+**SETTINGS → WI-FI** page.
 
 **Change the admin password** on the *Users* page before the device is left in a
 network that other people use.
@@ -230,7 +230,7 @@ When it is not, it scans and lists what the radio can hear at all:
 | -80 to -90 dBm | marginal: JSON goes through, the UI feels slow, expect drops |
 | below -90 dBm | not a network any more |
 
-The same number is in the panel footer next to the IP address, and in the web UI
+The same number is on the panel's **SETTINGS → WI-FI** page and in the web UI
 status bar.
 
 ### What the scan tells you
@@ -248,8 +248,8 @@ status bar.
   country so the radio may transmit there.
 
 Metal, a large water surface and the far side of a wall all cost more than any
-setting in this table. The signal strength in the footer is the honest measure of
-what is left.
+setting in this table. The signal strength in the panel's Wi-Fi page is the honest
+measure of what is left.
 
 One behaviour of this board family is worth knowing and is not a fault: while the
 firmware is written to flash the picture can shift or freeze for a moment, because
@@ -293,14 +293,22 @@ configuration.
 | Big number | depth in the selected unit |
 | Second line | the goal, or free play and the level reached |
 | Bar under the number | progress of the hold at the goal |
-| Footer | the device address (or `AP 192.168.4.1`) and the sensor it found |
+| Small burger button | opens the menu, also during a session (Home then offers `CANCEL`) |
+| `NO SENSOR` warning | replaces the gauge readout when no sensor answers |
 
 ### Touch
 
 | Gesture | Effect |
 | --- | --- |
-| Tap | start a session. A tap during a session ends it and stores its totals |
-| Long press (1.5 s) | set the zero reference at the distance in front of the sensor |
+| Tap on the gauge | only the burger button acts (open menu → `PLAY` → `START` to start, `CANCEL` to stop); other taps are misses |
+| Tap the burger button | open the menu home: `SETTINGS` top, `PLAY` middle, X close icon bottom |
+| Tap `PLAY` | `MODE` toggles HOLD GOAL ↔ COUNT REPS, `LEVEL` opens the stepper (wraps through free play and 1–10), `START` starts a session and closes the menu |
+| Tap `CANCEL` (middle row during a session) | stops the session and returns to the gauge |
+| Tap `SETTINGS` | `WI-FI` shows connection status, SSID, IP and signal; `CALIBRATE` offers `SET ZERO` or the two-point guide (`CAPTURE` only when stable, `FINISH` at the end). Calibration is locked while a session runs |
+| Swipe right on a subpage | goes back one page (a shortcut; every subpage has a visible back-arrow icon) |
+
+There is no long press: every action is a visible, finger-sized control
+(primary targets at least 110 px, secondary at least 90 px, gaps at least 16 px).
 
 The touch controller (CST820) is driven by this project's own driver. It pulses
 the chip's reset on GPIO 7 and answers at 0x15 on the shared bus; the chip on this

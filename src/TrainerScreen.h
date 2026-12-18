@@ -53,12 +53,24 @@ struct TrainerScreen
     /* The panel menu: play mode and level, picked with a finger. The menu is only open
      * when no session runs, so it never competes with a running set for the glass. */
     bool menuOpen = false;
-    bool menuLocked = false; /* a session runs: the button refuses and says so */
+    uint8_t menuPage = 0;    /* trainer::kPage* */
     uint8_t menuMode = 0;
     int menuLevel = 0;    /* 0 = free play */
     uint8_t levelCount = 5;
     char menuNotice[28] = "";  /* shown for a couple of seconds after a refused tap */
     uint32_t menuNoticeMs = 0;
+
+    /* Live finger position, for the pressed-target highlight. */
+    bool touchPressed = false;
+    int16_t touchX = 0;
+    int16_t touchY = 0;
+
+    /* The Wi-Fi page: status, SSID, address and signal. */
+    bool wifiConnected = false;
+    bool wifiAp = false;
+    char wifiSsid[33] = "";
+    char wifiIp[16] = "";
+    int16_t wifiRssi = 0;
 
     /* The calibration guide, when it is running. It takes the panel from the menu, and it needs
      * the sensor awake: the point of it is to record what the sensor reads at each end. */
@@ -68,10 +80,6 @@ struct TrainerScreen
     float calFullMm = -1.0f;  /* captured at the full position */
     bool calStable = false;   /* true when the reading has stopped moving */
 
-    /* One line at the bottom: network and sensor. A plain char array, because
-     * this struct is copied between the trainer task and the display task and
-     * must stay a POD (see the snapshot lock in main.cpp). */
-    char footer[40] = "booting";
     /* Seconds of the rest between reps, 0 when there is none. Shown on the unit line, which is
      * the one piece of the panel a break has room for. */
     uint16_t repBreakS = 0;

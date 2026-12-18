@@ -34,7 +34,12 @@ commits; the terms below are load-bearing, not decoration.
 | **panel** | The round AMOLED and everything drawn on it. |
 | **screen** | The value a display module draws: a snapshot, not the live state. |
 | **effect** | A short animation on the panel, such as a counted rep or a finished set. Started by the trainer, or by a client for testing. |
-| **menu chip** | The small control on the panel that opens the menu. |
+| **menu button** | The small circular burger control at the bottom of the gauge that opens the menu, including during a session (where Home offers CANCEL). |
+| **menu page** | One view inside the menu: home, play, level, settings, wifi, calibration, calibration guide. |
+| **tile** | A tappable card on a menu page. It opens another page or toggles a value. |
+| **swipe** | A horizontal finger movement: left or right turns pages where there is more than one, right on a subpage goes back. A shortcut only, never the only way to reach a page. |
+| **BACK** | The left-arrow icon button that leaves a subpage for the page it came from. |
+| **CLOSE** | The X icon button that leaves the menu and returns to the gauge. |
 | **bench depth** | A depth injected over the serial console in place of the sensor, so a session can be driven with no board. |
 
 ## The network

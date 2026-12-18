@@ -30,8 +30,19 @@ struct ScreenInputs
     float batteryV = 0.0f;
 
     bool menuOpen = false;
+    uint8_t menuPage = 0;
     const char *menuNotice = "";
     uint32_t menuNoticeMs = 0;
+
+    bool touchPressed = false;
+    int16_t touchX = 0;
+    int16_t touchY = 0;
+
+    bool wifiConnected = false;
+    bool wifiAp = false;
+    const char *wifiSsid = "";
+    const char *wifiIp = "";
+    int16_t wifiRssi = 0;
 
     uint8_t calStep = 0;
     float calRangeMm = -1.0f;
@@ -43,8 +54,6 @@ struct ScreenInputs
     uint32_t fxStartMs = 0;
     uint16_t fxCount = 0;
     const char *fxText = "";
-
-    const char *footer = "";
 };
 
 inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view)
@@ -82,12 +91,20 @@ inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view
     /* The panel menu. Its own flag and notice come from the trainer task; the mode and
      * the level it shows are the ones already in use, so the menu never displays a second truth. */
     screen.menuOpen = in.menuOpen;
-    screen.menuLocked = !menuUsable(view.active);
+    screen.menuPage = in.menuPage;
     screen.menuMode = (uint8_t)clampPlayMode(in.playMode);
     screen.menuLevel = view.goalLevel;
     screen.levelCount = (uint8_t)levelCountInUse(in.levelCount);
     snprintf(screen.menuNotice, sizeof(screen.menuNotice), "%s", in.menuNotice != nullptr ? in.menuNotice : "");
     screen.menuNoticeMs = in.menuNoticeMs;
+    screen.touchPressed = in.touchPressed;
+    screen.touchX = in.touchX;
+    screen.touchY = in.touchY;
+    screen.wifiConnected = in.wifiConnected;
+    screen.wifiAp = in.wifiAp;
+    snprintf(screen.wifiSsid, sizeof(screen.wifiSsid), "%s", in.wifiSsid != nullptr ? in.wifiSsid : "");
+    snprintf(screen.wifiIp, sizeof(screen.wifiIp), "%s", in.wifiIp != nullptr ? in.wifiIp : "");
+    screen.wifiRssi = in.wifiRssi;
 
     /* The calibration guide, when it runs. It needs the same snapshot the other screens do. */
     screen.calStep = in.calStep;
@@ -102,10 +119,6 @@ inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view
     screen.fxStartMs = in.fxStartMs;
     screen.fxCount = in.fxCount;
     snprintf(screen.fxText, sizeof(screen.fxText), "%s", in.fxText != nullptr ? in.fxText : "");
-
-    /* The footer is one short line; the panel has room for about 28 characters
-     * at this size. */
-    snprintf(screen.footer, sizeof(screen.footer), "%s", in.footer != nullptr ? in.footer : "");
     return screen;
 }
 
