@@ -45,8 +45,9 @@
 #define TRAINER_TFT_TE 9  /* tearing-effect line, not used by the driver */
 #define TRAINER_QSPI_HZ 40000000
 
-/* The panel's column offset inside its GRAM. */
+/* The panel's column offset inside its 480x480 GRAM. */
 #define TRAINER_TFT_COL_OFFSET 6
+#define TRAINER_TFT_GRAM_SIZE 480
 
 /* No backlight pin on this board. -1 means "the panel sets its own brightness". */
 #define TRAINER_TFT_BL (-1)

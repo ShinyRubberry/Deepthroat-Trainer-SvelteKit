@@ -138,6 +138,28 @@ bool TrainerDisplay::begin()
         return false;
     }
 
+    /* Clear the right-hand strip of GRAM columns the 466-wide window never addresses
+     * (6 + 466 = 472 .. 479). Uninitialised they power up green and show as a green
+     * line on the right rim once the panel is lit. The driver's cached window is
+     * invalidated afterwards, or the next flush would skip its CASET/PASET/RAMWR and
+     * write into the strip window instead of the visible frame. */
+    {
+        const int16_t stripStart = TRAINER_TFT_COL_OFFSET + TRAINER_TFT_WIDTH;
+        const int16_t stripWidth = TRAINER_TFT_GRAM_SIZE - stripStart;
+        _qspi->beginWrite();
+        _qspi->writeC8D16D16(0x2A, stripStart, TRAINER_TFT_GRAM_SIZE - 1); /* CASET */
+        _qspi->writeC8D16D16(0x2B, 0, TRAINER_TFT_GRAM_SIZE - 1);          /* PASET */
+        _qspi->writeCommand(0x2C);                                        /* RAMWR */
+        for (int i = 0; i < stripWidth * TRAINER_TFT_GRAM_SIZE; i++)
+        {
+            _qspi->write16(0);
+        }
+        _qspi->endWrite();
+        /* setRotation(0) resets the cached window so the next flush re-sends it
+         * (setAddrWindow with the same box would be a no-op). */
+        _display->setRotation(0);
+    }
+
     /* The frame is composed in a PSRAM canvas first and blitted to the panel by the
      * flush() calls in render(). Two reasons: the panel never shows a half drawn frame,
      * and a canvas is the only picture that can be read back, which is what /rest/frame
