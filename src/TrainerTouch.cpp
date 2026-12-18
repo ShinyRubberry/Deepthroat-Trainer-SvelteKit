@@ -1,5 +1,7 @@
 #include "TrainerTouch.h"
 
+#include "TrainerMenu.h"
+
 /* CST816 / CST820 register map (the family shares it; the CST820 datasheet leaves
  * it undocumented and every driver, LilyGo's included, follows the CST816 one):
  *   0x01 gesture id, 0x02 number of fingers,
@@ -163,7 +165,6 @@ void TrainerTouch::noteSleep()
     _asleep = true;
     _present = false;
     _pressed = false;
-    _longFired = false;
     _nextProbeMs = millis() + TRAINER_TOUCH_ASLEEP_PROBE_MS;
     /* Once is enough: a line for every nap would drown the rest of the log. */
     if (!_sleepLogged)
@@ -198,30 +199,32 @@ void TrainerTouch::applyBlock(uint32_t now, const uint8_t *block)
     {
         _pressed = true;
         _pressStartMs = now;
-        _longFired = false;
+        _pressX = (int16_t)rawX;
+        _pressY = (int16_t)rawY;
         _presses++;
         return;
     }
 
     if (down && _pressed)
     {
-        const uint32_t held = now - _pressStartMs;
-        if (!_longFired && held >= TRAINER_TOUCH_LONGPRESS_MS)
-        {
-            _longFired = true;
-            _pending = Event::longPress;
-        }
         return;
     }
 
     if (!down && _pressed)
     {
         _pressed = false;
-        /* Anything released before the long press fired is a tap, however slow it was. The
-         * old rule also demanded held <= TRAINER_TOUCH_TAP_MS, which made every press between
-         * that and the long-press threshold do nothing at all - a finger that rests on the
-         * glass a little too long looks like a dead button. */
-        if (!_longFired)
+        const float dx = (float)_x - (float)_pressX;
+        const float dy = (float)_y - (float)_pressY;
+        const trainer::SwipeDirection swipe = trainer::classifySwipe(dx, dy, now - _pressStartMs);
+        if (swipe == trainer::SwipeDirection::left)
+        {
+            _pending = Event::swipeLeft;
+        }
+        else if (swipe == trainer::SwipeDirection::right)
+        {
+            _pending = Event::swipeRight;
+        }
+        else
         {
             _pending = Event::tap;
         }
@@ -264,7 +267,6 @@ void TrainerTouch::poll()
         /* A failed read means "no finger now", never "keep the last state": the
          * controller sleeps between touches and a stale press would stay pressed. */
         _pressed = false;
-        _longFired = false;
 
         if (++_failStreak < TRAINER_TOUCH_FAIL_LIMIT)
         {

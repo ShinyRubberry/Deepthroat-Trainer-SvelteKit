@@ -50,12 +50,13 @@ public:
     /* --- the panel menu --- */
     /* menu_open is both ways: the panel publishes whether its menu is up, and a client may
      * set it to drive the same code path (which is how the menu is tested without a finger).
-     * menu_press is a transient command: a row index, or -1 for nothing. It is cleared when
-     * it has been acted on, the same way session_start is. */
+     * menu_press is a transient command: a named action id, or -1 for nothing. It is cleared
+     * when it has been acted on, the same way session_start is.
+     * menu_page is published only: 0 gauge, 1 home, 2 play, 3 level, 4 settings, 5 wifi,
+     * 6 calibration choice, 7 calibration guide. */
     bool menuOpen = false;
     int8_t menuPress = -1;
-    /* Published only: true while a session runs, which is when the menu refuses. */
-    bool menuLocked = false;
+    uint8_t menuPage = 0;
 
     /* --- what the sensor sees --- */
     bool sensorPresent = false;
@@ -167,7 +168,7 @@ public:
         /* the panel menu */
         root["menu_open"] = state.menuOpen;
         root["menu_press"] = state.menuPress;
-        root["menu_locked"] = state.menuLocked;
+        root["menu_page"] = state.menuPage;
 
         /* sensor */
         root["sensor_present"] = state.sensorPresent;
@@ -259,7 +260,7 @@ public:
         const bool displayOn = root["display_on"] | state.displayOn;
         const bool menuOpen = root["menu_open"] | state.menuOpen;
         int menuPress = root["menu_press"] | (int)state.menuPress;
-        menuPress = constrain(menuPress, -1, 10); /* -1 nothing, 0..3 row, 9 capture, 10 the chip */
+        menuPress = constrain(menuPress, -1, 14); /* -1 nothing, 0..14 named menu action ids */
 
         /* A panel effect is always taken as a change, so the same animation can be
          * started twice in a row. The client only names the effect and its number; the

@@ -10,6 +10,9 @@ mkdir -p build
 g++ -std=c++17 -O1 -Wall -Wextra -o build/test_trainer_math test_trainer_math.cpp
 ./build/test_trainer_math
 
+g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_menu test_trainer_menu.cpp
+./build/test_trainer_menu
+
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_session test_trainer_session.cpp
 ./build/test_trainer_session
 

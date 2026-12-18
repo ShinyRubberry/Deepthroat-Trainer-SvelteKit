@@ -272,6 +272,9 @@ export async function startMockDevice({ port = 0, repo = REPO } = {}) {
 					break;
 				case 'menu_open':
 					state.menu_open = !!value;
+					state.menu_page = state.menu_open ? 1 : 0;
+					break;
+				case 'menu_press':
 					break;
 				case 'fx':
 					if (value) state.notice = value === 2 ? 'praise ' + (patch.fx_text || '') : 'rep ' + (patch.fx_count || '');

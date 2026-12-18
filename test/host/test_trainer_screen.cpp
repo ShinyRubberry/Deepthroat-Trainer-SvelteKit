@@ -77,8 +77,17 @@ int main()
     in.batteryKnown = true;
     in.batteryV = 3.9f;
     in.menuOpen = true;
+    in.menuPage = 2;
     in.menuNotice = "PLAYING - MENU LOCKED";
     in.menuNoticeMs = 1234;
+    in.touchPressed = true;
+    in.touchX = 300;
+    in.touchY = 250;
+    in.wifiConnected = true;
+    in.wifiAp = false;
+    in.wifiSsid = "TestNet";
+    in.wifiIp = "10.0.0.2";
+    in.wifiRssi = -60;
     in.calStep = kCalStepFull;
     in.calRangeMm = 30.0f;
     in.calZeroMm = 50.0f;
@@ -88,7 +97,6 @@ int main()
     in.fxStartMs = 999;
     in.fxCount = 7;
     in.fxText = "GREAT JOB";
-    in.footer = "10.0.0.2 -60dBm";
 
     const TrainerScreen screen = buildScreen(in, view);
     expectNear("depth copied", screen.depthMm, 60.0f);
@@ -118,12 +126,20 @@ int main()
     expectNear("battery volts copied", screen.batteryV, 3.9f);
     expectInt("unit copied", screen.unit, 1);
     expectInt("menu open copied", screen.menuOpen, 1);
-    expectInt("menu locked while active", screen.menuLocked, 1);
+    expectInt("menu page copied", screen.menuPage, 2);
     expectInt("menu mode clamped from play mode", screen.menuMode, kPlayModeReps);
     expectInt("menu level mirrors goal", screen.menuLevel, 3);
     expectInt("menu level count in use", screen.levelCount, 7);
     expectText("menu notice copied", screen.menuNotice, "PLAYING - MENU LOCKED");
     expectInt("menu notice time copied", (int)screen.menuNoticeMs, 1234);
+    expectInt("touch pressed copied", screen.touchPressed, 1);
+    expectInt("touch x copied", screen.touchX, 300);
+    expectInt("touch y copied", screen.touchY, 250);
+    expectInt("wifi connected copied", screen.wifiConnected, 1);
+    expectInt("wifi ap copied", screen.wifiAp, 0);
+    expectText("wifi ssid copied", screen.wifiSsid, "TestNet");
+    expectText("wifi ip copied", screen.wifiIp, "10.0.0.2");
+    expectInt("wifi rssi copied", screen.wifiRssi, -60);
     expectInt("calibration step copied", screen.calStep, kCalStepFull);
     expectNear("cal range copied", screen.calRangeMm, 30.0f);
     expectNear("cal zero copied", screen.calZeroMm, 50.0f);
@@ -133,7 +149,6 @@ int main()
     expectInt("fx start copied", (int)screen.fxStartMs, 999);
     expectInt("fx count copied", screen.fxCount, 7);
     expectText("fx text copied", screen.fxText, "GREAT JOB");
-    expectText("footer copied", screen.footer, "10.0.0.2 -60dBm");
 
     /* Session inactive unlocks the menu; hold mode is not rep mode. */
     SessionView idle;
@@ -142,13 +157,14 @@ int main()
     freePlay.playMode = kPlayModeHold;
     freePlay.levelCount = 0;
     freePlay.menuOpen = false;
-    freePlay.footer = "this footer is far too long for a forty byte panel line";
+    freePlay.wifiSsid = "this ssid is far too long for the snapshot buffer";
+    freePlay.wifiIp = "this ip is far too long for the snapshot buffer";
     freePlay.fxText = "this praise text is too long";
     const TrainerScreen idleScreen = buildScreen(freePlay, idle);
-    expectInt("menu unlocked while idle", idleScreen.menuLocked, 0);
     expectInt("hold mode is not rep mode", idleScreen.repMode, 0);
     expectInt("level count falls back to one", idleScreen.levelCount, 1);
-    expectInt("footer truncated to buffer", (int)std::strlen(idleScreen.footer), 39);
+    expectInt("ssid truncated to buffer", (int)std::strlen(idleScreen.wifiSsid), 32);
+    expectInt("ip truncated to buffer", (int)std::strlen(idleScreen.wifiIp), 15);
     expectInt("fx text truncated to buffer", (int)std::strlen(idleScreen.fxText), 23);
 
     if (failures != 0)

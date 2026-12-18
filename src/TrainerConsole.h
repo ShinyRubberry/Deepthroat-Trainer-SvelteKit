@@ -21,7 +21,7 @@
 #include "TrainerDisplay.h"
 #include "trainer_math.h"
 
-/* Set by the serial console when it is asked to press the menu chip. The trainer task owns the
+/* Set by the serial console when it is asked to press the menu button. The trainer task owns the
  * state, so the console only raises this and the task presses it - the same path a finger takes. */
 static volatile bool g_consoleMenuPress = false;
 
@@ -37,7 +37,7 @@ static volatile bool g_consoleSessionToggle = false;
 
 /* Bench-only controls: the goal level and the play mode are settings/commands the
  * web UI normally sets. The console raises them so a run can be driven with no
- * network, exactly like the menu chip. -1 means nothing pending. */
+ * network, exactly like the menu button. -1 means nothing pending. */
 static volatile int g_consoleGoalLevel = -1;
 static volatile int g_consolePlayMode = -1;
 
@@ -129,7 +129,7 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
         }
         else if (line[0] == 'm')
         {
-            /* The same press a finger makes on the menu chip, so the panel can be driven from
+            /* The same press a finger makes on the menu button, so the panel can be driven from
              * here when the board has no network and nobody is standing in front of it. */
             g_consoleMenuPress = true;
             Serial.println("menu press requested");
@@ -200,7 +200,7 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
         }
         else if (line[0] == 'h')
         {
-            Serial.println("s = state, m = press menu chip, n = session on/off, g <level> = goal, p <0|1> = mode, d <mm>|off = bench depth, f x y w h = panel crop");
+            Serial.println("s = state, m = press menu button, n = session on/off, g <level> = goal, p <0|1> = mode, d <mm>|off = bench depth, f x y w h = panel crop");
         }
         else if (line[0] != '\0')
         {

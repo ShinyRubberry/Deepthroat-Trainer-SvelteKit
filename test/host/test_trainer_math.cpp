@@ -324,66 +324,13 @@ int main()
         expectTrue("a zero period stays on", fxPulseOn(1234, 0));
     }
 
-    /* ---- the panel menu: play mode, level, and where a finger lands ------- */
+    /* ---- the panel menu rules: play mode, level, lock ---------------------- */
     expectInt("the mode steps from hold to reps", nextPlayMode(kPlayModeHold), kPlayModeReps);
     expectInt("and wraps back to hold", nextPlayMode(kPlayModeReps), kPlayModeHold);
     expectInt("a mode below the range clamps to hold", clampPlayMode(-3), kPlayModeHold);
     expectInt("a mode above the range clamps", clampPlayMode(9), kPlayModeCount - 1);
     expectStr("the hold mode is named", playModeName(kPlayModeHold), "HOLD GOAL");
     expectStr("the rep mode is named", playModeName(kPlayModeReps), "COUNT REPS");
-
-    /* Every row is reachable, and the gaps between them are misses rather than a
-     * neighbouring row's business. */
-    expectInt("the first row is hit at its middle", menuRowAt(menuRowTop(kMenuRowMode) + kMenuRowHeight / 2.0f), kMenuRowMode);
-    expectInt("the level row is its own row", menuRowAt(menuRowTop(kMenuRowLevel) + 1.0f), kMenuRowLevel);
-    expectInt("the close row is the last one", menuRowAt(menuRowTop(kMenuRowClose) + kMenuRowHeight - 1.0f), kMenuRowClose);
-    expectInt("above every row is a miss", menuRowAt(menuRowTop(kMenuRowMode) - 1.0f), -1);
-    expectInt("the gap between two rows is a miss", menuRowAt(menuRowTop(kMenuRowMode) + kMenuRowHeight + 1.0f), -1);
-    expectInt("below every row is a miss", menuRowAt(menuRowTop(kMenuRowClose) + kMenuRowHeight + 1.0f), -1);
-
-    /* Geometry guards: everything the menu draws has to land inside the visible round
-     * window, and the chip has to sit clear of the hold bar it is drawn under. */
-    const float visibleRadius = 228.0f;
-    expectTrue("the title is inside the round window", (kMenuRowTopY + 20.0f) > -visibleRadius);
-    expectTrue("the last row is inside the round window", (menuRowTop(kMenuRowCount - 1) + kMenuRowHeight) < visibleRadius);
-    expectTrue("the hint line is inside the round window", (menuRowTop(kMenuRowCount) + 30.0f) < visibleRadius);
-    expectTrue("the chip is inside the round window", (kMenuButtonCentreY + kMenuButtonHalfHeight) < visibleRadius);
-
-    /* The chip and the footer must stay in separate bands, at the panel centre this project
-     * ships (231, from TrainerSettingsService::panel_centre_y). The footer erases a box
-     * around itself before drawing, and a chip inside that band is wiped off the panel. */
-    {
-        const float centreY = 231.0f;
-        const float chipBottom = centreY + kMenuButtonCentreY + kMenuButtonHalfHeight;
-        const float footerTop = (float)kPanelFooterCy - (float)kPanelFooterBandHalf;
-        expectTrue("the footer band is below the menu chip", chipBottom < footerTop);
-        expectTrue("the chip is above the footer it would otherwise erase",
-                   (centreY + kMenuButtonCentreY + kMenuButtonHalfHeight + 4.0f) <= (float)kPanelFooterCy);
-        expectTrue("the footer is still inside the round window",
-                   ((float)kPanelFooterCy + 10.0f - centreY) < visibleRadius);
-    }
-
-    /* The chip: a tap on it opens the menu, a tap beside it starts a session instead. The
-     * accepted area is deliberately larger than the drawing. */
-    expectTrue("the middle of the chip is a hit", menuButtonHit(0.0f, kMenuButtonCentreY));
-    expectTrue("the outer edge of the accepted area is a hit",
-               menuButtonHit(kMenuButtonTouchHalfWidth - 0.5f, kMenuButtonCentreY));
-    expectTrue("beside the accepted area is a miss",
-               !menuButtonHit(kMenuButtonTouchHalfWidth + 2.0f, kMenuButtonCentreY));
-    expectTrue("above the accepted area is a miss",
-               !menuButtonHit(0.0f, kMenuButtonCentreY - kMenuButtonTouchHalfHeight - 2.0f));
-    expectTrue("the accepted area is larger than the drawing",
-               kMenuButtonTouchHalfWidth > kMenuButtonHalfWidth &&
-               kMenuButtonTouchHalfHeight > kMenuButtonHalfHeight);
-    expectTrue("the drawn chip still fits inside the accepted area",
-               kMenuButtonHalfWidth < kMenuButtonTouchHalfWidth &&
-               kMenuButtonHalfHeight < kMenuButtonTouchHalfHeight);
-    /* The battery sits beside the chip and outside its touch target, so tapping the battery
-     * is not tapping the button. */
-    expectTrue("the battery is left of the chip",
-               kPanelBatteryCentreDx < -kMenuButtonHalfWidth);
-    expectTrue("the battery is outside the chip's touch target",
-               (kPanelBatteryCentreDx + 15.0f) < -kMenuButtonTouchHalfWidth);
 
     /* The level dial: free play, then 1..count, and it turns both ways. */
     expectInt("from free play, forward is level 1", menuLevelStep(0, 5, 1), 1);
@@ -395,15 +342,6 @@ int main()
     expectInt("with no levels at all the dial stays at free play", menuLevelStep(0, 0, 1), 0);
     expectInt("with ten levels it reaches level 10", menuLevelStep(9, 10, 1), 10);
     expectInt("one level climbs and then wraps", menuLevelStep(1, 1, 1), 0);
-
-    /* A row's left third steps back, the rest steps forward. */
-    expectInt("the left edge of a row goes back", menuStepDirection(-kMenuRowHalfWidth + 1.0f), -1);
-    expectInt("the middle of a row goes forward", menuStepDirection(0.0f), 1);
-    expectInt("the right edge of a row goes forward", menuStepDirection(kMenuRowHalfWidth - 1.0f), 1);
-
-    /* The lock, which is the whole point of the feature. */
-    expectTrue("the menu may be used while nothing plays", menuUsable(false));
-    expectTrue("the menu refuses while a play runs", !menuUsable(true));
 
     {
         char label[16];
@@ -434,14 +372,6 @@ int main()
         samples[3] = 170.0f;
         expectTrue("a moving reading is not stable", !readingIsStable(samples, kCalibrationSamples));
         expectTrue("a short window is not stable", !readingIsStable(samples, 3));
-
-        /* Four rows now, and the last one still has to be reachable and inside the window. */
-        expectInt("the guide is the third row", kMenuRowCalibrate, 2);
-        expectInt("CLOSE moved to the fourth row", kMenuRowClose, 3);
-        expectInt("there are four rows to draw", kMenuRowCount, 4);
-        expectInt("the last row is reachable", menuRowAt(menuRowTop(kMenuRowCount - 1) + 1.0f), kMenuRowCount - 1);
-        expectInt("just below the last row is still a miss",
-                  menuRowAt(menuRowTop(kMenuRowCount - 1) + kMenuRowHeight + 2.0f), -1);
     }
 
     /* ---- the ladder builder: bands of one width, laid end to end ------------ */

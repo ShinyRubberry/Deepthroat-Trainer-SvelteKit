@@ -702,83 +702,8 @@ inline bool fxPulseOn(uint32_t nowMs, uint32_t periodMs)
 
 /* ------------------------------------------------------------------- menu ---- */
 
-/* The panel menu: play mode and level, picked with a finger on the glass.
-
- * One source of truth for the geometry. The display draws the rows with these numbers and
- * the touch handler hit-tests with the same ones, so a row cannot be painted in one place
- * and picked in another. The y values are offsets from the panel centre, positive down. */
-
-constexpr int kMenuRowMode = 0;
-constexpr int kMenuRowLevel = 1;
-constexpr int kMenuRowCalibrate = 2;
-constexpr int kMenuRowClose = 3;
-constexpr int kMenuRowCount = 4;
-
-/* Four rows instead of three: tighter, so the last row and the hint line still land inside the
- * round window (checked by the host test). */
-constexpr float kMenuRowTopY = -110.0f;
-constexpr float kMenuRowHeight = 50.0f;
-constexpr float kMenuRowGap = 6.0f;
-constexpr float kMenuRowHalfWidth = 150.0f;
-
-/* The button that opens the menu: a chip below the hold bar, inside the ring. The drawn size
- * and the touch target are separate: the chip is 132x40 px, and a finger gets 160x56. */
-constexpr float kMenuButtonHalfWidth = 66.0f;      /* drawn */
-constexpr float kMenuButtonHalfHeight = 20.0f;     /* drawn */
-constexpr float kMenuButtonTouchHalfWidth = 80.0f; /* accepted */
-constexpr float kMenuButtonTouchHalfHeight = 28.0f;
-constexpr float kMenuButtonCentreY = 158.0f;
-
-/* The battery symbol moves out of the top corner and sits beside the menu button, where the
- * eye already goes for the controls. Its centre is this far left of the panel centre, clear of
- * the chip's touch target so a tap there is not a tap on the button, and far enough left that
- * the body and its nub end 10 px short of the chip's drawn edge: at -100 the nub landed exactly
- * on the chip's outline, which read as the battery cutting into the button. */
-constexpr float kPanelBatteryCentreDx = -110.0f;
-
-/* The panel's absolute bottom band, kept here so it has one home. The footer sits below the
- * menu chip, and the two must not overlap: the footer erases a box around itself before it
- * draws, so a chip in that band is wiped off the panel every time the footer text changes.
- * kPanelFooterBandHalf is that erase box's half height. */
-constexpr int kPanelFooterCy = 434;
-constexpr int kPanelFooterBandHalf = 16;
-
-inline float menuRowTop(int row)
-{
-    return kMenuRowTopY + (float)row * (kMenuRowHeight + kMenuRowGap);
-}
-
-/* Which row a finger at dy (relative to the centre) is on, or -1 for none. The gap
- * between two rows is a miss on purpose. */
-inline int menuRowAt(float dy)
-{
-    for (int row = 0; row < kMenuRowCount; ++row)
-    {
-        const float top = menuRowTop(row);
-        if (dy >= top && dy <= top + kMenuRowHeight)
-        {
-            return row;
-        }
-    }
-    return -1;
-}
-
-/* The menu button: a rounded rectangle centred on the panel's vertical axis. The accepted
- * area is larger than the drawing, because the touch controller reports a point with a few
- * pixels of noise and a control that needs a precise hit reads as broken. */
-inline bool menuButtonHit(float dx, float dy)
-{
-    return (dx >= -kMenuButtonTouchHalfWidth && dx <= kMenuButtonTouchHalfWidth &&
-            dy >= kMenuButtonCentreY - kMenuButtonTouchHalfHeight &&
-            dy <= kMenuButtonCentreY + kMenuButtonTouchHalfHeight);
-}
-
-/* A row has two halves where that makes sense: the left third steps back, the rest
- * steps forward. Returns -1 for back, +1 for forward. */
-inline int menuStepDirection(float dx)
-{
-    return (dx < -(kMenuRowHalfWidth / 3.0f)) ? -1 : 1;
-}
+/* The panel menu's geometry and hit testing live in TrainerMenu.h; the play
+ * mode and level rules below are shared by the menu and the session. */
 
 /* --------------------------------------------------------------- play mode ---- */
 
@@ -819,13 +744,6 @@ inline int menuLevelStep(int level, int count, int direction)
     return index;
 }
 
-/* The menu changes the game, so it is closed to the finger while a session runs. One
- * place decides this, and both the button and the level rows ask it. */
-inline bool menuUsable(bool sessionActive)
-{
-    return !sessionActive;
-}
-
 /* The level as the menu writes it: free play is 0, which is exactly what the goal level
  * field means everywhere else. */
 inline int menuLevelLabel(int level, int count, char *buffer, size_t size)
@@ -840,14 +758,6 @@ inline int menuLevelLabel(int level, int count, char *buffer, size_t size)
     }
     return 0;
 }
-
-/* A row press means nothing unless the menu is on the screen, exactly as on the glass: the
- * two inputs run the same path. This index is the calibration wizard's capture, which a finger
- * reaches by tapping while the guide is up. */
-constexpr int kMenuPressCapture = 9;
-/* The menu chip itself: open it, close it, or leave the calibration guide, exactly as a finger
- * on the chip does. */
-constexpr int kMenuPressChip = 10;
 
 /* ------------------------------------------------------------- calibration ---- */
 

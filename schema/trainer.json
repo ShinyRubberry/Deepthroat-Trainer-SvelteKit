@@ -32,9 +32,9 @@
       "type": "number",
       "default": -1
     },
-    "menu_locked": {
-      "type": "boolean",
-      "default": false
+    "menu_page": {
+      "type": "number",
+      "default": 0
     },
     "sensor_present": {
       "type": "boolean",

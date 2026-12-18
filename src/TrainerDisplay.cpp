@@ -35,19 +35,22 @@ static bool g_centreChanged = false;
 #define TICK_PEAK_R_OUT 226
 #define TICK_PEAK_R_IN 219
 
-#define READOUT_CY 200
+/* Gauge content sits above the 240x110 menu button (top edge dy +96). */
+#define READOUT_CY (CY - 70)
 #define READOUT_SCALE 2
-#define UNIT_CY 262
-#define LEVEL_CY 305
-#define SESSION_CY 332
-#define HOLD_BAR_X 165
-#define HOLD_BAR_Y 349
+#define UNIT_CY (CY + 2)
+#define LEVEL_CY (CY + 34)
+#define SESSION_CY (CY + 62)
 #define HOLD_BAR_W 150
+#define HOLD_BAR_X (CX - HOLD_BAR_W / 2)
+#define HOLD_BAR_Y (CY + 74)
 #define HOLD_BAR_H 15
-/* Below the menu chip: the footer erases a box around itself before drawing, and a chip in
- * that band would be wiped off the panel every time the signal reading changes. */
-#define FOOTER_CY trainer::kPanelFooterCy
-#define HEADER_CY 100
+#define HEADER_CY (CY - 143)
+/* Banner notice: top band on the gauge and row pages, bottom gap on pages whose
+ * primary action is at the top (Play, calibration guide). */
+#define NOTICE_CY_GAUGE (CY - 175)
+#define NOTICE_CY_PAGE (CY - 180)
+#define NOTICE_CY_BOTTOM (CY + 84)
 
 /* The clear disc the animation's words live in, drawn instead of a rectangle. The rings and the
  * words share a centre, so a disc means every ring at or above this radius lies wholly outside the
@@ -57,10 +60,9 @@ static bool g_centreChanged = false;
  * still fit (their old 150x100 box reached only 180 at the corners). */
 #define FX_CLEAR_RADIUS 176
 
-/* Battery symbol: beside the menu button, where the controls are. It used to sit in the top
- * left, where it competed with the peak readout. */
-#define BATTERY_X (CX + (int16_t)trainer::kPanelBatteryCentreDx)
-#define BATTERY_CY (CY + (int16_t)trainer::kMenuButtonCentreY)
+/* Battery symbol: top row inside the ring, left of the PEAK header. */
+#define BATTERY_X (CX - 90)
+#define BATTERY_CY (CY - 143)
 #define BATTERY_W 30
 
 /* fillArc works in whole degrees, so the join between the ring's old segment and the new one
@@ -213,18 +215,49 @@ void TrainerDisplay::eraseBox(int16_t cx, int16_t cy, int16_t halfWidth, int16_t
     _gfx->fillRect(cx - halfWidth, cy - halfHeight, halfWidth * 2, halfHeight * 2, COL_BG);
 }
 
-/* Arduino_GFX places a custom-font string with y as the BASELINE, and the
- * baseline sits 2/3 of the line height below the top of the glyph box. For a box
- * of height yAdvance * scale centred on cy the baseline is therefore
- * cy + (yAdvance * scale) / 6. */
+/* Arduino_GFX places a custom-font string with y as the BASELINE. Centre the actual ink
+ * of this string vertically on cy: look at the glyph boxes in the text and put the middle
+ * of their top/bottom bounds on cy, so a label is centred in its button regardless of
+ * ascenders, descenders or a font's yAdvance split. */
 void TrainerDisplay::drawCentered(const GFXfont *font, uint8_t scale, int16_t cx, int16_t cy, const char *text, uint16_t color)
 {
     const int16_t width = textWidth(font, text, scale);
-    const int16_t yAdvance = (int16_t)pgm_read_byte(&font->yAdvance) * scale;
+    const uint16_t first = pgm_read_word(&font->first);
+    const uint16_t last = pgm_read_word(&font->last);
+    int16_t top = 0;
+    int16_t bottom = 0;
+    bool any = false;
+    for (const char *p = text; *p; p++)
+    {
+        const uint8_t c = (uint8_t)*p;
+        if (c < first || c > last)
+        {
+            continue;
+        }
+        GFXglyph *glyph = pgm_read_glyph_ptr(font, c - first);
+        const int16_t height = (int16_t)pgm_read_byte(&glyph->height);
+        if (height == 0)
+        {
+            continue;
+        }
+        const int16_t yOffset = (int16_t)(int8_t)pgm_read_byte(&glyph->yOffset);
+        if (!any)
+        {
+            top = yOffset;
+            bottom = yOffset + height;
+            any = true;
+        }
+        else
+        {
+            if (yOffset < top) top = yOffset;
+            if (yOffset + height > bottom) bottom = yOffset + height;
+        }
+    }
+    const int16_t baseline = any ? (int16_t)(cy - (top + bottom) * (int16_t)scale / 2) : cy;
     _gfx->setFont(font);
     _gfx->setTextSize(scale);
     _gfx->setTextColor(color, color);
-    _gfx->setCursor(cx - width / 2, cy + yAdvance / 6);
+    _gfx->setCursor(cx - width / 2, baseline);
     _gfx->print(text);
 }
 
@@ -241,12 +274,10 @@ void TrainerDisplay::drawStatic()
     _lastUnit = "";
     _lastLevelLine = "";
     _lastSessionLine = "";
-    _lastFooter = "";
     _lastReadoutWidth = 0;
     _lastUnitWidth = 0;
     _lastLevelWidth = 0;
     _lastSessionWidth = 0;
-    _lastFooterWidth = 0;
     _lastHoldProgress = -1.0f;
     _drawnGauge = 0.0f;
     _drawnGoalGauge = -1.0f;
@@ -255,16 +286,8 @@ void TrainerDisplay::drawStatic()
     _drawnInZone = false;
     _lastSessionActive = false;
     _batteryBucket = -2; /* the screen is black again: the symbol has to be redrawn */
-    /* Every line that keeps a "already drawn" cache has to forget it here, or frame 0
-     * draws it and the next fillScreen wipes it for good. _lastPeakLine, its width and
-     * the menu notice width were missing from this list, which is why the PEAK caption
-     * and the notice disappeared while the rest of the screen kept drawing. */
     _lastPeakLine = "";
     _lastPeakWidth = 0;
-    _lastMenuNoticeWidth = 0;
-    _menuButtonLocked = -1; /* so is the menu chip, in whichever state it is now */
-    _calDrawn = false;      /* and the calibration page, when it next runs */
-    _calDrawnStep = 0xFF;
 }
 
 /* Arduino_GFX::fillArc() folds both angles into 0..360 with fmodf and then asks
@@ -527,10 +550,9 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
     }
 }
 
-/* A battery symbol at the top left, inside the ring: a body with a nub, filled by the
- * cell voltage. 3.30 V is the empty mark and 4.20 V the full one, the usual range of
- * the single cell this board carries. The fill only repaints when it crosses a 5 %
- * step, so an idle panel costs one comparison per frame. */
+/* A battery symbol in the top row inside the ring, left of PEAK: a body with a nub,
+ * filled by the cell voltage. 3.30 V is the empty mark and 4.20 V the full one, the usual
+ * range of the single cell this board carries. */
 void TrainerDisplay::drawBattery(bool known, float volts)
 {
     int percent = -1;
@@ -549,8 +571,9 @@ void TrainerDisplay::drawBattery(bool known, float volts)
 
     const uint16_t color = !known ? COL_DIM
                                   : ((percent <= 15) ? COL_WARN : ((percent <= 40) ? COL_GOAL : COL_ZONE));
-    /* Clear the body's area plus the nub, then draw the outline and the fill. */
-    _gfx->fillRect(BATTERY_X - 3, BATTERY_CY - 11, BATTERY_W + 11, 22, COL_BG);
+    /* Clear the body's area plus the nub (kept inside the ring's inner radius), then draw
+     * the outline and the fill. */
+    _gfx->fillRect(BATTERY_X - 1, BATTERY_CY - 9, BATTERY_W + 10, 18, COL_BG);
     _gfx->drawRoundRect(BATTERY_X, BATTERY_CY - 8, BATTERY_W, 16, 3, color);
     _gfx->fillRect(BATTERY_X + BATTERY_W, BATTERY_CY - 3, 4, 6, color);
     if (known && percent > 0)
@@ -644,18 +667,12 @@ void TrainerDisplay::drawHoldBar(const TrainerScreen &screen)
     }
 }
 
-void TrainerDisplay::drawFooter(const TrainerScreen &screen)
+/* Missing sensor: a prominent warning in the gauge centre instead of the old footer line. */
+void TrainerDisplay::drawSensorMissing(const TrainerScreen &screen)
 {
-    if (_lastFooter == screen.footer)
-    {
-        return;
-    }
-    const int16_t halfHeight = (int16_t)pgm_read_byte(&FreeSans9pt7b.yAdvance) / 2 + 3;
-    eraseBox(CX, FOOTER_CY, _lastFooterWidth / 2 + 6, halfHeight);
-    _lastFooter = screen.footer;
-    _lastFooterWidth = textWidth(&FreeSans9pt7b, screen.footer, 1);
-    drawCentered(&FreeSans9pt7b, 1, CX, FOOTER_CY, screen.footer,
-                 screen.sensorOk ? COL_DIM : COL_WARN);
+    (void)screen;
+    drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 20, "NO SENSOR", COL_WARN);
+    drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY + 34, "CHECK THE I2C SENSOR", 300, COL_DIM);
 }
 
 /* ------------------------------------------------------------ panel centre ---- */
@@ -769,237 +786,384 @@ void TrainerDisplay::drawEffect(const TrainerScreen &screen, uint32_t nowMs, flo
 
 /* ------------------------------------------------------------------- menu ---- */
 
-void TrainerDisplay::drawLeftAligned(const GFXfont *font, uint8_t scale, int16_t left, int16_t cy, const char *text, uint16_t color)
-{
-    /* drawCentered already places the baseline correctly for these fonts. */
-    drawCentered(font, scale, left + textWidth(font, text, scale) / 2, cy, text, color);
-}
+/* ------------------------------------------------------------- new menu ---- */
 
-/* The chip that opens the menu, under the hold bar. It is part of the static frame: it
- * is drawn with the panel and only repainted when a session starts or ends, because that
- * is the one thing that changes about it. */
-void TrainerDisplay::drawMenuButton(const TrainerScreen &screen)
+void TrainerDisplay::drawCenteredFit(const GFXfont *font, uint8_t scale, int16_t cx, int16_t cy,
+                                     const char *text, int16_t maxWidth, uint16_t color)
 {
-    const int locked = screen.menuLocked ? 1 : 0;
-    if (_menuButtonLocked == locked)
+    if (text == nullptr)
     {
         return;
     }
-    _menuButtonLocked = locked;
-
-    const int16_t halfW = (int16_t)trainer::kMenuButtonHalfWidth;
-    const int16_t halfH = (int16_t)trainer::kMenuButtonHalfHeight;
-    const int16_t cy = CY + (int16_t)trainer::kMenuButtonCentreY;
-    /* Locked is dim, not invisible: a chip drawn in the track colour on a black panel is a
-     * control nobody can find, and the answer it gives (a notice that a play is running) is
-     * worth being able to ask for. */
-    const uint16_t edge = screen.menuLocked ? COL_DIM : COL_ACCENT;
-    const uint16_t ink = screen.menuLocked ? COL_DIM : COL_TEXT;
-
-    _gfx->fillRoundRect(CX - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, COL_BG);
-    _gfx->drawRoundRect(CX - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, edge);
-    drawCentered(&FreeSansBold12pt7b, 1, CX, cy, "MENU", ink);
+    char buffer[48];
+    snprintf(buffer, sizeof(buffer), "%s", text);
+    if (textWidth(font, buffer, scale) > maxWidth)
+    {
+        const size_t len = strlen(buffer);
+        size_t keep = (len > 3) ? (len - 3) : 0;
+        buffer[keep] = '\0';
+        while (keep > 0 && textWidth(font, buffer, scale) + textWidth(font, "...", scale) > maxWidth)
+        {
+            buffer[--keep] = '\0';
+        }
+        strncat(buffer, "...", sizeof(buffer) - strlen(buffer) - 1);
+    }
+    drawCentered(font, scale, cx, cy, buffer, color);
 }
 
-/* One row: a name on the left, its value on the right. */
-void TrainerDisplay::drawMenuRow(int row, const char *label, const char *value, uint16_t valueColor)
+float TrainerDisplay::touchDx(const TrainerScreen &screen) const
 {
-    const int16_t halfW = (int16_t)trainer::kMenuRowHalfWidth;
-    const int16_t height = (int16_t)trainer::kMenuRowHeight;
-    const int16_t cy = CY + (int16_t)(trainer::menuRowTop(row) + trainer::kMenuRowHeight / 2.0f);
-
-    _gfx->fillRoundRect(CX - halfW, cy - height / 2, halfW * 2, height, 12, COL_TRACK);
-    drawLeftAligned(&FreeSansBold12pt7b, 1, CX - halfW + 16, cy, label, COL_DIM);
-    drawLeftAligned(&FreeSansBold12pt7b, 1, CX + halfW - 16 - textWidth(&FreeSansBold12pt7b, value, 1),
-                    cy, value, valueColor);
+    return (float)screen.touchX - (float)CX;
 }
 
-/* The overlay. It clears the panel once, when it opens, and after that paints a row only
- * when that row's value changed: a per-frame clear is what makes this panel flash, and
- * the menu is otherwise a still picture. */
-void TrainerDisplay::drawMenu(const TrainerScreen &screen, uint32_t nowMs)
+float TrainerDisplay::touchDy(const TrainerScreen &screen) const
 {
-    (void)nowMs;
-
-    /* Drawn every frame, with no guard.
-     *
-     * The guard that used to live here was correct while erases were cached: it stopped the menu
-     * being repainted unnecessarily. The canvas changed the rule - render() now calls drawStatic()
-     * on every frame, which wipes the canvas - so "drawn once" means "drawn once and then wiped".
-     * The result was a black screen with the main frame's big number still on the glass, which is
-     * the whole of the bug Basti reported.
-     *
-     * The calibration guide below learned this first and kept its fix. The menu did not. */
-    {
-        _gfx->fillScreen(COL_BG);
-        drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 148, "MENU", COL_TEXT);
-
-        const int level = screen.menuLevel;
-        const int count = (int)screen.levelCount;
-        char text[24];
-        char label[16];
-        trainer::menuLevelLabel(level, count, label, sizeof(label));
-        if ((level >= 1) && (level <= count))
-        {
-            snprintf(text, sizeof(text), "%s OF %d", label, count);
-        }
-        else
-        {
-            snprintf(text, sizeof(text), "FREE PLAY");
-        }
-
-        drawMenuRow(trainer::kMenuRowMode, "PLAY", trainer::playModeName(screen.menuMode),
-                    screen.menuLocked ? COL_DIM : COL_ACCENT);
-        drawMenuRow(trainer::kMenuRowLevel, "LEVEL", text, screen.menuLocked ? COL_DIM : COL_ACCENT);
-        drawMenuRow(trainer::kMenuRowCalibrate, "CALIBRATE", "TWO POINTS",
-                    screen.menuLocked ? COL_DIM : COL_ACCENT);
-        drawMenuRow(trainer::kMenuRowClose, "", "CLOSE", COL_DIM);
-        drawCentered(&FreeSans9pt7b, 1, CX, CY + (int16_t)trainer::menuRowTop(trainer::kMenuRowCount) + 30,
-                     "TAP A ROW   LONG PRESS CLOSES", COL_DIM);
-
-        _menuDrawnMode = (int)screen.menuMode;
-        _menuDrawnLevel = level;
-        _menuDrawnCount = count;
-        _menuDrawn = true;
-        /* _valid is NOT cleared here. Clearing it makes the next render run drawStatic(),
-         * which fills the panel black - and because the rows below are drawn only when their
-         * value changed, the menu then vanished one frame after it appeared, leaving the bare
-         * static frame on the glass. The full repaint belongs on the way OUT, and the
-         * _menuDrawn block below render() does it. */
-        return;
-    }
-
-    /* A value that changed since the menu opened. */
-    if ((_menuDrawnMode != (int)screen.menuMode) || (_menuDrawnLevel != screen.menuLevel) ||
-        (_menuDrawnCount != (int)screen.levelCount))
-    {
-        const int level = screen.menuLevel;
-        const int count = (int)screen.levelCount;
-        char text[24];
-        char label[16];
-        trainer::menuLevelLabel(level, count, label, sizeof(label));
-        if ((level >= 1) && (level <= count))
-        {
-            snprintf(text, sizeof(text), "%s OF %d", label, count);
-        }
-        else
-        {
-            snprintf(text, sizeof(text), "FREE PLAY");
-        }
-        drawMenuRow(trainer::kMenuRowMode, "PLAY", trainer::playModeName(screen.menuMode), COL_ACCENT);
-        drawMenuRow(trainer::kMenuRowLevel, "LEVEL", text, COL_ACCENT);
-        _menuDrawnMode = (int)screen.menuMode;
-        _menuDrawnLevel = level;
-        _menuDrawnCount = count;
-    }
+    return (float)screen.touchY - (float)CY;
 }
 
-/* "the menu is closed while a play runs" - the answer a tap on the chip gets during a
- * session. It shows for a few seconds and then removes itself. It lives above the header,
- * which is the one band on this panel that no other element uses: at this y the visible
- * window is 161 px either side of the centre, and the words need about 95. */
-void TrainerDisplay::drawMenuNotice(const TrainerScreen &screen, uint32_t nowMs)
+bool TrainerDisplay::touchOn(const TrainerScreen &screen, int action) const
 {
-    const int16_t cy = CY - 161;
-    const bool fresh = (screen.menuNoticeMs != 0) &&
-                       ((nowMs - screen.menuNoticeMs) < TRAINER_MENU_NOTICE_MS);
-
-    if (fresh && (strcmp(_menuDrawnNotice, screen.menuNotice) != 0))
-    {
-        const int16_t halfWidth = _lastMenuNoticeWidth / 2 + 6;
-        eraseBox(CX, cy, halfWidth, 12);
-        _menuDrawnNotice[0] = '\0';
-        if (screen.menuNotice[0] != '\0')
-        {
-            drawCentered(&FreeSans9pt7b, 1, CX, cy, screen.menuNotice, COL_WARN);
-            snprintf(_menuDrawnNotice, sizeof(_menuDrawnNotice), "%s", screen.menuNotice);
-        }
-        _lastMenuNoticeWidth = textWidth(&FreeSans9pt7b, screen.menuNotice, 1);
-        return;
-    }
-
-    if (!fresh && (_menuDrawnNotice[0] != '\0'))
-    {
-        eraseBox(CX, cy, _lastMenuNoticeWidth / 2 + 6, 12);
-        _menuDrawnNotice[0] = '\0';
-        _lastMenuNoticeWidth = 0;
-    }
+    return screen.touchPressed &&
+           trainer::menuHitAction(screen.menuPage, touchDx(screen), touchDy(screen)) == action;
 }
 
-/* The calibration guide. One instruction at a time, the live reading under it so the operator
- * can see it settle before capturing, and a note that says whether the reading is still. Like
- * the menu it holds its own frame: it clears when the step changes, and after that only the
- * lines whose text changed are repainted. */
-void TrainerDisplay::drawCalibration(const TrainerScreen &screen)
+/* One rounded card with a big label and an optional second value line. */
+void TrainerDisplay::drawCard(const trainer::MenuRect &rect, const char *label, uint16_t labelColor,
+                              const char *value, uint16_t valueColor, bool pressed, bool twoLine,
+                              bool filled, bool danger)
 {
-    if (!_calDrawn || (_calDrawnStep != screen.calStep))
+    const int16_t x = CX + (int16_t)(rect.cx - rect.halfW);
+    const int16_t y = CY + (int16_t)(rect.cy - rect.halfH);
+    const int16_t w = (int16_t)(rect.halfW * 2.0f);
+    const int16_t h = (int16_t)(rect.halfH * 2.0f);
+    const int16_t radius = (h <= w) ? (h / 4) : 22;
+    uint16_t fill = COL_TRACK;
+    uint16_t ink = labelColor;
+    uint16_t valueInk = valueColor;
+    if (filled)
     {
-        _gfx->fillScreen(COL_BG);
-        _calDrawn = true;
-        _calDrawnStep = screen.calStep;
-        _calDrawnLive[0] = '\0';
-        _calDrawnNote[0] = '\0';
-
-        drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 168, "CALIBRATION", COL_DIM);
-
-        if (screen.calStep == trainer::kCalStepZero)
-        {
-            drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 96, "PUT THE HEAD AT 0", COL_TEXT);
-            drawCentered(&FreeSans9pt7b, 1, CX, CY - 58, "then hold still and tap", COL_DIM);
-        }
-        else if (screen.calStep == trainer::kCalStepFull)
-        {
-            drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 96, "PUT THE HEAD AT FULL", COL_TEXT);
-            drawCentered(&FreeSans9pt7b, 1, CX, CY - 58, "then hold still and tap", COL_DIM);
-            char captured[32];
-            snprintf(captured, sizeof(captured), "0 at %d mm", (int)lroundf(screen.calZeroMm));
-            drawCentered(&FreeSans9pt7b, 1, CX, CY - 24, captured, COL_DIM);
-        }
-        else
-        {
-            float travel = 0.0f;
-            trainer::calibrationTravel(screen.calZeroMm, screen.calFullMm, &travel);
-            char line[40];
-            drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 100, "CALIBRATED", COL_ZONE);
-            snprintf(line, sizeof(line), "0 at %d mm", (int)lroundf(screen.calZeroMm));
-            drawCentered(&FreeSans9pt7b, 1, CX, CY - 54, line, COL_TEXT);
-            snprintf(line, sizeof(line), "full at %d mm", (int)lroundf(screen.calFullMm));
-            drawCentered(&FreeSans9pt7b, 1, CX, CY - 24, line, COL_TEXT);
-            snprintf(line, sizeof(line), "travel %d mm", (int)lroundf(travel));
-            drawCentered(&FreeSans9pt7b, 1, CX, CY + 6, line, COL_ZONE);
-            drawCentered(&FreeSans9pt7b, 1, CX, CY + 50, "tap to finish", COL_DIM);
-        }
+        fill = pressed ? COL_TEXT : (danger ? COL_WARN : COL_ACCENT);
+        ink = COL_BG;
+        valueInk = COL_BG;
     }
-
-    if (screen.calStep == trainer::kCalStepDone)
+    else if (pressed)
     {
-        return; /* the finished page is a still picture */
+        fill = trainer::dimColour(COL_ACCENT, 30);
     }
-
-    /* The live reading, and whether it has stopped moving. */
-    char live[24];
-    if (screen.calRangeMm > 0.0f)
+    _gfx->fillRoundRect(x, y, w, h, radius, fill);
+    if (pressed && !filled)
     {
-        snprintf(live, sizeof(live), "%d mm", (int)lroundf(screen.calRangeMm));
+        _gfx->drawRoundRect(x, y, w, h, radius, COL_ACCENT);
+    }
+    if (twoLine)
+    {
+        drawCentered(&FreeSansBold24pt7b, 1, CX + (int16_t)rect.cx, CY + (int16_t)rect.cy - 14, label, ink);
+        if (value != nullptr && value[0] != '\0')
+        {
+            drawCenteredFit(&FreeSansBold12pt7b, 1, CX + (int16_t)rect.cx, CY + (int16_t)rect.cy + 22,
+                            value, w - 12, valueInk);
+        }
     }
     else
     {
-        snprintf(live, sizeof(live), "--");
+        drawCentered(&FreeSansBold24pt7b, 1, CX + (int16_t)rect.cx, CY + (int16_t)rect.cy, label, ink);
     }
-    if (strcmp(live, _calDrawnLive) != 0)
-    {
-        eraseBox(CX, CY + 40, 110, 26);
-        drawCentered(&FreeSansBold24pt7b, 1, CX, CY + 40, live, screen.calStable ? COL_ZONE : COL_TEXT);
-        snprintf(_calDrawnLive, sizeof(_calDrawnLive), "%s", live);
-    }
+}
 
-    const char *note = screen.calStable ? "READY - TAP" : "MOVING...";
-    if (strcmp(note, _calDrawnNote) != 0)
+/* Icon-only nav button at bottom centre: left arrow for BACK, X for CLOSE. Same
+ * position, size and touch target as the gauge burger button. */
+void TrainerDisplay::drawNavIcon(bool closeIcon, bool pressed)
+{
+    const int16_t cx = CX + (int16_t)trainer::kMenuNavCx;
+    const int16_t cy = CY + (int16_t)trainer::kMenuNavCy;
+    const int16_t halfW = (int16_t)trainer::kMenuNavHalfW;
+    const int16_t halfH = (int16_t)trainer::kMenuNavHalfH;
+    const uint16_t fill = pressed ? trainer::dimColour(COL_ACCENT, 30) : COL_TRACK;
+    const uint16_t ink = pressed ? COL_ACCENT : COL_TEXT;
+    _gfx->fillRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, fill);
+    if (pressed)
     {
-        eraseBox(CX, CY + 118, 110, 14);
-        drawCentered(&FreeSans9pt7b, 1, CX, CY + 118, note, screen.calStable ? COL_ZONE : COL_WARN);
-        snprintf(_calDrawnNote, sizeof(_calDrawnNote), "%s", note);
+        _gfx->drawRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, COL_ACCENT);
     }
+    if (closeIcon)
+    {
+        /* X: two diagonals, 5 px thick, 26x26 in the middle. */
+        for (int16_t k = -2; k <= 2; k++)
+        {
+            _gfx->drawLine(cx - 13 + k, cy - 13, cx + 13 + k, cy + 13, ink);
+            _gfx->drawLine(cx - 13 + k, cy + 13, cx + 13 + k, cy - 13, ink);
+        }
+    }
+    else
+    {
+        /* Left arrow: shaft + filled head. */
+        _gfx->fillRoundRect(cx - 6, cy - 3, 22, 6, 3, ink);
+        _gfx->fillTriangle(cx - 17, cy, cx - 3, cy - 11, cx - 3, cy + 11, ink);
+    }
+}
+
+/* 300x110 stadium primary action: the same width as a row, filled accent, dim when disabled. */
+void TrainerDisplay::drawPrimaryButton(const char *label, bool enabled, bool pressed)
+{
+    const int16_t cx = CX + (int16_t)trainer::kMenuPrimaryCx;
+    const int16_t cy = CY + (int16_t)trainer::kMenuPrimaryCy;
+    const int16_t halfW = (int16_t)trainer::kMenuPrimaryHalfW;
+    const int16_t halfH = (int16_t)trainer::kMenuPrimaryHalfH;
+    uint16_t fill = COL_ACCENT;
+    uint16_t ink = COL_BG;
+    if (!enabled)
+    {
+        fill = COL_TRACK;
+        ink = COL_DIM;
+    }
+    else if (pressed)
+    {
+        fill = COL_TEXT;
+    }
+    _gfx->fillRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, fill);
+    drawCentered(&FreeSansBold24pt7b, 1, cx, cy, label, ink);
+}
+
+void TrainerDisplay::drawLevelGlyph(const trainer::MenuRect &rect, bool plus, bool pressed)
+{
+    const int16_t cx = CX + (int16_t)rect.cx;
+    const int16_t cy = CY + (int16_t)rect.cy;
+    const int16_t w = (int16_t)(rect.halfW * 2.0f);
+    const int16_t h = (int16_t)(rect.halfH * 2.0f);
+    const int16_t radius = h / 4;
+    _gfx->fillRoundRect(CX + (int16_t)rect.cx - (int16_t)rect.halfW, CY + (int16_t)rect.cy - (int16_t)rect.halfH,
+                        w, h, radius, pressed ? trainer::dimColour(COL_ACCENT, 30) : COL_TRACK);
+    if (pressed)
+    {
+        _gfx->drawRoundRect(CX + (int16_t)rect.cx - (int16_t)rect.halfW,
+                            CY + (int16_t)rect.cy - (int16_t)rect.halfH, w, h, radius, COL_ACCENT);
+    }
+    const uint16_t ink = COL_TEXT;
+    _gfx->fillRoundRect(cx - 30, cy - 6, 60, 12, 6, ink);
+    if (plus)
+    {
+        _gfx->fillRoundRect(cx - 6, cy - 30, 12, 60, 6, ink);
+    }
+}
+
+/* The small circular burger button in the gauge's bottom gap: quiet until pressed. */
+void TrainerDisplay::drawMenuButton(const TrainerScreen &screen)
+{
+    const int16_t cx = CX + (int16_t)trainer::kMenuButtonCx;
+    const int16_t cy = CY + (int16_t)trainer::kMenuButtonCy;
+    const int16_t halfW = (int16_t)trainer::kMenuButtonHalfW;
+    const int16_t halfH = (int16_t)trainer::kMenuButtonHalfH;
+    const bool pressed = screen.touchPressed && trainer::menuButtonHit(touchDx(screen), touchDy(screen));
+    const uint16_t fill = pressed ? trainer::dimColour(COL_ACCENT, 30) : COL_TRACK;
+    const uint16_t ink = pressed ? COL_ACCENT : COL_DIM;
+    _gfx->fillRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, fill);
+    if (pressed)
+    {
+        _gfx->drawRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, COL_ACCENT);
+    }
+    /* Three burger lines, 36x5 each. */
+    _gfx->fillRoundRect(cx - 18, cy - 15, 36, 5, 2, ink);
+    _gfx->fillRoundRect(cx - 18, cy - 2, 36, 5, 2, ink);
+    _gfx->fillRoundRect(cx - 18, cy + 11, 36, 5, 2, ink);
+}
+
+void TrainerDisplay::drawNoticeBanner(const TrainerScreen &screen, uint32_t nowMs, int16_t cy)
+{
+    const bool fresh = (screen.menuNoticeMs != 0) &&
+                       ((nowMs - screen.menuNoticeMs) < TRAINER_MENU_NOTICE_MS);
+    if (!fresh || screen.menuNotice[0] == '\0')
+    {
+        return;
+    }
+    const int16_t width = textWidth(&FreeSans9pt7b, screen.menuNotice, 1);
+    const int16_t halfW = width / 2 + 10;
+    _gfx->fillRoundRect(CX - halfW, cy - 12, halfW * 2, 24, 12, COL_TRACK);
+    _gfx->drawRoundRect(CX - halfW, cy - 12, halfW * 2, 24, 12, COL_WARN);
+    drawCentered(&FreeSans9pt7b, 1, CX, cy, screen.menuNotice, COL_WARN);
+}
+
+void TrainerDisplay::drawWifiPage(const TrainerScreen &screen, int pressedAction)
+{
+    (void)pressedAction;
+    drawNavIcon(false, touchOn(screen, trainer::kMenuPressBack));
+
+    const char *status = screen.wifiConnected ? "CONNECTED" : (screen.wifiAp ? "SETUP AP" : "NO WI-FI");
+    const uint16_t statusColor = screen.wifiConnected ? COL_ZONE : (screen.wifiAp ? COL_GOAL : COL_WARN);
+    drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 70, status, statusColor);
+
+    int16_t cy = CY - 32;
+    if (screen.wifiSsid[0] != '\0')
+    {
+        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, cy, screen.wifiSsid, 300, COL_TEXT);
+        cy += 26;
+    }
+    if (screen.wifiIp[0] != '\0')
+    {
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY + 8, screen.wifiIp, COL_TEXT);
+    }
+    if (screen.wifiConnected)
+    {
+        char line[40];
+        snprintf(line, sizeof(line), "%d dBm  %s", (int)screen.wifiRssi,
+                 trainer::wifiQualityName((int)screen.wifiRssi));
+        const uint16_t qualityColor = (trainer::wifiQualityLevel((int)screen.wifiRssi) == 0)
+                                          ? COL_ZONE
+                                          : ((trainer::wifiQualityLevel((int)screen.wifiRssi) == 1) ? COL_GOAL : COL_WARN);
+        drawCentered(&FreeSansBold12pt7b, 1, CX, CY + 52, line, qualityColor);
+    }
+}
+
+void TrainerDisplay::drawMenuPage(const TrainerScreen &screen, uint32_t nowMs)
+{
+    _gfx->fillScreen(COL_BG);
+    const int pressed = screen.touchPressed
+                            ? trainer::menuHitAction(screen.menuPage, touchDx(screen), touchDy(screen))
+                            : -1;
+    char value[24];
+
+    switch (screen.menuPage)
+    {
+    case trainer::kPageHome:
+        drawCard(trainer::kHomeSettingsRect, "SETTINGS", COL_TEXT, "", COL_DIM,
+                 pressed == trainer::kMenuPressHomeSettings, false);
+        if (screen.sessionActive)
+        {
+            /* During a game the middle row cancels the session instead of starting one. */
+            drawCard(trainer::kHomePlayRect, "CANCEL", COL_TEXT, "", COL_DIM,
+                     pressed == trainer::kMenuPressHomePlay, false, true, true);
+        }
+        else
+        {
+            drawCard(trainer::kHomePlayRect, "PLAY", COL_TEXT, "", COL_DIM,
+                     pressed == trainer::kMenuPressHomePlay, false);
+        }
+        drawNavIcon(true, pressed == trainer::kMenuPressHomeClose);
+        break;
+
+    case trainer::kPagePlay:
+        drawNavIcon(false, pressed == trainer::kMenuPressBack);
+        drawCard(trainer::kPlayModeRect, "MODE", COL_TEXT, trainer::playModeName(screen.menuMode),
+                 COL_ACCENT, pressed == trainer::kMenuPressPlayMode, true);
+        {
+            const int level = screen.menuLevel;
+            const int count = (int)screen.levelCount;
+            if ((level >= 1) && (level <= count))
+            {
+                snprintf(value, sizeof(value), "LEVEL %d", level);
+            }
+            else
+            {
+                snprintf(value, sizeof(value), "FREE PLAY");
+            }
+            drawCard(trainer::kPlayLevelRect, "LEVEL", COL_TEXT, value, COL_ACCENT,
+                     pressed == trainer::kMenuPressPlayLevel, true);
+        }
+        drawPrimaryButton("START", true, pressed == trainer::kMenuPressPlayStart);
+        break;
+
+    case trainer::kPageLevel:
+        drawNavIcon(false, pressed == trainer::kMenuPressBack);
+        drawLevelGlyph(trainer::kLevelMinusRect, false, pressed == trainer::kMenuPressLevelMinus);
+        drawLevelGlyph(trainer::kLevelPlusRect, true, pressed == trainer::kMenuPressLevelPlus);
+        drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 30, "LEVEL", COL_DIM);
+        {
+            const int level = screen.menuLevel;
+            const int count = (int)screen.levelCount;
+            if ((level >= 1) && (level <= count))
+            {
+                char number[8];
+                snprintf(number, sizeof(number), "%d", level);
+                drawCentered(&FreeSansBold24pt7b, 2, CX, CY + 18, number, COL_ACCENT);
+            }
+            else
+            {
+                drawCentered(&FreeSansBold24pt7b, 1, CX, CY + 18, "FREE", COL_ACCENT);
+            }
+        }
+        break;
+
+    case trainer::kPageSettings:
+        drawNavIcon(false, pressed == trainer::kMenuPressBack);
+        drawCard(trainer::kSettingsWifiRect, "WI-FI", COL_TEXT, "", COL_DIM,
+                 pressed == trainer::kMenuPressSettingsWifi, false);
+        /* Calibration moves the depth scale, so it stays locked while a game runs. */
+        drawCard(trainer::kSettingsCalibrationRect, "CALIBRATE", screen.sessionActive ? COL_DIM : COL_TEXT,
+                 "", COL_DIM, pressed == trainer::kMenuPressSettingsCalibration, false);
+        break;
+
+    case trainer::kPageWifi:
+        drawWifiPage(screen, pressed);
+        break;
+
+    case trainer::kPageCalibrate:
+        drawNavIcon(false, pressed == trainer::kMenuPressBack);
+        drawCard(trainer::kCalibrateSetZeroRect, "SET ZERO", COL_TEXT, "", COL_DIM,
+                 pressed == trainer::kMenuPressCalSetZero, false);
+        drawCard(trainer::kCalibrateFullRect, "CALIBRATE", COL_TEXT, "TWO POINTS", COL_ACCENT,
+                 pressed == trainer::kMenuPressCalFull, true);
+        break;
+
+    default:
+        break;
+    }
+    drawNoticeBanner(screen, nowMs, screen.menuPage == trainer::kPagePlay ? NOTICE_CY_BOTTOM : NOTICE_CY_PAGE);
+}
+
+void TrainerDisplay::drawCalibration(const TrainerScreen &screen, uint32_t nowMs)
+{
+    _gfx->fillScreen(COL_BG);
+    const int pressed = screen.touchPressed
+                            ? trainer::menuHitAction(trainer::kPageCalGuide, touchDx(screen), touchDy(screen))
+                            : -1;
+    drawNavIcon(false, pressed == trainer::kMenuPressBack);
+
+    if (screen.calStep == trainer::kCalStepDone)
+    {
+        const float travel = screen.calFullMm > 0.0f
+                                 ? (screen.calZeroMm - screen.calFullMm)
+                                 : 0.0f;
+        char line[40];
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 40, "CALIBRATED", COL_ZONE);
+        snprintf(line, sizeof(line), "0 at %d mm", (int)lroundf(screen.calZeroMm));
+        drawCentered(&FreeSansBold12pt7b, 1, CX, CY + 6, line, COL_TEXT);
+        snprintf(line, sizeof(line), "full at %d mm", (int)lroundf(screen.calFullMm));
+        drawCentered(&FreeSansBold12pt7b, 1, CX, CY + 32, line, COL_TEXT);
+        snprintf(line, sizeof(line), "travel %d mm", (int)lroundf(travel));
+        drawCentered(&FreeSansBold12pt7b, 1, CX, CY + 58, line, COL_ZONE);
+        drawPrimaryButton("FINISH", true, pressed == trainer::kMenuPressCalCapture);
+    }
+    else
+    {
+        const bool full = (screen.calStep == trainer::kCalStepFull);
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 50, full ? "HEAD AT FULL" : "PUT HEAD AT 0", COL_TEXT);
+
+        char small[32];
+        if (full)
+        {
+            snprintf(small, sizeof(small), "0 AT %d MM", (int)lroundf(screen.calZeroMm));
+        }
+        else
+        {
+            snprintf(small, sizeof(small), "HOLD STILL THEN CAPTURE");
+        }
+        drawCenteredFit(&FreeSans9pt7b, 1, CX, CY - 15, small, 280, COL_DIM);
+
+        char live[24];
+        if (screen.calRangeMm > 0.0f)
+        {
+            snprintf(live, sizeof(live), "%d mm", (int)lroundf(screen.calRangeMm));
+        }
+        else
+        {
+            snprintf(live, sizeof(live), "--");
+        }
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY + 24, live, screen.calStable ? COL_ZONE : COL_TEXT);
+
+        const char *note = screen.calStable ? "READY" : "MOVING...";
+        drawCentered(&FreeSansBold12pt7b, 1, CX, CY + 52, note, screen.calStable ? COL_ZONE : COL_WARN);
+        drawPrimaryButton("CAPTURE", screen.calStable, pressed == trainer::kMenuPressCalCapture);
+    }
+    drawNoticeBanner(screen, nowMs, NOTICE_CY_BOTTOM);
 }
 
 PanelCrop TrainerDisplay::crop(const CropRequest &request)
@@ -1132,42 +1296,37 @@ void TrainerDisplay::renderLocked(const TrainerScreen &screen)
         _valid = true;
     }
 
-    /* The calibration guide owns the panel while it runs, exactly like the menu, and it is
-     * opened from the menu (which closes first), so the two never overlap. It must NOT clear
-     * the full-repaint flag while it is up: that flag would make drawStatic() fill the panel
-     * black on the next frame and the guide would vanish, the way the menu did. */
+    /* The calibration guide is the last menu page and owns the panel while it runs. */
     if (screen.calStep != trainer::kCalStepOff)
     {
-        drawCalibration(screen);
+        drawCalibration(screen, now);
         _gfx->flush();
         _frames++;
         return;
     }
 
-    if (_calDrawn)
-    {
-        _calDrawn = false;
-        _valid = false; /* the guide covered the panel: everything is painted again */
-        drawStatic();
-        _valid = true;
-    }
-
-    /* The menu owns the panel while it is open. It is only ever open with no session
-     * running, so the two never fight over the glass. */
+    /* Any other menu page owns the panel while the menu is open. It is only ever open with
+     * no session running, so the two never fight over the glass. */
     if (screen.menuOpen)
     {
-        drawMenu(screen, now);
+        drawMenuPage(screen, now);
         _gfx->flush();
         _frames++;
         return;
     }
 
-    if (_menuDrawn)
+    if (!screen.sensorOk)
     {
-        _menuDrawn = false;
-        _valid = false; /* the menu covered the panel: everything is painted again */
-        drawStatic();
-        _valid = true;
+        /* The ring track is already on the canvas from drawStatic; hide the hold bar track
+         * and let the centre carry the warning instead of a stale readout. */
+        _gfx->fillRoundRect(HOLD_BAR_X, HOLD_BAR_Y, HOLD_BAR_W, HOLD_BAR_H, HOLD_BAR_H / 2, COL_BG);
+        drawSensorMissing(screen);
+        drawBattery(screen.batteryKnown, screen.batteryV);
+        drawMenuButton(screen);
+        drawNoticeBanner(screen, now, NOTICE_CY_GAUGE);
+        _gfx->flush();
+        _frames++;
+        return;
     }
 
     drawGauge(screen.gauge, screen.inZone && screen.sessionActive);
@@ -1180,12 +1339,8 @@ void TrainerDisplay::renderLocked(const TrainerScreen &screen)
     drawSessionLine(screen);
     drawHoldBar(screen);
     drawBattery(screen.batteryKnown, screen.batteryV);
-    /* The chip is drawn after the footer on purpose. Both erase their own box, and if a
-     * later layout edit brings them into the same band, the failure should be a chip that
-     * covers the footer rather than a chip that disappears. */
-    drawFooter(screen);
     drawMenuButton(screen);
-    drawMenuNotice(screen, now);
+    drawNoticeBanner(screen, now, NOTICE_CY_GAUGE);
 
     _gfx->flush();
     _frames++;
