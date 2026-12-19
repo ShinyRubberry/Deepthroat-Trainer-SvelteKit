@@ -235,6 +235,37 @@
 		</div>
 
 		<div class="w-full space-y-3">
+			{#if trainerState.notice}
+				<div class="alert alert-info report-banner shadow">{trainerState.notice}</div>
+			{/if}
+			{#if !trainerState.sensor_present}
+				<div class="alert alert-error py-3 shadow">
+					No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
+				</div>
+			{/if}
+
+
+			<div>
+				<div class="label">
+					Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(0)} and
+					{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(0)} %
+				</div>
+				<progress aria-label="Hold progress"
+					class="progress progress-primary w-full"
+					value={trainerState.hold_progress * 100}
+					max="100"
+				></progress>
+				<div class="label">
+					{trainerState.hold_complete
+						? 'Hold complete'
+						: trainerState.in_zone
+							? trainerState.hold_seconds_held.toFixed(1) + ' s in the goal'
+							: trainerState.goal_level > 0
+								? 'Reach the goal, and stay under its upper limit'
+								: 'Free play'}
+				</div>
+			</div>
+
 			<div class="stats stats-vertical stats-stack">
 				<div class="stat">
 					<div class="stat-title">Distance</div>
@@ -257,27 +288,9 @@
 					<div class="stat-desc">session holds: {trainerState.session_holds}</div>
 				</div>
 				<div class="stat">
-					<div class="stat-title">{trainerState.session_active ? 'Session' : 'Last session'}</div>
-					<div class="stat-value text-2xl">
-						{formatSeconds(
-							trainerState.session_active
-								? trainerState.session_seconds
-								: trainerState.last_session_seconds
-						)}
-					</div>
-					<div class="stat-desc">
-						avg {(trainerState.session_active
-							? trainerState.session_avg_mm
-							: trainerState.last_session_avg_mm
-						).toFixed(0)} mm &middot; peak
-						{(trainerState.session_active
-							? trainerState.peak_mm
-							: trainerState.last_session_peak_mm
-						).toFixed(0)} mm
-					</div>
-					<div class="stat-desc">
-						{trainerState.session_active ? 'live' : trainerState.last_session_holds + ' holds'}
-					</div>
+					<div class="stat-title">Session</div>
+					<div class="stat-value text-2xl">{formatSeconds(trainerState.session_seconds)}</div>
+					<div class="stat-desc">live · avg {trainerState.session_avg_mm.toFixed(0)} mm</div>
 				</div>
 				<div class="stat">
 					<div class="stat-title">Reps</div>
@@ -305,37 +318,6 @@
 				</button>
 				<span class="label">Clears the deepest depth reached in this game. The game keeps running.</span>
 			</div>
-
-			{#if trainerState.notice}
-				<div class="alert alert-info report-banner shadow">{trainerState.notice}</div>
-			{/if}
-			{#if !trainerState.sensor_present}
-				<div class="alert alert-error py-3 shadow">
-					No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
-				</div>
-			{/if}
-
-			<div class="divider">Goal</div>
-			<div>
-				<div class="label">
-					Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(0)} and
-					{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(0)} %
-				</div>
-				<progress
-					class="progress progress-primary w-full"
-					value={trainerState.hold_progress * 100}
-					max="100"
-				></progress>
-				<div class="label">
-					{trainerState.hold_complete
-						? 'Hold complete'
-						: trainerState.in_zone
-							? trainerState.hold_seconds_held.toFixed(1) + ' s in the goal'
-							: trainerState.goal_level > 0
-								? 'Reach the goal, and stay under its upper limit'
-								: 'Pick free play or a level below, or save a preset'}
-				</div>
-			</div>
 		</div>
 	</div>
 </SettingsCard>
@@ -351,66 +333,6 @@
 		<span>Start a game</span>
 	{/snippet}
 
-	<div class="sensor-panel">
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div class="flex items-center gap-3">
-				<span
-					class="h-3 w-3 shrink-0 rounded-full {trainerState.sensor_present
-						? 'bg-success'
-						: 'bg-error'}"
-				></span>
-				<div>
-					<div class="font-bold">
-						{trainerState.sensor_present ? 'Sensor ready' : 'No sensor detected'}
-					</div>
-					<div class="text-sm opacity-70">
-						{#if trainerState.sensor_present}
-							{trainerState.range_mm >= 0
-								? trainerState.range_mm.toFixed(0) + ' mm range'
-								: '-- range'} ·
-							{trainerState.depth_mm.toFixed(0)} mm depth
-						{:else}
-							Check the sensor connection
-						{/if}
-					</div>
-				</div>
-			</div>
-			{#if trainerState.session_active}
-				<button class="btn btn-ghost" onclick={() => command({ reset_peak: true })}>
-					<Flag class="h-5 w-5" /> Reset peak
-				</button>
-			{:else}
-				<button class="btn" onclick={() => command({ zero: true })}>
-					<Crosshair class="h-5 w-5" /> Set zero here
-				</button>
-			{/if}
-		</div>
-
-		<div class="sensor-explain rounded-box bg-base-200 flex items-start gap-3 p-3 text-sm">
-			<span class="bg-base-300 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
-				{#if trainerState.session_active}
-					<Flag class="h-4 w-4" />
-				{:else}
-					<Crosshair class="h-4 w-4" />
-				{/if}
-			</span>
-			<div class="min-w-0">
-				{#if trainerState.session_active}
-					<div class="font-semibold">Reset peak</div>
-					<p class="mt-0.5 opacity-70">
-						Clears the deepest depth reached in this game. The game keeps running.
-					</p>
-				{:else}
-					<div class="font-semibold">What Set zero here does</div>
-					<p class="mt-0.5 opacity-70">
-						Makes the current position depth 0 mm. Put the trainer where a game starts, then press it.
-						Level bands stay unchanged.
-					</p>
-				{/if}
-			</div>
-		</div>
-	</div>
-
 	{#if trainerState.notice}
 		<div class="alert alert-info report-banner shadow">{trainerState.notice}</div>
 	{/if}
@@ -420,166 +342,177 @@
 		</div>
 	{/if}
 
-
-	{#if trainerState.session_active}
-		<div class="rounded-box bg-base-100 p-4 text-center">
-			<div class="text-xl font-bold">Game running · {trainerState.level_name}</div>
-			<div class="label">
-				{formatSeconds(trainerState.session_seconds)} elapsed ·
-				{playingReps ? 'Reps' : 'Hold'}
+	<div class="setup-grid">
+		<div class="sensor-panel">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<strong class={trainerState.sensor_present ? 'text-success' : 'text-error'}>
+					{trainerState.sensor_present ? 'Sensor ready' : 'No sensor detected'}
+				</strong>
+				<button class="btn" onclick={() => command({ zero: true })}>
+					<Crosshair class="h-5 w-5" /> Set zero here
+				</button>
 			</div>
-		</div>
-		<button type="button" class="btn btn-error min-h-20 w-full text-xl" onclick={stopGame}>
-			<Stop class="h-7 w-7" /><span>Stop game</span>
-		</button>
-	{:else}
-		{#if presetCount() > 0}
-			<div class="flex flex-col gap-2">
-				<span class="label">Start from a preset</span>
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					{#each Array(PRESET_SLOTS).fill(0).map((_, i) => i) as slot (slot)}
-						{#if slot < presetCount()}
-							<button
-								type="button"
-								class="choice-tile"
-								onclick={() => loadPreset(slot)}
-							>
-								<span class="text-base font-bold">{presetName(slot)}</span>
-								<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
-							</button>
-						{/if}
-					{/each}
+			{#if trainerState.sensor_present}
+				<div class="flex flex-wrap justify-between gap-2 tabular-nums">
+					<span>{trainerState.range_mm >= 0 ? trainerState.range_mm.toFixed(0) + ' mm range' : '-- range'}</span>
+					<span>{trainerState.depth_mm.toFixed(0)} mm depth</span>
 				</div>
-			</div>
-		{/if}
-
-		<div class="step-row" aria-label="Game setup steps">
-			{#each ['Mode', 'Level', 'Start'] as label, index (label)}
-				<span
-					class="step-pill"
-					class:step-pill-active={index === step}
-					class:step-pill-done={index < step}
-					aria-current={index === step ? 'step' : undefined}
-				>
-					{index + 1}. {label}
-				</span>
-			{/each}
+			{/if}
+			<p class="text-sm opacity-75">Makes the current position depth 0 mm. Level bands stay unchanged.</p>
 		</div>
 
-		{#if step === 0}
-			<div class="fieldset">
-				<span class="label">Choose how progress is counted inside the level band.</span>
-				<ModeChoices
-					mode={playingReps ? 1 : 0}
-					holdSeconds={Number(settings.hold_seconds)}
-					repsTarget={Number(settings.reps_target)}
-					onselect={(mode) => saveSettings({ play_mode: mode })}
-				/>
-			</div>
-			<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => (step = 1)}>
-				Next <NextIcon class="h-5 w-5" />
-			</button>
-		{:else if step === 1}
-			<div class="fieldset">
-				<span class="label">Where should the game start?</span>
-				<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-					<button
-						type="button"
-						class="choice-tile"
-						class:choice-tile-active={goalLevel === 0}
-						aria-pressed={goalLevel === 0}
-						onclick={() => chooseLevel(0)}
+		<div class="setup-steps flex min-w-0 flex-col gap-4">
+			<div class="step-row" aria-label="Game setup steps">
+				{#each ['Mode', 'Level', 'Start'] as label, index (label)}
+					<span
+						class="step-pill"
+						class:step-pill-active={index === step}
+						class:step-pill-done={index < step}
+						aria-current={index === step ? 'step' : undefined}
 					>
-						<span class="text-base font-bold">Free play</span>
-						<span class="text-sm opacity-70">No goal band</span>
-					</button>
-					{#each levelNumbers() as level (level)}
+						{index + 1}. {label}
+					</span>
+				{/each}
+			</div>
+
+			{#if step === 0}
+				<div class="fieldset">
+					<span class="label">Choose how progress is counted inside the level band.</span>
+					<ModeChoices
+						mode={playingReps ? 1 : 0}
+						holdSeconds={Number(settings.hold_seconds)}
+						repsTarget={Number(settings.reps_target)}
+						onselect={(mode) => saveSettings({ play_mode: mode })}
+					/>
+				</div>
+				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => (step = 1)}>
+					Next <NextIcon class="h-5 w-5" />
+				</button>
+			{:else if step === 1}
+				<div class="fieldset">
+					<span class="label">Where should the game start?</span>
+					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 						<button
 							type="button"
 							class="choice-tile"
-							class:choice-tile-active={goalLevel === level}
-							aria-pressed={goalLevel === level}
-							onclick={() => chooseLevel(level)}
+							class:choice-tile-active={goalLevel === 0}
+							aria-pressed={goalLevel === 0}
+							onclick={() => chooseLevel(0)}
 						>
-							<span class="text-base font-bold">Level {level}</span>
-							<span class="text-sm opacity-70">
-								{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)} mm
-							</span>
+							<span class="text-base font-bold">Free play</span>
+							<span class="text-sm opacity-70">No goal band</span>
 						</button>
-					{/each}
+						{#each levelNumbers() as level (level)}
+							<button
+								type="button"
+								class="choice-tile"
+								class:choice-tile-active={goalLevel === level}
+								aria-pressed={goalLevel === level}
+								onclick={() => chooseLevel(level)}
+							>
+								<span class="text-base font-bold">Level {level}</span>
+								<span class="text-sm opacity-70">
+									{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)} mm
+								</span>
+							</button>
+						{/each}
+					</div>
 				</div>
-			</div>
-			<div class="flex gap-3">
-				<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => (step = 0)}>
-					<BackIcon class="h-5 w-5" /> Back
-				</button>
-				<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => (step = 2)}>
-					Next <NextIcon class="h-5 w-5" />
-				</button>
-			</div>
-		{:else}
-			<div class="rounded-box bg-base-100 flex flex-col divide-y divide-base-300 p-4">
-				<div class="flex items-start justify-between gap-3 py-2">
-					<span class="opacity-70">Mode</span>
-					<span class="text-right font-bold">
-						{playingReps ? 'Reps' : 'Hold'}
-					</span>
+				<div class="flex gap-3">
+					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => (step = 0)}>
+						<BackIcon class="h-5 w-5" /> Back
+					</button>
+					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => (step = 2)}>
+						Next <NextIcon class="h-5 w-5" />
+					</button>
 				</div>
-				<div class="flex items-start justify-between gap-3 py-2">
-					<span class="opacity-70">Starting level</span>
-					<span class="text-right font-bold">
-						{goalLevel === 0
-							? 'Free play'
-							: `Level ${goalLevel} · ${levelValue(goalLevel, 'mm').toFixed(0)}–${levelValue(goalLevel, 'max_mm').toFixed(0)} mm`}
-					</span>
+			{:else}
+				<div class="rounded-box bg-base-100 flex flex-col divide-y divide-base-300 p-4">
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Mode</span>
+						<span class="text-right font-bold">
+							{playingReps ? 'Reps' : 'Hold'}
+						</span>
+					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Starting level</span>
+						<span class="text-right font-bold">
+							{goalLevel === 0
+								? 'Free play'
+								: `Level ${goalLevel} · ${levelValue(goalLevel, 'mm').toFixed(0)}–${levelValue(goalLevel, 'max_mm').toFixed(0)} mm`}
+						</span>
+					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Pace</span>
+						<span class="text-right font-bold">
+							{playingReps
+								? Number(settings.reps_target) > 0
+									? Number(settings.reps_target) + ' reps per set'
+									: 'Count up'
+								: `Hold ${Number(settings.hold_seconds).toFixed(1)} s`}
+						</span>
+					</div>
 				</div>
-				<div class="flex items-start justify-between gap-3 py-2">
-					<span class="opacity-70">Pace</span>
-					<span class="text-right font-bold">
-						{playingReps
-							? Number(settings.reps_target) > 0
-								? Number(settings.reps_target) + ' reps per set'
-								: 'Count up'
-							: `Hold ${Number(settings.hold_seconds).toFixed(1)} s`}
-					</span>
-				</div>
-			</div>
-			<button
-				type="button"
-				class="btn btn-primary min-h-20 w-full text-xl"
-				disabled={!trainerState.sensor_present}
-				onclick={() => command({ session_start: true })}
-			>
-				<Play class="h-7 w-7" /><span>Start game</span>
-			</button>
-			<div class="flex gap-3">
-				<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => (step = 1)}>
-					<BackIcon class="h-5 w-5" /> Back
-				</button>
 				<button
 					type="button"
-					class="btn btn-ghost min-h-14 flex-1"
-					onclick={() => (savingPreset = !savingPreset)}
+					class="btn btn-primary min-h-20 w-full text-xl"
+					disabled={!trainerState.sensor_present}
+					onclick={() => command({ session_start: true })}
 				>
-					{savingPreset ? 'Cancel' : 'Save this setup as preset'}
+					<Play class="h-7 w-7" /><span>Start game</span>
 				</button>
-			</div>
-			{#if savingPreset}
-				<div class="flex flex-col gap-2 sm:flex-row">
-					<input
-						id="presetName"
-						class="input input-bordered w-full"
-						maxlength="19"
-						placeholder="Preset name, e.g. Warm-up"
-						bind:value={presetNameField}
-					/>
-					<button class="btn btn-primary" onclick={savePreset}>Save preset</button>
+				<div class="flex gap-3">
+					<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => (step = 1)}>
+						<BackIcon class="h-5 w-5" /> Back
+					</button>
+					<button
+						type="button"
+						class="btn btn-ghost min-h-14 flex-1"
+						onclick={() => (savingPreset = !savingPreset)}
+					>
+						{savingPreset ? 'Cancel' : 'Save this setup as preset'}
+					</button>
+				</div>
+				{#if savingPreset}
+					<div class="flex flex-col gap-2 sm:flex-row">
+						<input
+							id="presetName"
+						aria-label="Preset name"
+							class="input input-bordered w-full"
+							maxlength="19"
+							placeholder="Preset name, e.g. Warm-up"
+							bind:value={presetNameField}
+						/>
+						<button class="btn btn-primary" onclick={savePreset}>Save preset</button>
+					</div>
+				{/if}
+			{/if}
+		</div>
+
+		<div class="flex min-w-0 flex-col gap-3">
+			{#if presetCount() > 0}
+				<div class="flex flex-col gap-2">
+					<span class="label">Start from a preset</span>
+					<div class="grid gap-2">
+						{#each Array(PRESET_SLOTS).fill(0).map((_, i) => i) as slot (slot)}
+							{#if slot < presetCount()}
+								<button
+									type="button"
+									class="choice-tile"
+									onclick={() => loadPreset(slot)}
+								>
+									<span class="text-base font-bold">{presetName(slot)}</span>
+									<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
+								</button>
+							{/if}
+						{/each}
+					</div>
 				</div>
 			{/if}
-		{/if}
-	{/if}
 
-	<a href="/game" class="btn btn-ghost w-full">Game settings: levels, ladder, progression, praise</a>
+			<a href="/game" class="btn btn-ghost w-full">Game settings <NextIcon class="h-5 w-5" /></a>
+		</div>
+	</div>
 </SettingsCard>
 {/if}
 

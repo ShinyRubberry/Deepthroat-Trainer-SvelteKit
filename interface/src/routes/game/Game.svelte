@@ -122,10 +122,10 @@
 
 	<div class="ladder-layout">
 	<div class="ladder-controls rounded-box bg-base-100 flex flex-col gap-4 p-4">
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+		<div class="flex flex-col gap-3">
 			<div class="min-w-0">
 				<div class="text-lg font-bold">Number of levels</div>
-				<div class="label">Each level is one depth band. Changing this rebuilds the ladder.</div>
+				<div class="label">Changing the count rebuilds all bands.</div>
 			</div>
 			<div class="flex shrink-0 items-center gap-2">
 				<button
@@ -161,12 +161,13 @@
 			onchange={(value) => setLadderWidth(value)}
 		>
 			<div class="label">
-				{ladderPreview()} · up to {maxLadderLevels()} levels fit at this width.
+				Up to {maxLadderLevels()} levels fit at this width.
 			</div>
 		</NumberStepper>
 	</div>
 
 	<div class="ladder-chart rounded-box bg-base-100">
+		<div class="mb-3 text-sm font-bold tabular-nums">{ladderPreview()}</div>
 		<svg viewBox="0 0 620 {26 + levelsInUse().length * 24}" class="w-full" role="img" aria-label="Level ladder">
 			<line x1="40" y1="14" x2="580" y2="14" stroke="currentColor" stroke-opacity="0.3" />
 			{#each [0, 0.25, 0.5, 0.75, 1] as f}

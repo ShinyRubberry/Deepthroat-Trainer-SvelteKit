@@ -1093,24 +1093,31 @@ label.label.cursor-pointer {
 	margin: 0;
 }
 
+.trainer-theme .setup-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1.25rem;
+	align-items: start;
+}
+
 .trainer-theme .sensor-panel {
 	display: grid;
-	gap: 1rem;
-	padding: 1rem;
+	gap: 0.5rem;
+	padding: 0.875rem;
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.9rem;
-	background: #140a0d;
-}
-
-@media (min-width: 768px) {
-	.trainer-theme .sensor-panel {
-		grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-		align-items: center;
-	}
-}
-
-.trainer-theme .sensor-explain {
 	background: var(--dtt-surface-2);
+}
+
+@media (min-width: 900px) {
+	.trainer-theme .setup-grid {
+		grid-template-columns: minmax(0, 1fr) 18rem;
+		grid-template-rows: auto 1fr;
+	}
+
+	.trainer-theme .setup-steps {
+		grid-area: 1 / 1 / 3 / 2;
+	}
 }
 
 .trainer-theme .ladder-layout {

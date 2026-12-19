@@ -81,9 +81,9 @@
 </script>
 
 <div class="trainer-page">
-	<div class="flex w-full max-w-4xl flex-col gap-5 self-center">
+	<div class="grid w-full max-w-4xl gap-5 self-center md:grid-cols-2">
 		{#each groups as group (group.heading)}
-			<section class="flex flex-col gap-2">
+			<section class="flex min-w-0 flex-col gap-2 first:md:col-span-2">
 				<h2 class="settings-group-title px-1">{group.heading}</h2>
 				<div class="flex flex-col gap-3">
 					{#each group.links as link (link.href)}

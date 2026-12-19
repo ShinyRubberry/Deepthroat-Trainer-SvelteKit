@@ -92,11 +92,15 @@
 		}
 	}
 
+	let connectionLost = false;
 	const handleOpen = () => {
+		if (!connectionLost) return;
+		connectionLost = false;
 		notifications.success('Connection to device established', 5000);
 	};
 
 	const handleClose = () => {
+		connectionLost = true;
 		notifications.error('Connection to device lost', 5000);
 		telemetry.setRSSI({ rssi: 0, ssid: '' });
 	};

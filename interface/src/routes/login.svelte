@@ -2,7 +2,6 @@
 	import logo from '$lib/assets/logo.png';
 	import InputPassword from '$lib/components/InputPassword.svelte';
 	import { user } from '$lib/stores/user';
-	import { notifications } from '$lib/components/toasts/notifications';
 	import { fade, fly } from 'svelte/transition';
 	import Login from '~icons/tabler/login';
 
@@ -15,12 +14,14 @@
 
 	let username = $state('');
 	let password = $state('');
+	let invalidLogin = $state(false);
 
 	let loginFailed = $state(false);
 
 	let token = { access_token: '' };
 
 	async function signInUser(data: SignInData) {
+		invalidLogin = false;
 		try {
 			const response = await fetch('/rest/signIn', {
 				method: 'POST',
@@ -32,13 +33,11 @@
 			if (response.status === 200) {
 				token = await response.json();
 				user.init(token.access_token);
-				let username = $user.username;
-				notifications.success('User ' + username + ' signed in', 5000);
 				signIn();
 			} else {
 				username = '';
 				password = '';
-				notifications.error('Wrong Username or Password!', 5000);
+				invalidLogin = true;
 				loginFailed = true;
 				setTimeout(() => {
 					loginFailed = false;
@@ -71,6 +70,9 @@
 
 				<label class="label" for="pwd">Password </label>
 				<InputPassword id="pwd" bind:value={password} />
+				{#if invalidLogin}
+					<p role="alert" class="text-error">Wrong username or password.</p>
+				{/if}
 
 				<div class="card-actions mt-4 justify-end">
 					<button

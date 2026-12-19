@@ -30,11 +30,7 @@
 				{#if mode === 0}<Check class="h-4 w-4" />{/if}
 			</span>
 		</span>
-		<span class="text-sm font-medium">Counts time in the band</span>
-		<ul class="mt-1 list-disc space-y-1 pl-4 text-sm opacity-70">
-			<li>+1 hold every {holdSeconds.toFixed(1)} s inside the band</li>
-			<li>Stay there and keep counting — no need to come out</li>
-		</ul>
+		<span class="text-sm opacity-80">Stay in the band. Each {holdSeconds.toFixed(1)} s counts as one hold.</span>
 	</button>
 
 	<button
@@ -55,13 +51,6 @@
 				{#if mode === 1}<Check class="h-4 w-4" />{/if}
 			</span>
 		</span>
-		<span class="text-sm font-medium">Counts in-and-out repetitions</span>
-		<ul class="mt-1 list-disc space-y-1 pl-4 text-sm opacity-70">
-			<li>Hold {holdSeconds.toFixed(1)} s, come out = 1 rep</li>
-			<li>
-				Finished set: {repsTarget > 0 ? repsTarget + ' per set' : 'counts up'} — advances or ends the
-				game
-			</li>
-		</ul>
+		<span class="text-sm opacity-80">Hold for {holdSeconds.toFixed(1)} s, then release. {repsTarget > 0 ? repsTarget + ' reps per set.' : 'No set limit.'}</span>
 	</button>
 </div>
