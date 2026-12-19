@@ -255,44 +255,6 @@ label.label.cursor-pointer {
   box-shadow: 0 0 0 1px var(--color-primary);
 }
 
-/* New game guide step pills. */
-.step-row {
-  display: flex;
-  gap: 0.5rem;
-  overflow-x: auto;
-  padding-bottom: 0.25rem;
-  scrollbar-width: none;
-}
-
-.step-row::-webkit-scrollbar {
-  display: none;
-}
-
-.step-pill {
-  display: inline-flex;
-  min-height: 2.75rem;
-  flex: none;
-  align-items: center;
-  border-radius: 9999px;
-  padding: 0 1rem;
-  font-size: 0.95rem;
-  font-weight: 700;
-  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  opacity: 0.65;
-}
-
-.step-pill-active {
-  background: var(--color-primary);
-  color: var(--color-primary-content);
-  opacity: 1;
-}
-
-.step-pill-done {
-  background: color-mix(in oklab, var(--color-primary) 18%, transparent);
-  color: var(--color-primary);
-  opacity: 1;
-}
-
 .choice-tile:disabled {
   opacity: 0.45;
 }
@@ -357,11 +319,10 @@ label.label.cursor-pointer {
 	--dtt-surface-3: #2f1c21;
 	--dtt-line: rgba(244, 205, 205, 0.13);
 	--dtt-line-strong: rgba(244, 205, 205, 0.24);
-	--dtt-ink: #f4e9e8;
+	--dtt-ink: #dfd4d3;
 	--dtt-muted: #c4a8aa;
 	--dtt-dim: #9c7e82;
-	--dtt-cyan: #e23b4e;
-	--dtt-cyan-ink: #1a0508;
+	--dtt-cyan: #d28a91;
 	--dtt-green: #8fbf8f;
 	--dtt-amber: #d7a36a;
 	--dtt-red: #ff6b7a;
@@ -369,15 +330,15 @@ label.label.cursor-pointer {
 	--color-base-100: #0f0a0c;
 	--color-base-200: #1a1114;
 	--color-base-300: #2f1c21;
-	--color-base-content: #f4e9e8;
-	--color-primary: #e23b4e;
+	--color-base-content: #dfd4d3;
+	--color-primary: var(--dtt-cyan);
 	--color-primary-content: #1a0508;
 	--color-secondary: #8f5f6a;
 	--color-secondary-content: #1a0a0d;
 	--color-accent: #d7a36a;
 	--color-accent-content: #1e1307;
 	--color-neutral: #2f1c21;
-	--color-neutral-content: #f4e9e8;
+	--color-neutral-content: #dfd4d3;
 	--color-info: #d8a4a4;
 	--color-info-content: #1a0508;
 	--color-success: #8fbf8f;
@@ -422,8 +383,9 @@ label.label.cursor-pointer {
 	letter-spacing: 0;
 }
 
-.trainer-theme .drawer-side .menu a.bg-base-100 {
-	background: rgba(226, 59, 78, 0.12);
+.trainer-theme .drawer-side .menu a[aria-current="page"] {
+	box-shadow: inset 3px 0 var(--dtt-cyan);
+	background: #312025;
 	color: var(--dtt-cyan);
 }
 
@@ -621,8 +583,8 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .btn-primary {
-	--btn-color: var(--dtt-cyan);
-	--btn-fg: var(--dtt-cyan-ink);
+	--btn-color: #88434f;
+	--btn-fg: #fff1ef;
 }
 
 .trainer-theme .btn-error {
@@ -937,29 +899,42 @@ label.label.cursor-pointer {
 	color: var(--dtt-muted);
 }
 
-.trainer-theme .section-tab-active {
-	border-color: var(--dtt-cyan);
-	background: var(--dtt-cyan);
-	color: var(--dtt-cyan-ink);
+.step-row {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 0.25rem;
 }
 
-.trainer-theme .step-pill {
-	border: 1px solid var(--dtt-line);
-	background: var(--dtt-surface-2);
+.step-row > * {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 2.75rem;
+	padding: 0.25rem;
+	border-bottom: 2px solid var(--dtt-line-strong);
 	color: var(--dtt-muted);
-	opacity: 1;
+	font-size: 0.875rem;
+	font-weight: 600;
+	text-align: center;
+	cursor: pointer;
 }
 
-.trainer-theme .step-pill-active {
+.step-row > :hover {
+	background: var(--dtt-surface-2);
+}
+
+.trainer-theme .section-tab-active,
+.step-row > [aria-current] {
 	border-color: var(--dtt-cyan);
-	background: var(--dtt-cyan);
-	color: var(--dtt-cyan-ink);
+	background: #312025;
+	color: var(--dtt-ink);
 }
 
-.trainer-theme .step-pill-done {
-	border-color: rgba(226, 59, 78, 0.35);
-	background: rgba(226, 59, 78, 0.1);
-	color: var(--dtt-cyan);
+.step-row > :focus-visible,
+.trainer-theme .choice-tile:focus-visible {
+	outline: 2px solid var(--dtt-cyan);
+	outline-offset: 2px;
 }
 
 .trainer-theme .choice-tile {
@@ -976,8 +951,8 @@ label.label.cursor-pointer {
 
 .trainer-theme .choice-tile-active {
 	border-color: var(--dtt-cyan);
-	background: rgba(226, 59, 78, 0.08);
-	box-shadow: inset 0 0 0 1px rgba(226, 59, 78, 0.35);
+	background: #312025;
+	box-shadow: none;
 }
 
 .trainer-theme .choice-tile .text-lg,

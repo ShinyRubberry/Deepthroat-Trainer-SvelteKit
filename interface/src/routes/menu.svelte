@@ -62,30 +62,28 @@
 	);
 </script>
 
-<div class="bg-base-200 text-base-content flex h-full w-screen max-w-none flex-col p-4 lg:w-80 lg:max-w-sm">
+<div class="bg-base-200 text-base-content flex h-full w-screen max-w-none flex-col p-4 lg:w-64 lg:max-w-sm">
 	<div class="mb-4 flex items-center justify-between gap-3">
 		<a href="/" class="rounded-box flex min-w-0 items-center active:scale-[0.98]" onclick={closeMenu}>
-			<img src={logo} alt="Logo" class="max-h-12 max-w-12 h-auto w-auto shrink-0 object-contain" />
-			<h1 class="truncate px-3 text-2xl font-bold">{page.data.appName}</h1>
+			<img src={logo} alt="Logo" class="max-h-9 max-w-9 opacity-75 h-auto w-auto shrink-0 object-contain" />
+			<h1 class="truncate px-3 text-xl font-bold">{page.data.appName}</h1>
 		</a>
 		<button type="button" class="btn btn-ghost btn-circle h-12 w-12 lg:hidden" aria-label="Close menu" onclick={closeMenu}>
 			<Close class="h-7 w-7" />
 		</button>
 	</div>
 
-	<ul class="menu w-full rounded-box menu-vertical flex-nowrap gap-3 overflow-y-auto p-0 text-base">
+	<ul class="menu w-full rounded-box menu-vertical flex-nowrap gap-1 overflow-y-auto p-0 text-base">
 		{#each menuItems as menuItem (menuItem.title)}
 			{#if menuItem.feature}
 				<li>
 					<a
 						href={menuItem.href}
-						class:bg-primary={menuItem.title === activeTitle}
-						class:text-primary-content={menuItem.title === activeTitle}
-						class="flex min-h-20 items-center gap-4 rounded-2xl px-4 text-2xl font-bold"
+						class="flex min-h-14 items-center gap-3 px-4 text-lg"
 						aria-current={menuItem.title === activeTitle ? 'page' : undefined}
 						onclick={closeMenu}
 					>
-						<menuItem.icon class="h-8 w-8 shrink-0" />{menuItem.title}
+						<menuItem.icon class="h-6 w-6 shrink-0" />{menuItem.title}
 					</a>
 				</li>
 			{/if}

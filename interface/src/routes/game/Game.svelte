@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import {
 		trainer,
@@ -10,10 +11,9 @@
 	import Ladder from '~icons/tabler/list-numbers';
 	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Sparkles from '~icons/tabler/sparkles';
-	import Minus from '~icons/tabler/minus';
-	import Plus from '~icons/tabler/plus';
 
 	const settings = trainer.settings;
+	let progression = $derived(page.url.searchParams.get('section') === 'progression');
 	const trainerState = trainer.state;
 
 	function command(patch: Partial<TrainerCommand>) {
@@ -98,7 +98,7 @@
 
 	function barX(value: number): number {
 		const mm = Math.max(0, Math.min(span, value));
-		return 40 + (mm / span) * 540;
+		return 48 + (mm / span) * 266;
 	}
 
 	function barWidth(low: number, high: number): number {
@@ -112,43 +112,34 @@
 	});
 </script>
 
+<nav class="step-row mx-auto w-full max-w-5xl" aria-label="Game settings">
+	<a href="/game" aria-current={!progression ? 'page' : undefined}>Levels &amp; ladder</a>
+	<a href="/game?section=progression" aria-current={progression ? 'page' : undefined}>Progression &amp; ending</a>
+</nav>
+
+{#if !progression}
+
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
 		<Ladder class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Levels &amp; ladder</span>
+		<span>Set the level bands</span>
 	{/snippet}
 
 	<div class="ladder-layout">
 	<div class="ladder-controls rounded-box bg-base-100 flex flex-col gap-4 p-4">
-		<div class="flex flex-col gap-3">
-			<div class="min-w-0">
-				<div class="text-lg font-bold">Number of levels</div>
-				<div class="label">Changing the count rebuilds all bands.</div>
-			</div>
-			<div class="flex shrink-0 items-center gap-2">
-				<button
-					type="button"
-					class="btn btn-circle btn-lg"
-					aria-label="Fewer levels"
-					disabled={levelsInUse().length <= 1}
-					onclick={() => setLevelCount(levelsInUse().length - 1)}
-				>
-					<Minus class="h-6 w-6" />
-				</button>
-				<span id="count" class="w-10 text-center text-3xl font-bold">{levelsInUse().length}</span>
-				<button
-					type="button"
-					class="btn btn-circle btn-lg"
-					aria-label="More levels"
-					disabled={levelsInUse().length >= maxLadderLevels()}
-					onclick={() => setLevelCount(levelsInUse().length + 1)}
-				>
-					<Plus class="h-6 w-6" />
-				</button>
-			</div>
-		</div>
+		<NumberStepper
+			id="count"
+			label="Number of levels"
+			value={levelsInUse().length}
+			min={1}
+			max={maxLadderLevels()}
+			step={1}
+			onchange={setLevelCount}
+		>
+			<div class="label">Changing the count rebuilds all bands.</div>
+		</NumberStepper>
 
 		<NumberStepper
 			id="ladderWidth"
@@ -168,77 +159,51 @@
 
 	<div class="ladder-chart rounded-box bg-base-100">
 		<div class="mb-3 text-sm font-bold tabular-nums">{ladderPreview()}</div>
-		<svg viewBox="0 0 620 {26 + levelsInUse().length * 24}" class="w-full" role="img" aria-label="Level ladder">
-			<line x1="40" y1="14" x2="580" y2="14" stroke="currentColor" stroke-opacity="0.3" />
-			{#each [0, 0.25, 0.5, 0.75, 1] as f}
-				<line
-					x1={40 + f * 540}
-					y1="10"
-					x2={40 + f * 540}
-					y2="18"
-					stroke="currentColor"
-					stroke-opacity="0.3"
-				/>
-				<text
-					x={40 + f * 540}
-					y="8"
-					text-anchor="middle"
-					class="fill-current"
-					style="font-size:9px;opacity:0.7">{(span * f).toFixed(0)}</text
-				>
+		<svg viewBox="0 0 420 {36 + levelsInUse().length * 30}" class="w-full" role="img" aria-label="Level ladder in millimetres">
+			<g class="fill-current" font-size="16" opacity="0.8" text-anchor="middle">
+				{#each [0, 0.5, 1] as fraction}
+					<text x={barX(span * fraction)} y="17">{(span * fraction).toFixed(0)}</text>
+				{/each}
+			</g>
+			<line x1="48" y1="25" x2="314" y2="25" stroke="currentColor" stroke-opacity="0.3" />
+			{#each levelsInUse() as level (level)}
+				<g transform="translate(0 {32 + (level - 1) * 30})" class="fill-current" font-size="18">
+					<text x="2" y="17">L{level}</text>
+					<rect
+						x={barX(levelValue(level, 'mm'))}
+						width={barWidth(levelValue(level, 'mm'), levelValue(level, 'max_mm'))}
+						height="18"
+						rx="4"
+						fill={COLOURS[(level - 1) % COLOURS.length]}
+						opacity={trainerState.goal_level === level ? 1 : 0.65}
+					/>
+					<text x="418" y="17" text-anchor="end">
+						{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)}
+					</text>
+				</g>
 			{/each}
 			{#if trainerState.depth_mm > 0}
-				<line
-					x1={barX(trainerState.depth_mm)}
-					y1="12"
-					x2={barX(trainerState.depth_mm)}
-					y2={20 + levelsInUse().length * 24 - 14}
-					stroke="var(--color-primary)"
-					stroke-width="1"
-					stroke-dasharray="3 5"
-					stroke-opacity="0.55"
-				/>
+				<line x1={barX(trainerState.depth_mm)} x2={barX(trainerState.depth_mm)}
+					y1="25" y2={30 + levelsInUse().length * 30}
+					stroke="currentColor" stroke-width="2" stroke-dasharray="4 5" />
 			{/if}
-			{#each levelsInUse() as level (level)}
-				<text x="4" y={34 + (level - 1) * 24} class="fill-current" style="font-size:11px">
-					L{level}
-				</text>
-				<rect
-					x={barX(levelValue(level, 'mm'))}
-					y={22 + (level - 1) * 24}
-					width={barWidth(levelValue(level, 'mm'), levelValue(level, 'max_mm'))}
-					height="14"
-					rx="4"
-					fill={COLOURS[(level - 1) % COLOURS.length]}
-					opacity={trainerState.goal_level === level ? 1 : 0.5}
-				/>
-				<text
-					x={barX(levelValue(level, 'max_mm')) + 6}
-					y={33 + (level - 1) * 24}
-					class="fill-current"
-					style="font-size:10px;opacity:0.8"
-				>
-					{levelValue(level, 'mm').toFixed(0)}-{levelValue(level, 'max_mm').toFixed(0)}
-				</text>
-			{/each}
 		</svg>
 		<div class="label">
-			Millimetres of depth, the same scale as the ring. The bright bar is the level the trainer is
-			holding now ({trainerState.goal_level === 0
-				? 'none: free play'
-				: 'level ' + trainerState.goal_level}). Depth {trainerState.depth_mm.toFixed(0)} mm, at
-			{trainerState.level_name}. In band: {trainerState.in_zone ? 'yes' : 'no'}.
+			{trainerState.goal_level ? 'Target level ' + trainerState.goal_level : 'Free play'}
+			· Current depth {trainerState.depth_mm.toFixed(0)} mm
+			{trainerState.goal_level ? (trainerState.in_zone ? '· In band' : '· Outside band') : ''}
 		</div>
 	</div>
 	</div>
+	<a class="btn btn-primary w-full" href="/game?section=progression">Choose progression</a>
 </SettingsCard>
-
-<SettingsCard collapsible={true} open={false}>
+{:else}
+<SettingsCard collapsible={false}>
 	{#snippet icon()}
 		<Sliders class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Progression &amp; ending</span>
+		<span>How the game progresses</span>
 	{/snippet}
 
 	<div class="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
@@ -255,8 +220,7 @@
 				<option value={1}>Count down: level {levelsInUse().length} back to level 1</option>
 			</select>
 			<div class="label">
-				Which way a run walks through the levels. Counting down starts at the deepest level and
-				works back to the easiest, and in rep mode with free play the run starts there too.
+				Climb starts at the shallowest level. Count down starts at the deepest.
 			</div>
 		</div>
 
@@ -269,11 +233,10 @@
 					bind:checked={settings.auto_advance}
 					onchange={() => saveSettings({ auto_advance: settings.auto_advance })}
 				/>
-				<span class="text-base">Move to the next level by itself</span>
+				<span class="text-base">Advance automatically</span>
 			</label>
 			<div class="label">
-				Holding: after every completed hold. Reps: after every finished set, so a run is one set per
-				level. The last level of the walk ends the run with the praise.
+				Move on after each hold or set of reps. Completing the last level ends the game.
 			</div>
 		</div>
 
@@ -305,6 +268,7 @@
 					<button
 						class="btn"
 						class:btn-primary={settings.praise === pick}
+						aria-pressed={settings.praise === pick}
 						onclick={() => {
 							settings.praise = pick;
 							saveSettings({ praise: pick });
@@ -323,4 +287,6 @@
 			</button>
 		</div>
 	</div>
+	<a class="btn btn-primary w-full" href="/trainer">Return to Play</a>
 </SettingsCard>
+{/if}

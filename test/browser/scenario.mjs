@@ -105,13 +105,13 @@ t.check('landed on /trainer', location.pathname === '/trainer', location.pathnam
 t.check('login form gone', document.querySelector('#user') === null);
 const body = t.body();
 t.check('login error cleared', !body.includes('Wrong username or password'));
-t.check('idle shows wizard instead of live game', body.includes('Choose how progress is counted') && !body.includes('Last session'), body.slice(0, 400));
+t.check('idle shows wizard instead of live game', body.includes('Choose how to count progress') && !body.includes('Last session'), body.slice(0, 400));
 t.check('idle wizard hides level step until Next', !body.includes('Where should the game start?'));
 t.check('sensor ready row shown', body.includes('Sensor ready') && body.includes('88 mm range') && body.includes('62 mm depth'));
 const steps = document.querySelector('.setup-steps').getBoundingClientRect();
 const sensor = document.querySelector('.sensor-panel').getBoundingClientRect();
 t.check('sensor beside setup on desktop, above on mobile', innerWidth >= 900 ? sensor.left >= steps.right : sensor.bottom <= steps.top);
-t.check('Next visible without scrolling', t.buttons().find(x => t.norm(x.innerText) === 'Next').getBoundingClientRect().bottom <= innerHeight);
+t.check('Choose level visible without scrolling', t.buttons().find(x => t.norm(x.innerText) === 'Choose level').getBoundingClientRect().bottom <= innerHeight);
 t.check('zero here is explained', body.includes('Makes the current position depth 0 mm'));
 t.check('sound feature removed', !t.buttons().some((x) => t.norm(x.innerText).includes('SOUND')));
 t.check('no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
@@ -182,7 +182,7 @@ await t.wait(500);
 let reqs = await t.requests();
 let modeSave = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
 t.check('wizard saved play_mode 1', !!modeSave && modeSave.body.includes('"play_mode":1'), modeSave?.body);
-t.clickText('Next');
+t.clickText('Choose level');
 await t.wait(350);
 t.check('step 2 shows levels', t.body().includes('Where should the game start?') && t.body().includes('Level 3'));
 t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3')).click();
@@ -191,7 +191,7 @@ reqs = await t.requests();
 let goalPost = reqs.filter((r) => r.path === '/rest/trainerState' && r.method === 'POST').slice(-1)[0];
 t.check('level tile set goal_level 3', !!goalPost && goalPost.body.includes('"goal_level":3'), goalPost?.body);
 t.check('level 3 tile active', t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3'))?.getAttribute('aria-pressed') === 'true');
-t.clickText('Next');
+t.clickText('Review');
 await t.wait(350);
 t.check('step 3 review', t.body().includes('Starting level') && t.body().includes('Reps') && t.body().includes('80–100 mm'));
 t.clickText('Save this setup as preset');
@@ -207,11 +207,12 @@ t.check('preset button appears', t.buttons().some((x) => t.norm(x.innerText).sta
 t.check('preset summary shown', t.body().includes('Reps · Level 3'), t.body().slice(0, 900));
 t.clickText('Back');
 await t.wait(250);
-t.clickText('Back');
+t.check('Back returns to level', document.querySelector('.step-row [aria-current]')?.innerText.includes('Level'));
+t.clickText('1. Mode');
 await t.wait(250);
 t.buttons().find((x) => t.norm(x.innerText).startsWith('Hold')).click();
 await t.wait(450);
-t.clickText('Next');
+t.clickText('2. Level');
 await t.wait(300);
 t.buttons().find((x) => t.norm(x.innerText).startsWith('Free play')).click();
 await t.wait(450);
@@ -250,7 +251,7 @@ t.check('wizard hidden while running', !t.buttons().some((x) => t.norm(x.innerTe
 t.clickText('Stop game');
 await t.wait(550);
 t.check('stop game gone', !t.buttons().some((x) => t.norm(x.innerText) === 'Stop game'));
-t.check('wizard returns at style step', t.body().includes('Choose how progress is counted'));
+t.check('wizard returns at style step', t.body().includes('Choose how to count progress'));
 return t.report();
 `
 	);
@@ -261,7 +262,7 @@ return t.report();
 t.clickText('Set zero here');
 await t.wait(450);
 t.check('notice appears after zero', t.body().includes('zero set'));
-t.check('idle wizard stays visible', t.body().includes('Choose how progress is counted'));
+t.check('idle wizard stays visible', t.body().includes('Choose how to count progress'));
 return t.report();
 `
 	);
@@ -270,14 +271,14 @@ return t.report();
 		'advanced style and pacing on Play',
 		`
 const card = [...document.querySelectorAll('.rounded-box')].find((c) =>
-  [...c.querySelectorAll('span')].some((s) => t.norm(s.innerText) === 'Advanced settings')
+  [...c.querySelectorAll('span')].some((s) => t.norm(s.innerText) === 'Pacing settings')
 );
-if (!card) throw new Error('Advanced settings card not found');
+if (!card) throw new Error('Pacing settings card not found');
 t.check('advanced settings collapsed by default', document.querySelector('#hold') === null);
 card.querySelector('button')?.click();
 await t.wait(400);
 t.check('advanced settings opens style and pacing', document.querySelector('#hold')?.value === '3.0', document.querySelector('#hold')?.value);
-t.check('pacing controls accessible on Play', t.body().includes('Hold time') && t.body().includes('Pacing: hold time'));
+t.check('pacing controls accessible on Play', t.body().includes('Hold time') && !!card.querySelector('#hold'));
 t.check('advanced settings has no duplicate mode choices', card.querySelectorAll('.choice-tile').length === 0);
 return t.report();
 `
@@ -320,16 +321,16 @@ return t.report();
 const widthEl = document.querySelector('#ladderWidth');
 if (!widthEl) throw new Error('band width stepper missing');
 t.check('old bands and base sliders removed', !document.querySelector('#ladderBands') && !document.querySelector('#ladderBase'));
-const before = Number(t.norm(document.querySelector('#count').textContent));
-t.clickSel('[aria-label="Fewer levels"]');
+const before = Number(t.norm(document.querySelector('#count').value));
+t.clickSel('[aria-label="Decrease Number of levels"]');
 await t.wait(400);
-t.check('level stepper goes down', Number(t.norm(document.querySelector('#count').textContent)) === before - 1);
+t.check('level stepper goes down', Number(t.norm(document.querySelector('#count').value)) === before - 1);
 let reqs = await t.requests();
 let save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
 t.check('level step rebuilds ladder', !!save && save.body.includes('"level_count":' + (before - 1)) && save.body.includes('"level1_mm":0'), save?.body);
-t.clickSel('[aria-label="More levels"]');
+t.clickSel('[aria-label="Increase Number of levels"]');
 await t.wait(450);
-t.check('level stepper restores count', Number(t.norm(document.querySelector('#count').textContent)) === before);
+t.check('level stepper restores count', Number(t.norm(document.querySelector('#count').value)) === before);
 widthEl.scrollIntoView();
 t.set('#ladderWidth', '25');
 await t.wait(550);
@@ -341,6 +342,16 @@ return t.report();
 `
 	);
 	shot('game-ladder');
+	ev('progression navigation', `
+t.clickSel('a[href="/game?section=progression"].btn');
+await t.wait(650);
+t.check('progression shows order and ending', !!document.querySelector('#order') && !!document.querySelector('#praise') && !document.querySelector('#ladderWidth'));
+t.check('progression offers return to Play', !!document.querySelector('a.btn[href="/trainer"]'));
+t.clickSel('nav.step-row a[href="/game"]');
+await t.wait(650);
+t.check('levels tab restores ladder', !!document.querySelector('#ladderWidth'));
+return t.report();
+`);
 
 	ev(
 		'open setup from settings',
@@ -504,7 +515,7 @@ document.querySelector('.drawer-side ul a[href="/trainer"]').click();
 await t.wait(1200);
 t.check('back on /trainer', location.pathname === '/trainer', location.pathname);
 const body = t.body();
-t.check('idle trainer shows the wizard', body.includes('Choose how progress is counted'), body.slice(0, 250));
+t.check('idle trainer shows the wizard', body.includes('Choose how to count progress'), body.slice(0, 250));
 t.check('trainer page no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
 return t.report();
 `

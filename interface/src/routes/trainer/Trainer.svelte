@@ -18,6 +18,7 @@
 	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Crosshair from '~icons/tabler/crosshair';
 	import BackIcon from '~icons/tabler/arrow-left';
+	import Check from '~icons/tabler/check';
 	import NextIcon from '~icons/tabler/arrow-right';
 
 	const trainerState = trainer.state;
@@ -362,22 +363,18 @@
 		</div>
 
 		<div class="setup-steps flex min-w-0 flex-col gap-4">
-			<div class="step-row" aria-label="Game setup steps">
-				{#each ['Mode', 'Level', 'Start'] as label, index (label)}
-					<span
-						class="step-pill"
-						class:step-pill-active={index === step}
-						class:step-pill-done={index < step}
-						aria-current={index === step ? 'step' : undefined}
-					>
+			<div class="step-row" role="group" aria-label="Game setup steps">
+				{#each ['Mode', 'Level', 'Review'] as label, index (label)}
+					<button type="button" aria-current={index === step ? 'step' : undefined}
+						onclick={() => (step = index)}>
 						{index + 1}. {label}
-					</span>
+					</button>
 				{/each}
 			</div>
 
 			{#if step === 0}
 				<div class="fieldset">
-					<span class="label">Choose how progress is counted inside the level band.</span>
+					<span class="label">Choose how to count progress.</span>
 					<ModeChoices
 						mode={playingReps ? 1 : 0}
 						holdSeconds={Number(settings.hold_seconds)}
@@ -386,11 +383,11 @@
 					/>
 				</div>
 				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => (step = 1)}>
-					Next <NextIcon class="h-5 w-5" />
+					Choose level <NextIcon class="h-5 w-5" />
 				</button>
 			{:else if step === 1}
 				<div class="fieldset">
-					<span class="label">Where should the game start?</span>
+					<span class="label">{playingReps ? 'Reps' : 'Hold'} · Where should the game start?</span>
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 						<button
 							type="button"
@@ -399,7 +396,7 @@
 							aria-pressed={goalLevel === 0}
 							onclick={() => chooseLevel(0)}
 						>
-							<span class="text-base font-bold">Free play</span>
+							<span class="flex w-full items-center justify-between text-base font-bold">Free play{#if goalLevel === 0}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
 							<span class="text-sm opacity-70">No goal band</span>
 						</button>
 						{#each levelNumbers() as level (level)}
@@ -410,7 +407,7 @@
 								aria-pressed={goalLevel === level}
 								onclick={() => chooseLevel(level)}
 							>
-								<span class="text-base font-bold">Level {level}</span>
+								<span class="flex w-full items-center justify-between text-base font-bold">Level {level}{#if goalLevel === level}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
 								<span class="text-sm opacity-70">
 									{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)} mm
 								</span>
@@ -423,7 +420,7 @@
 						<BackIcon class="h-5 w-5" /> Back
 					</button>
 					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => (step = 2)}>
-						Next <NextIcon class="h-5 w-5" />
+						Review <NextIcon class="h-5 w-5" />
 					</button>
 				</div>
 			{:else}
@@ -477,7 +474,7 @@
 					<div class="flex flex-col gap-2 sm:flex-row">
 						<input
 							id="presetName"
-						aria-label="Preset name"
+							aria-label="Preset name"
 							class="input input-bordered w-full"
 							maxlength="19"
 							placeholder="Preset name, e.g. Warm-up"
@@ -521,11 +518,11 @@
 		<Sliders class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Advanced settings</span>
+		<span>Pacing settings</span>
 	{/snippet}
 
 	<div class="label">
-		Pacing: hold time, reps in a set, rest between reps and how far out counts as rest.
+		Set hold duration, reps per set and rest between reps.
 	</div>
 	<PacingSettings />
 </SettingsCard>
