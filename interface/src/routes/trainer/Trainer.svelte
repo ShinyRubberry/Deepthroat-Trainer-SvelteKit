@@ -146,15 +146,16 @@
 {#if trainerState.session_active}
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Target class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Target class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Play</span>
 	{/snippet}
 
-	<div class="flex w-full flex-col items-center gap-6 md:flex-row md:items-start">
+	<div class="live-grid">
 		<!-- The same ring the panel draws: 270 degrees, peak and goal marked. -->
-		<svg viewBox="0 0 220 220" class="h-auto w-full max-w-64 shrink-0">
+		<svg viewBox="0 0 220 220" class="live-gauge" role="img" aria-label="Live depth gauge">
+			<circle cx="110" cy="110" r="74" fill="#0c1519" stroke="currentColor" stroke-opacity="0.1" />
 			<g transform="rotate(135 110 110)">
 				<circle
 					cx="110"
@@ -172,7 +173,7 @@
 					cy="110"
 					r={RING_RADIUS}
 					fill="none"
-					stroke={trainerState.in_zone ? 'var(--color-success)' : 'var(--color-info)'}
+					stroke={trainerState.in_zone ? 'var(--color-success)' : 'var(--color-primary)'}
 					stroke-width="16"
 					stroke-linecap="round"
 					stroke-dasharray="{ringValue} {RING_CIRCUMFERENCE}"
@@ -224,8 +225,8 @@
 			</text>
 		</svg>
 
-		<div class="w-full space-y-4">
-			<div class="stats stats-vertical stats-stack shadow">
+		<div class="w-full space-y-3">
+			<div class="stats stats-vertical stats-stack">
 				<div class="stat">
 					<div class="stat-title">Distance</div>
 					<div class="stat-value text-2xl">
@@ -318,7 +319,7 @@
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Play class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Play class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Game</span>
@@ -557,7 +558,7 @@
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Sliders class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Sliders class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Advanced settings</span>

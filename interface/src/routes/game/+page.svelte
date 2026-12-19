@@ -9,9 +9,6 @@
 	let { data }: Props = $props();
 </script>
 
-<div
-	class="mx-2 my-2 flex flex-col space-y-4
-     sm:mx-8 sm:my-8"
->
+<div class="trainer-page">
 	<Game />
 </div>

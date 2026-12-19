@@ -27,21 +27,21 @@
 
 {#if collapsible}
 	<div
-		class="bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
+		class="settings-card bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
 	>
 		{#if isDirty}
 			<div class="absolute left-0 top-0 h-full w-1.5 bg-red-300"></div>
 		{/if}
 		<button
 			type="button"
-			class="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
+			class="settings-card-head flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
 			aria-expanded={open}
 			onclick={() => {
 				open = !open;
 			}}
 		>
-			<span class="inline-flex items-center">
-				{@render icon?.()}
+			<span class="settings-card-title inline-flex items-center">
+				<span class="settings-card-icon">{@render icon?.()}</span>
 				{@render title?.()}
 				{#if isDirty}
 					<div data-tip="There are unsaved changes." class="tooltip tooltip-right tooltip-error">
@@ -57,7 +57,7 @@
 		</button>
 		{#if open}
 			<div
-				class="flex flex-col gap-4 p-4 pt-0"
+				class="settings-card-body flex flex-col gap-4 p-4 pt-0"
 				transition:slide|local={{ duration: 300, easing: cubicOut }}
 			>
 				{@render children?.()}
@@ -66,14 +66,14 @@
 	</div>
 {:else}
 	<div
-		class="bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
+		class="settings-card bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
 	>
 		{#if isDirty}
 			<div class="absolute left-0 top-0 h-full w-1.5 bg-red-300"></div>
 		{/if}
 		<div class="min-h-16 w-full p-4 text-xl font-medium">
-			<span class="inline-flex items-center">
-				{@render icon?.()}
+			<span class="settings-card-title inline-flex items-center">
+				<span class="settings-card-icon">{@render icon?.()}</span>
 				{@render title?.()}
 				{#if isDirty}
 					<div data-tip="There are unsaved changes." class="tooltip tooltip-right tooltip-error">

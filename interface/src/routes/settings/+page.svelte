@@ -80,14 +80,14 @@
 	});
 </script>
 
-<div class="mx-2 my-2 flex flex-col gap-6 sm:mx-8 sm:my-8">
+<div class="trainer-page">
 	<div class="flex w-full max-w-4xl flex-col gap-5 self-center">
 		{#each groups as group (group.heading)}
 			<section class="flex flex-col gap-2">
-				<h2 class="px-1 text-sm font-bold uppercase tracking-wider opacity-60">{group.heading}</h2>
+				<h2 class="settings-group-title px-1">{group.heading}</h2>
 				<div class="flex flex-col gap-3">
 					{#each group.links as link (link.href)}
-						<a href={link.href} class="settings-link bg-base-200 shadow-lg">
+						<a href={link.href} class="settings-link">
 							<span
 								class="bg-primary/10 text-primary flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
 							>

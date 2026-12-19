@@ -149,7 +149,7 @@
 {#if page.data.features.security && $user.bearer_token === ''}
 	<Login signIn={initSocket} />
 {:else}
-	<div class="drawer lg:drawer-open">
+	<div class="drawer lg:drawer-open trainer-theme">
 		<input id="main-menu" type="checkbox" class="drawer-toggle" bind:checked={menuOpen} />
 		<div class="drawer-content flex flex-col">
 			<!-- Status bar content here -->

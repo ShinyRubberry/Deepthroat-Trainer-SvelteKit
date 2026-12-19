@@ -140,7 +140,7 @@
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Ruler class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Ruler class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Calibration</span>
@@ -226,7 +226,7 @@
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Sparkles class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Sparkles class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Panel animations</span>
@@ -252,7 +252,7 @@
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Palette class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Palette class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Panel colours</span>
@@ -263,7 +263,7 @@
 		panel do not sit out of step.
 	</div>
 
-	<div class="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+	<div class="grid grid-cols-2 gap-x-4 gap-y-2 md:gap-x-8">
 		{#each colourFields as field (field.key)}
 			<label class="label flex cursor-pointer items-center gap-3" for={field.key}>
 				<input
@@ -280,13 +280,13 @@
 	</div>
 
 	<div class="mt-3">
-		<button class="btn btn-sm" onclick={resetColours}>RESET TO DEFAULTS</button>
+		<button class="btn btn-sm" onclick={resetColours}>Reset to defaults</button>
 	</div>
 </SettingsCard>
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Bolt class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Bolt class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>The shock output</span>
@@ -295,7 +295,7 @@
 	<!-- The panic control is first on the page, so a hand finds it without scrolling. It is
 	     never disabled: pressing it while the output is already off is harmless, and a button
 	     that greys itself out in an emergency is a button nobody trusts. -->
-	<div class="rounded-box bg-base-100 flex flex-wrap items-center gap-3 p-3">
+	<div class="shock-panic">
 		<button class="btn btn-error btn-lg" onclick={disableAllShocks}>DISABLE ALL SHOCKS</button>
 		<div class="label">
 			{#if shock.enabled}
@@ -443,7 +443,7 @@
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Device class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Device class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Display</span>
@@ -511,7 +511,7 @@
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Sensor class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Sensor class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Sensor and board</span>

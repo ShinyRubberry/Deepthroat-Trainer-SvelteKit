@@ -27,16 +27,16 @@
 	const MAX_LEVELS = 10;
 	const PRAISE_PICKS = ['GOOD GIRL', 'GOOD BOY', 'GOOD THING'];
 	const COLOURS = [
-		'#22d3ee',
-		'#a78bfa',
-		'#f472b6',
-		'#facc15',
-		'#4ade80',
-		'#fb923c',
-		'#60a5fa',
-		'#f87171',
-		'#34d399',
-		'#c084fc'
+		'#2ce5ef',
+		'#5bd9dc',
+		'#45dd92',
+		'#8bdd78',
+		'#d3d36b',
+		'#ffb454',
+		'#ff965e',
+		'#ff7b77',
+		'#f26e9d',
+		'#c487ff'
 	];
 
 	/* The level list is edited here: how many levels the game has, and where each one sits on
@@ -114,7 +114,7 @@
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Ladder class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Ladder class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Levels &amp; ladder</span>
@@ -165,8 +165,8 @@
 		</NumberStepper>
 	</div>
 
-	<div class="rounded-box bg-base-100 p-3">
-		<svg viewBox="0 0 620 {26 + levelsInUse().length * 24}" class="w-full">
+	<div class="ladder-chart rounded-box bg-base-100">
+		<svg viewBox="0 0 620 {26 + levelsInUse().length * 24}" class="w-full" role="img" aria-label="Level ladder">
 			<line x1="40" y1="14" x2="580" y2="14" stroke="currentColor" stroke-opacity="0.3" />
 			{#each [0, 0.25, 0.5, 0.75, 1] as f}
 				<line
@@ -185,6 +185,18 @@
 					style="font-size:9px;opacity:0.7">{(span * f).toFixed(0)}</text
 				>
 			{/each}
+			{#if trainerState.depth_mm > 0}
+				<line
+					x1={barX(trainerState.depth_mm)}
+					y1="12"
+					x2={barX(trainerState.depth_mm)}
+					y2={20 + levelsInUse().length * 24 - 14}
+					stroke="var(--color-primary)"
+					stroke-width="1"
+					stroke-dasharray="3 5"
+					stroke-opacity="0.55"
+				/>
+			{/if}
 			{#each levelsInUse() as level (level)}
 				<text x="4" y={34 + (level - 1) * 24} class="fill-current" style="font-size:11px">
 					L{level}
@@ -220,7 +232,7 @@
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Sliders class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Sliders class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
 		<span>Progression &amp; ending</span>

@@ -53,11 +53,13 @@
 		}
 	] as menuItem[]);
 
-	function isActive(item: menuItem): boolean {
-		return item.sections.some(
-			(section) => page.url.pathname === section || page.url.pathname.startsWith(section + '/')
-		);
-	}
+	let activeTitle = $derived(
+		menuItems.find((item) =>
+			item.sections.some(
+				(section) => page.url.pathname === section || page.url.pathname.startsWith(section + '/')
+			)
+		)?.title ?? ''
+	);
 </script>
 
 <div class="bg-base-200 text-base-content flex h-full w-screen max-w-none flex-col p-4 lg:w-80 lg:max-w-sm">
@@ -77,10 +79,10 @@
 				<li>
 					<a
 						href={menuItem.href}
-						class:bg-primary={isActive(menuItem)}
-						class:text-primary-content={isActive(menuItem)}
+						class:bg-primary={menuItem.title === activeTitle}
+						class:text-primary-content={menuItem.title === activeTitle}
 						class="flex min-h-20 items-center gap-4 rounded-2xl px-4 text-2xl font-bold"
-						aria-current={isActive(menuItem) ? 'page' : undefined}
+						aria-current={menuItem.title === activeTitle ? 'page' : undefined}
 						onclick={closeMenu}
 					>
 						<menuItem.icon class="h-8 w-8 shrink-0" />{menuItem.title}
