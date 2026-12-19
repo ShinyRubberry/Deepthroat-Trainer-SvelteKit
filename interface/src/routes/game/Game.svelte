@@ -27,16 +27,16 @@
 	const MAX_LEVELS = 10;
 	const PRAISE_PICKS = ['GOOD GIRL', 'GOOD BOY', 'GOOD THING'];
 	const COLOURS = [
-		'#2ce5ef',
-		'#5bd9dc',
-		'#45dd92',
-		'#8bdd78',
-		'#d3d36b',
-		'#ffb454',
-		'#ff965e',
-		'#ff7b77',
-		'#f26e9d',
-		'#c487ff'
+		'#e23b4e',
+		'#f0526a',
+		'#d46a8a',
+		'#b05f86',
+		'#8f5f6a',
+		'#c79a6b',
+		'#e6b36a',
+		'#d9a05b',
+		'#b9816a',
+		'#9c6b7a'
 	];
 
 	/* The level list is edited here: how many levels the game has, and where each one sits on
@@ -120,7 +120,8 @@
 		<span>Levels &amp; ladder</span>
 	{/snippet}
 
-	<div class="rounded-box bg-base-100 flex flex-col gap-4 p-4">
+	<div class="ladder-layout">
+	<div class="ladder-controls rounded-box bg-base-100 flex flex-col gap-4 p-4">
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div class="min-w-0">
 				<div class="text-lg font-bold">Number of levels</div>
@@ -227,6 +228,7 @@
 				: 'level ' + trainerState.goal_level}). Depth {trainerState.depth_mm.toFixed(0)} mm, at
 			{trainerState.level_name}. In band: {trainerState.in_zone ? 'yes' : 'no'}.
 		</div>
+	</div>
 	</div>
 </SettingsCard>
 

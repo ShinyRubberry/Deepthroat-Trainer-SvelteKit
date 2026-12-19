@@ -153,6 +153,7 @@
 	{/snippet}
 
 	<div class="live-grid">
+		<div class="live-gauge-wrap">
 		<!-- The same ring the panel draws: 270 degrees, peak and goal marked. -->
 		<svg viewBox="0 0 220 220" class="live-gauge" role="img" aria-label="Live depth gauge">
 			<circle cx="110" cy="110" r="74" fill="#0c1519" stroke="currentColor" stroke-opacity="0.1" />
@@ -225,6 +226,14 @@
 			</text>
 		</svg>
 
+		<div class="live-stop">
+			<div class="live-stop-label">Game running · {trainerState.level_name}</div>
+			<button type="button" class="btn btn-error min-h-16 w-full text-lg" onclick={stopGame}>
+				<Stop class="h-6 w-6" /><span>Stop game</span>
+			</button>
+		</div>
+		</div>
+
 		<div class="w-full space-y-3">
 			<div class="stats stats-vertical stats-stack">
 				<div class="stat">
@@ -290,6 +299,22 @@
 				</div>
 			</div>
 
+			<div class="live-tools">
+				<button type="button" class="btn btn-sm" onclick={() => command({ reset_peak: true })}>
+					<Flag class="h-4 w-4" /> Reset peak
+				</button>
+				<span class="label">Clears the deepest depth reached in this game. The game keeps running.</span>
+			</div>
+
+			{#if trainerState.notice}
+				<div class="alert alert-info report-banner shadow">{trainerState.notice}</div>
+			{/if}
+			{#if !trainerState.sensor_present}
+				<div class="alert alert-error py-3 shadow">
+					No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
+				</div>
+			{/if}
+
 			<div class="divider">Goal</div>
 			<div>
 				<div class="label">
@@ -317,15 +342,16 @@
 
 {/if}
 
+{#if !trainerState.session_active}
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
 		<Play class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Game</span>
+		<span>Start a game</span>
 	{/snippet}
 
-	<div class="rounded-box bg-base-100 flex flex-col gap-4 p-4">
+	<div class="sensor-panel">
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div class="flex items-center gap-3">
 				<span
@@ -360,7 +386,7 @@
 			{/if}
 		</div>
 
-		<div class="rounded-box bg-base-200 flex items-start gap-3 p-3 text-sm">
+		<div class="sensor-explain rounded-box bg-base-200 flex items-start gap-3 p-3 text-sm">
 			<span class="bg-base-300 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
 				{#if trainerState.session_active}
 					<Flag class="h-4 w-4" />
@@ -555,6 +581,7 @@
 
 	<a href="/game" class="btn btn-ghost w-full">Game settings: levels, ladder, progression, praise</a>
 </SettingsCard>
+{/if}
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
