@@ -2,127 +2,53 @@
 	import logo from '$lib/assets/logo.png';
 	import Github from '~icons/tabler/brand-github';
 	import Discord from '~icons/tabler/brand-discord';
-	import Users from '~icons/tabler/users';
 	import Settings from '~icons/tabler/settings';
 	import Avatar from '~icons/tabler/user-circle';
 	import Logout from '~icons/tabler/logout';
-	import Copyright from '~icons/tabler/copyright';
 	import Engine from '~icons/tabler/player-play';
 	import Ladder from '~icons/tabler/list-numbers';
-	import Close from '~icons/tabler/x';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 
-	let { closeMenu } = $props();
-
-	const github = { href: 'https://github.com/' + page.data.github, active: true };
-
-	const discord = { href: 'https://discord.gg/MTn9mVUG5n', active: true };
-
-	type menuItem = {
-		title: string;
-		icon: typeof Engine;
-		href: string;
-		sections: string[];
-		feature: boolean;
-	};
-
-	/* Three primary areas: start and manage games, manage game modes, and all
-	 * device settings (which include more than the panel's own settings menu). */
-	let menuItems = $state([
-		{
-			title: 'Play',
-			icon: Engine,
-			href: '/trainer',
-			sections: ['/trainer'],
-			feature: true
-		},
-		{
-			title: 'Game settings',
-			icon: Ladder,
-			href: '/game',
-			sections: ['/game'],
-			feature: true
-		},
-		{
-			title: 'Settings',
-			icon: Settings,
-			href: '/settings',
-			sections: ['/settings', '/setup', '/wifi', '/connections', '/system', '/ethernet', '/user'],
-			feature: true
-		}
-	] as menuItem[]);
-
-	let activeTitle = $derived(
-		menuItems.find((item) =>
-			item.sections.some(
-				(section) => page.url.pathname === section || page.url.pathname.startsWith(section + '/')
-			)
-		)?.title ?? ''
-	);
+	const areas = [
+		{ title: 'Play', icon: Engine, href: '/trainer' },
+		{ title: 'Game settings', icon: Ladder, href: '/game' },
+		{ title: 'Settings', icon: Settings, href: '/settings' }
+	];
+	let active = $derived(areas.find(area => area.href === page.url.pathname)?.href ?? '/settings');
 </script>
 
-<div class="bg-base-200 text-base-content flex h-full w-screen max-w-none flex-col p-4 lg:w-64 lg:max-w-sm">
-	<div class="mb-4 flex items-center justify-between gap-3">
-		<a href="/" class="rounded-box flex min-w-0 items-center active:scale-[0.98]" onclick={closeMenu}>
-			<img src={logo} alt="Logo" class="max-h-9 max-w-9 opacity-75 h-auto w-auto shrink-0 object-contain" />
-			<h1 class="truncate px-3 text-xl font-bold">{page.data.appName}</h1>
-		</a>
-		<button type="button" class="btn btn-ghost btn-circle h-12 w-12 lg:hidden" aria-label="Close menu" onclick={closeMenu}>
-			<Close class="h-7 w-7" />
-		</button>
-	</div>
-
-	<ul class="menu w-full rounded-box menu-vertical flex-nowrap gap-1 overflow-y-auto p-0 text-base">
-		{#each menuItems as menuItem (menuItem.title)}
-			{#if menuItem.feature}
-				<li>
-					<a
-						href={menuItem.href}
-						class="flex min-h-14 items-center gap-3 px-4 text-lg"
-						aria-current={menuItem.title === activeTitle ? 'page' : undefined}
-						onclick={closeMenu}
-					>
-						<menuItem.icon class="h-6 w-6 shrink-0" />{menuItem.title}
-					</a>
-				</li>
-			{/if}
+<aside class="app-menu">
+	<a href="/" class="mb-6 hidden items-center gap-3 text-xl font-bold lg:flex">
+		<img src={logo} alt="" class="h-9 w-9 object-contain opacity-75" />
+		{page.data.appName}
+	</a>
+	<nav class="primary-nav" aria-label="Main">
+		{#each areas as area (area.href)}
+			<a href={area.href} aria-current={area.href === active ? 'page' : undefined}>
+				<area.icon class="h-5 w-5 shrink-0" aria-hidden="true" />
+				{area.title}
+			</a>
 		{/each}
-	</ul>
-
-	<div class="grow"></div>
-
-	{#if page.data.features.security}
-		<div class="flex items-center">
-			<Avatar class="h-8 w-8" />
-			<span class="grow px-4 text-xl font-bold">{$user.username}</span>
-			<button
-				type="button"
-				class="btn btn-ghost btn-circle h-12 w-12"
-				aria-label="Log out"
-				onclick={() => {
-					user.invalidate();
-				}}
-			>
-				<Logout class="h-7 w-7 rotate-180" />
-			</button>
-		</div>
-	{/if}
-
-	<div class="divider my-0"></div>
-	<div class="flex items-center">
-		{#if github.active}
-			<a href={github.href} class="btn btn-ghost" target="_blank" rel="noopener noreferrer"
-				><Github class="h-5 w-5" /></a
-			>
+	</nav>
+	<div class="mt-auto px-4 lg:block lg:px-0" class:hidden={page.url.pathname !== '/settings'}>
+		{#if page.data.features.security}
+			<div class="flex items-center gap-3">
+				<Avatar class="h-6 w-6" />
+				<span class="grow truncate">{$user.username}</span>
+				<button type="button" class="btn btn-ghost" onclick={() => user.invalidate()}>
+					<Logout class="h-5 w-5 rotate-180" /> Log out
+				</button>
+			</div>
 		{/if}
-		{#if discord.active}
-			<a href={discord.href} class="btn btn-ghost" target="_blank" rel="noopener noreferrer"
-				><Discord class="h-5 w-5" /></a
-			>
-		{/if}
-		<div class="inline-flex grow items-center justify-end text-sm">
-			<Copyright class="h-4 w-4" /><span class="px-2">{page.data.copyright}</span>
+		<div class="flex flex-wrap items-center border-t border-base-300 py-2">
+			<a href={'https://github.com/' + page.data.github} aria-label="GitHub" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">
+				<Github class="h-5 w-5" />
+			</a>
+			<a href="https://discord.gg/MTn9mVUG5n" aria-label="Discord" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">
+				<Discord class="h-5 w-5" />
+			</a>
+			<span class="ml-auto text-sm opacity-75">© {page.data.copyright}</span>
 		</div>
 	</div>
-</div>
+</aside>

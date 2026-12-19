@@ -8,6 +8,7 @@
 	} from '$lib/trainer/client.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import NumberStepper from '$lib/components/NumberStepper.svelte';
+	import Check from '~icons/tabler/check';
 	import Ladder from '~icons/tabler/list-numbers';
 	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Sparkles from '~icons/tabler/sparkles';
@@ -138,7 +139,7 @@
 			step={1}
 			onchange={setLevelCount}
 		>
-			<div class="label">Changing the count rebuilds all bands.</div>
+			<div class="label">Changing either value rebuilds all bands on the device.</div>
 		</NumberStepper>
 
 		<NumberStepper
@@ -206,23 +207,26 @@
 		<span>How the game progresses</span>
 	{/snippet}
 
+	<p class="text-sm opacity-80">Changes apply directly to the device.</p>
 	<div class="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
-		<div class="fieldset">
-			<label class="label" for="order">Level order</label>
-			<select
-				id="order"
-				class="select select-bordered"
-				value={settings.level_count_down ? 1 : 0}
-				onchange={(event) =>
-					saveSettings({ level_count_down: Number(event.currentTarget.value) === 1 })}
-			>
-				<option value={0}>Climb: level 1 up to level {levelsInUse().length}</option>
-				<option value={1}>Count down: level {levelsInUse().length} back to level 1</option>
-			</select>
-			<div class="label">
-				Climb starts at the shallowest level. Count down starts at the deepest.
+		<fieldset id="order" class="fieldset md:col-span-2">
+			<legend class="label">Level order</legend>
+			<div class="grid grid-cols-2 gap-3">
+				{#each [false, true] as descending (descending)}
+					{@const selected = Boolean(settings.level_count_down) === descending}
+					<button type="button" class="choice-tile" class:choice-tile-active={selected}
+						aria-pressed={selected} onclick={() => saveSettings({ level_count_down: descending })}>
+						<span class="flex w-full items-center justify-between gap-1 text-base font-bold">
+							{descending ? 'Count down' : 'Climb'}
+							{#if selected}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}
+						</span>
+						<span class="text-sm opacity-80">
+							{descending ? 'Toward level 1' : 'Toward level ' + levelsInUse().length}
+						</span>
+					</button>
+				{/each}
 			</div>
-		</div>
+		</fieldset>
 
 		<div class="fieldset">
 			<label class="label cursor-pointer justify-start" for="advance">

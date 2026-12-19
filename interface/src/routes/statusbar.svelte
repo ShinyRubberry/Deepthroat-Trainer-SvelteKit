@@ -6,7 +6,6 @@
 	import { user } from '$lib/stores/user';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import WiFiOff from '~icons/tabler/wifi-off';
-	import Hamburger from '~icons/tabler/menu-2';
 	import Power from '~icons/tabler/power';
 	import Cancel from '~icons/tabler/x';
 	import RssiIndicator from '$lib/components/RSSIIndicator.svelte';
@@ -73,11 +72,7 @@
 <div class="bg-base-300 sticky top-0 z-10 drop-shadow-lg">
 	<div class="navbar h-14 min-h-fit lg:h-16">
 	<div class="flex-1 flex items-center justify-left">
-		<!-- Page Hamburger Icon here -->
-		<label for="main-menu" class="btn btn-ghost btn-circle h-12 w-12 drawer-button lg:hidden"
-			><Hamburger class="h-7 w-auto" /></label
-		>
-		<span class="inline-block px-2 text-xl font-bold lg:text-2xl">{page.data.title}</span>
+		<h1 class="px-2 text-xl font-bold lg:text-2xl">{page.data.title}</h1>
 	</div>
 	<div class="indicator flex-none">
 		<UpdateIndicator />

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { trainer, type TrainerCommand, type TrainerSettings } from '$lib/trainer/client.svelte';
 	import {
 		buildPreset,
@@ -60,7 +60,15 @@
 	 * fields (name + compact JSON). One tap restores settings and starting level. */
 	let savingPreset = $state(false);
 	let presetNameField = $state('');
-	let step = $state(0); /* 0 style, 1 level, 2 start */
+	let step = $state(0);
+	let stepNav = $state<HTMLDivElement>();
+
+	async function showStep(index: number) {
+		step = index;
+		savingPreset = false;
+		await tick();
+		stepNav?.querySelector<HTMLButtonElement>('[aria-current]')?.focus();
+	}
 
 	function presetCount(): number {
 		return Math.max(0, Math.min(PRESET_SLOTS, Number(settings.game_preset_count) || 0));
@@ -97,7 +105,7 @@
 		if (!preset) return;
 		await saveSettings(presetSettingsPatch(preset));
 		await command({ goal_level: preset.gl });
-		step = 2;
+		showStep(2);
 	}
 
 	function stopGame() {
@@ -150,7 +158,7 @@
 		<Target class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Play</span>
+		<span>Live session</span>
 	{/snippet}
 
 	<div class="live-grid">
@@ -237,7 +245,7 @@
 
 		<div class="w-full space-y-3">
 			{#if trainerState.notice}
-				<div class="alert alert-info report-banner shadow">{trainerState.notice}</div>
+				<div role="status" class="alert alert-info report-banner shadow">{trainerState.notice}</div>
 			{/if}
 			{#if !trainerState.sensor_present}
 				<div class="alert alert-error py-3 shadow">
@@ -335,7 +343,7 @@
 	{/snippet}
 
 	{#if trainerState.notice}
-		<div class="alert alert-info report-banner shadow">{trainerState.notice}</div>
+		<div role="status" class="alert alert-info report-banner shadow">{trainerState.notice}</div>
 	{/if}
 	{#if !trainerState.sensor_present}
 		<div class="alert alert-error py-3 shadow">
@@ -349,7 +357,7 @@
 				<strong class={trainerState.sensor_present ? 'text-success' : 'text-error'}>
 					{trainerState.sensor_present ? 'Sensor ready' : 'No sensor detected'}
 				</strong>
-				<button class="btn" onclick={() => command({ zero: true })}>
+				<button class="btn" disabled={!trainerState.sensor_present} onclick={() => command({ zero: true })}>
 					<Crosshair class="h-5 w-5" /> Set zero here
 				</button>
 			</div>
@@ -363,10 +371,10 @@
 		</div>
 
 		<div class="setup-steps flex min-w-0 flex-col gap-4">
-			<div class="step-row" role="group" aria-label="Game setup steps">
+			<div bind:this={stepNav} class="step-row" role="group" aria-label="Game setup steps">
 				{#each ['Mode', 'Level', 'Review'] as label, index (label)}
 					<button type="button" aria-current={index === step ? 'step' : undefined}
-						onclick={() => (step = index)}>
+						onclick={() => showStep(index)}>
 						{index + 1}. {label}
 					</button>
 				{/each}
@@ -382,7 +390,7 @@
 						onselect={(mode) => saveSettings({ play_mode: mode })}
 					/>
 				</div>
-				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => (step = 1)}>
+				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => showStep(1)}>
 					Choose level <NextIcon class="h-5 w-5" />
 				</button>
 			{:else if step === 1}
@@ -416,10 +424,10 @@
 					</div>
 				</div>
 				<div class="flex gap-3">
-					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => (step = 0)}>
+					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => showStep(0)}>
 						<BackIcon class="h-5 w-5" /> Back
 					</button>
-					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => (step = 2)}>
+					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => showStep(2)}>
 						Review <NextIcon class="h-5 w-5" />
 					</button>
 				</div>
@@ -442,14 +450,22 @@
 					<div class="flex items-start justify-between gap-3 py-2">
 						<span class="opacity-70">Pace</span>
 						<span class="text-right font-bold">
-							{playingReps
-								? Number(settings.reps_target) > 0
-									? Number(settings.reps_target) + ' reps per set'
-									: 'Count up'
-								: `Hold ${Number(settings.hold_seconds).toFixed(1)} s`}
+							Hold {Number(settings.hold_seconds).toFixed(1)} s
+							{#if playingReps}
+								· {Number(settings.reps_target) > 0 ? settings.reps_target + ' reps per set' : 'Count up'}
+							{/if}
+						</span>
+					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Progression</span>
+						<span class="text-right font-bold">
+							{settings.auto_advance ? (settings.level_count_down ? 'Count down' : 'Climb') : 'Manual'}
 						</span>
 					</div>
 				</div>
+				{#if !trainerState.sensor_present}
+					<p class="text-error">Connect the sensor to start.</p>
+				{/if}
 				<button
 					type="button"
 					class="btn btn-primary min-h-20 w-full text-xl"
@@ -459,7 +475,7 @@
 					<Play class="h-7 w-7" /><span>Start game</span>
 				</button>
 				<div class="flex gap-3">
-					<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => (step = 1)}>
+					<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => showStep(1)}>
 						<BackIcon class="h-5 w-5" /> Back
 					</button>
 					<button
@@ -471,6 +487,9 @@
 					</button>
 				</div>
 				{#if savingPreset}
+					{#if presetCount() === PRESET_SLOTS}
+						<p class="text-warning">All slots are full. Saving replaces “{presetName(PRESET_SLOTS - 1)}”.</p>
+					{/if}
 					<div class="flex flex-col gap-2 sm:flex-row">
 						<input
 							id="presetName"
@@ -480,35 +499,25 @@
 							placeholder="Preset name, e.g. Warm-up"
 							bind:value={presetNameField}
 						/>
-						<button class="btn btn-primary" onclick={savePreset}>Save preset</button>
+						<button class="btn" onclick={savePreset}>
+							{presetCount() === PRESET_SLOTS ? 'Replace preset' : 'Save preset'}
+						</button>
 					</div>
 				{/if}
 			{/if}
 		</div>
 
-		<div class="flex min-w-0 flex-col gap-3">
-			{#if presetCount() > 0}
-				<div class="flex flex-col gap-2">
-					<span class="label">Start from a preset</span>
-					<div class="grid gap-2">
-						{#each Array(PRESET_SLOTS).fill(0).map((_, i) => i) as slot (slot)}
-							{#if slot < presetCount()}
-								<button
-									type="button"
-									class="choice-tile"
-									onclick={() => loadPreset(slot)}
-								>
-									<span class="text-base font-bold">{presetName(slot)}</span>
-									<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
-								</button>
-							{/if}
-						{/each}
-					</div>
-				</div>
-			{/if}
-
-			<a href="/game" class="btn btn-ghost w-full">Game settings <NextIcon class="h-5 w-5" /></a>
-		</div>
+		{#if presetCount() > 0}
+			<div class="flex min-w-0 flex-col gap-2">
+				<span class="label">Apply a saved setup</span>
+				{#each Array(presetCount()) as _, slot (slot)}
+					<button type="button" class="choice-tile" onclick={() => loadPreset(slot)}>
+						<span class="text-base font-bold">{presetName(slot)}</span>
+						<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
 </SettingsCard>
 {/if}

@@ -1,68 +1,70 @@
-# Web UI rework — flat navigation and finger-sized pages
+# Web UI design rules
 
-Status: implemented. Applies the interaction principles of the on-device panel
-rework to the browser UI: shallow navigation, finger-sized targets and advanced
-options tucked away, without copying the round panel's look or menu.
+A person opening the trainer should be able to tell where they are, what the
+device will do next, and how to stop a running game. Use these rules for new
+work and when reviewing changes to the SvelteKit interface.
 
-## Why
+## Give each decision one home
 
-The panel rework made every action a visible, finger-sized control and kept the
-menu shallow: one primary destination per view, subpages one level down. The web
-UI still had a two-level expandable sidebar, nested submenus and long pages of
-small controls.
+| Destination | Task | Path |
+| --- | --- | --- |
+| Play | Choose a session and control it | Mode → Level → Review → Start game → Stop game |
+| Game settings | Define the rules used across sessions | Levels & ladder → Progression & ending → Return to Play |
+| Settings | Maintain the device | Device, Network or System → relevant page |
 
-## Decisions
+Keep all three destinations visible. Below 64rem use a bottom bar with icons
+and text. At 64rem and above use the left sidebar. Highlight the parent area
+on nested routes. Put account and logout in Settings on phones and at the
+foot of the desktop sidebar. Respect the device's feature and permission flags.
 
-- **Clear three-area side menu.** The side menu has one large row per area:
-  `Play` (start and manage a game), `Game modes` (manage the level ladder, bands
-  and how the game is played) and `Settings` (all device settings, including more
-  than the panel's own settings menu). No expandable submenus.
-- **Phone-first full-screen menu.** On a phone the menu opens from the hamburger
-  as a full-screen sheet with a visible close button. On desktop the same list
-  stays as a persistent sidebar.
-- **Settings hub and section tabs.** `Settings` opens a hub of large rows grouped
-  as Device (`/setup`: calibration, display, sensor, panel animations/colours,
-  shock output), Network (WiFi, Connections, Ethernet) and System (Status,
-  Metrics, Core Dump, Update, Users). Sections with several subpages show a
-  horizontally scrollable row of finger-sized tabs directly under the sticky page
-  title. Existing URLs and deep links stay unchanged; feature flags still hide
-  unavailable tabs, and the row is hidden when only one tab is available.
-- **First page shows the wizard instead of the live game when idle.** While no
-  game runs `Play` (`/trainer`) shows the sensor-ready row, notices and a
-  three-step in-page wizard: `1. Style` (Hold / Reps), `2. Level`
-  (free play or a level tile with its band), `3. Start` (review, save preset,
-  one large Start game). Saved presets sit at the top and jump straight to
-  Start. While a game runs the wizard is replaced by the live ring and stats,
-  running summary and one large Stop game button. The sensor-ready row shows
-  Set zero here while idle and Reset peak while a game runs; a link goes to Game
-  settings.
-- **Whole-game presets on the device.** `Save current setup` stores the complete
-  game recipe (style, hold time, rep target, break, auto-advance, level order,
-  auto-end, praise, all ten level bands and the starting level) as one compact
-  JSON string plus a name in four device settings slots
-  (`game_preset_count`, `game_presetN_name`, `game_presetN_data`). Tapping a
-  preset writes all game settings and the goal level in one go, so it survives a
-  phone change, browser or flash. Presets are saved from Play; the legacy
-  ladder-only preset UI was removed to reduce complexity.
-- **Advanced configuration lives in Game settings.** `Game settings` (`/game`)
-  is deliberately only the complex page, renamed from Game modes: `Levels & ladder` (number of levels and band width rebuild the ladder and chart
-  immediately) and `Progression & ending`. Pacing moved to Play as a
-  collapsed `Advanced settings` card (hold time, rep options); the mode tiles
-  live only in wizard step 1. Manual per-level band editing and the separate ladder
-  builder controls (band count, first-band depth, build button) are removed; the
-  ladder is always levels × width from depth 0. No start/stop controls or level-picking buttons are on
-  this page.
-- **Current look kept.** The daisyUI light/dark theme and existing page logic
-  stay; no panel-style dark round skin. All pages share the new navigation, tabs
-  and touch rules.
+Use links for destinations, including the two shareable Game settings views
+(`/game` and `/game?section=progression`). Use buttons for commands and
+in-page steps. Use one page heading, then task-specific headings. Keep
+technical details below the action they support.
 
-## Verification
+## Make the next action predictable
 
-- `npm run check` and `npm run build` in `interface/`.
-- `test/browser/run.sh` drives the mock device at phone (390x844) and desktop
-  (1280x900): three-area menu, full-screen mobile sheet and close button,
-  Settings hub rows, WiFi section tabs and deep links, Play idle wizard with
-  preset save/load, start/stop swap, Game settings style tiles and level
-  stepper, Device display/sensor/shock cards. Host tests and the contract cover
-  the new device preset fields.
-- Host tests and the contract are untouched.
+- **Play.** Show readiness before starting. Keep zeroing separate from Start.
+  A choice changes the selection. Only a step button moves the user forward
+  or back. Allow direct jumps to any step and keep selections when revisiting.
+  Move focus to the current step. Keep timing and rest in Pacing settings.
+- **Review.** Show mode, starting band, timing, rep target when applicable
+  and progression. A preset applies the saved device settings and opens
+  Review. Starting still requires an explicit tap. With no sensor, explain
+  the blocked action beside Start. When all four slots are occupied, identify
+  the last preset before offering Replace preset.
+- **Live session.** Prioritize depth, goal and Stop. Keep Stop available
+  immediately on entry. Reset peak clears one measurement and leaves the
+  session running. Keep diagnostics secondary and setup out of the way.
+- **Game settings.** Count and width rebuild the ladder on the device.
+  Explain this near the controls. Put the range summary and millimetre chart
+  together. Show both directions side by side, then automatic advancement,
+  ending and the completion message. Return to Play never starts a session.
+- **Feedback.** Keep validation beside its field. Explain disabled actions
+  with a recovery step. Distinguish a requested device change from a confirmed
+  result. Keep transient messages clear of navigation. Reserve confirmations
+  for consequential actions such as power down.
+
+## Use a consistent visual hierarchy
+
+| Element | Rule |
+| --- | --- |
+| Layout | Cap task cards at 64rem. Use 16px internal spacing and 8–12px gaps between related controls. Stack on narrow screens. |
+| Actions | Give the current task one filled primary action. Name its result, such as Choose level. Keep Back and optional actions quieter. |
+| Selections | Use labelled choices for short, exclusive sets. Show a check and border with `aria-pressed`. Use a toggle for an independent on/off setting and a bounded stepper for numbers. |
+| Navigation | Mark the current destination or step with a line, tinted surface and `aria-current`. Keep keyboard focus distinct from selection. |
+| Colour | Use warm dark surfaces, soft text and muted rose accents. Reserve bright red for Stop and errors. Pair every status colour with words or a symbol. |
+| Measurements | Keep units beside values, use tabular digits, and align ranges in a dedicated column. Never rely on chart colour alone. |
+| Access | Maintain at least 44 × 44 CSS px touch targets, visible focus, wrapping labels and reduced-motion support. Check normal text at 4.5:1 contrast or better. |
+
+## Review before shipping
+
+Run `npm run check` and `npm run build` in `interface/`. Run
+`test/browser/run.sh` from the repository root for the mock device in WebKit.
+
+At 390 × 844 and 1280 × 900 verify navigation, keyboard focus, wizard
+backtracking, preset restoration, start and stop, ladder edits, direction
+selection and Settings deep links. Check that the first action and Stop clear
+fixed navigation. Also review missing-sensor, full-preset and reconnect states
+when touching those paths. Mock checks cannot verify physical sensor readings
+or hardware outputs.

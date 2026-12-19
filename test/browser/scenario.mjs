@@ -124,24 +124,23 @@ return t.report();
 	ev(
 		'navigation structure',
 		`
-const links = [...document.querySelectorAll('.drawer-side ul a[href]')];
+const links = [...document.querySelectorAll('.primary-nav a[href]')];
 const menu = links.map((a) => a.getAttribute('href'));
 t.check('menu has the three areas', menu.join('|') === '/trainer|/game|/settings', JSON.stringify(menu));
 t.check('menu labels are clear', links.map((a) => t.norm(a.textContent)).join('|') === 'Play|Game settings|Settings', links.map((a) => t.norm(a.textContent)).join('|'));
-t.check('menu has no nested submenus', document.querySelectorAll('.drawer-side details').length === 0);
-const ham = document.querySelector('label[for="main-menu"]');
-if (getComputedStyle(ham).display !== 'none') {
-  ham.click();
-  await t.wait(400);
-  const sheet = document.querySelector('.drawer-side > div');
-  const close = document.querySelector('[aria-label="Close menu"]');
-  t.check('menu opens as a full-screen sheet', !!close && sheet.getBoundingClientRect().width >= window.innerWidth - 1, close ? String(sheet.getBoundingClientRect().width) : 'no close');
-  close.click();
-  await t.wait(400);
-  t.check('close button closes menu', document.querySelector('#main-menu').checked === false);
+t.check('Play highlighted', links[0].getAttribute('aria-current') === 'page');
+t.check('main links visible without opening a menu', links.every(link => {
+  const r = link.getBoundingClientRect();
+  return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+}));
+if (innerWidth < 1024) {
+  const nav = document.querySelector('.primary-nav').getBoundingClientRect();
+  t.check('primary action clear of bottom navigation', document.querySelector('.setup-steps .btn-primary').getBoundingClientRect().bottom <= nav.top);
 }
-document.querySelector('.drawer-side ul a[href="/settings"]').click();
+document.querySelector('.primary-nav a[href="/settings"]').click();
 await t.wait(1000);
+t.check('Settings highlighted', links[2].getAttribute('aria-current') === 'page');
+t.check('account available in Settings', t.buttons().some(b => t.norm(b.innerText) === 'Log out' && b.offsetWidth > 0));
 t.check('on /settings', location.pathname === '/settings', location.pathname);
 const hub = [...document.querySelectorAll('a.settings-link')].map((a) => a.getAttribute('href'));
 t.check('settings hub groups pages', ['/setup', '/wifi/sta', '/connections/ntp', '/system/status', '/user'].every((h) => hub.includes(h)), JSON.stringify(hub));
@@ -157,7 +156,7 @@ document.querySelector('.section-tabs a[href="/wifi/ap"]').click();
 await t.wait(1300);
 t.check('ap tab navigates', location.pathname === '/wifi/ap', location.pathname);
 t.check('ap tab active', document.querySelector('.section-tabs a[aria-current="page"]')?.getAttribute('href') === '/wifi/ap');
-document.querySelector('.drawer-side ul a[href="/trainer"]').click();
+document.querySelector('.primary-nav a[href="/trainer"]').click();
 await t.wait(1300);
 t.check('back on trainer', location.pathname === '/trainer', location.pathname);
 return t.report();
@@ -184,6 +183,7 @@ let modeSave = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method
 t.check('wizard saved play_mode 1', !!modeSave && modeSave.body.includes('"play_mode":1'), modeSave?.body);
 t.clickText('Choose level');
 await t.wait(350);
+t.check('focus follows step', document.activeElement === document.querySelector('.step-row [aria-current]'));
 t.check('step 2 shows levels', t.body().includes('Where should the game start?') && t.body().includes('Level 3'));
 t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3')).click();
 await t.wait(500);
@@ -193,6 +193,7 @@ t.check('level tile set goal_level 3', !!goalPost && goalPost.body.includes('"go
 t.check('level 3 tile active', t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3'))?.getAttribute('aria-pressed') === 'true');
 t.clickText('Review');
 await t.wait(350);
+t.check('review includes progression and hold duration', t.body().includes('Progression') && t.body().includes('Hold 3.0 s'));
 t.check('step 3 review', t.body().includes('Starting level') && t.body().includes('Reps') && t.body().includes('80–100 mm'));
 t.clickText('Save this setup as preset');
 await t.wait(300);
@@ -245,6 +246,7 @@ t.check('live stats do not overlap', bad.length === 0, bad.join(' | '));
 t.clickText('Reset peak');
 await t.wait(450);
 t.check('peak display clears', t.body().includes('Peak 0 mm'), t.body().slice(0, 400));
+t.check('stop clear of navigation', t.buttons().find(b => t.norm(b.innerText) === 'Stop game').getBoundingClientRect().bottom <= (innerWidth < 1024 ? document.querySelector('.primary-nav').getBoundingClientRect().top : innerHeight));
 t.check('stop game shown', t.buttons().some((x) => t.norm(x.innerText) === 'Stop game'));
 t.check('game running banner', t.body().includes('Game running'));
 t.check('wizard hidden while running', !t.buttons().some((x) => t.norm(x.innerText).startsWith('Hold')));
@@ -287,7 +289,7 @@ return t.report();
 	ev(
 		'open game settings',
 		`
-document.querySelector('.drawer-side ul a[href="/game"]').click();
+document.querySelector('.primary-nav a[href="/game"]').click();
 await t.wait(1300);
 t.check('on /game', location.pathname === '/game', location.pathname);
 const body = t.body();
@@ -346,6 +348,13 @@ return t.report();
 t.clickSel('a[href="/game?section=progression"].btn');
 await t.wait(650);
 t.check('progression shows order and ending', !!document.querySelector('#order') && !!document.querySelector('#praise') && !document.querySelector('#ladderWidth'));
+const order = [...document.querySelectorAll('#order button')];
+order[1].click();
+await t.wait(450);
+t.check('only count down selected', order.map(b => b.getAttribute('aria-pressed')).join() === 'false,true');
+order[0].click();
+await t.wait(450);
+t.check('only climb selected', order.map(b => b.getAttribute('aria-pressed')).join() === 'true,false');
 t.check('progression offers return to Play', !!document.querySelector('a.btn[href="/trainer"]'));
 t.clickSel('nav.step-row a[href="/game"]');
 await t.wait(650);
@@ -356,7 +365,7 @@ return t.report();
 	ev(
 		'open setup from settings',
 		`
-document.querySelector('.drawer-side ul a[href="/settings"]').click();
+document.querySelector('.primary-nav a[href="/settings"]').click();
 await t.wait(900);
 document.querySelector('a.settings-link[href="/setup"]').click();
 await t.wait(1300);
@@ -511,7 +520,7 @@ return t.report();
 	ev(
 		'back to trainer',
 		`
-document.querySelector('.drawer-side ul a[href="/trainer"]').click();
+document.querySelector('.primary-nav a[href="/trainer"]').click();
 await t.wait(1200);
 t.check('back on /trainer', location.pathname === '/trainer', location.pathname);
 const body = t.body();

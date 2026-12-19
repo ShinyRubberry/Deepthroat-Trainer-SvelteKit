@@ -87,6 +87,7 @@
 }
 
 html {
+  scroll-padding-block: 8rem 5rem;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -360,10 +361,6 @@ label.label.cursor-pointer {
 	letter-spacing: -0.005em;
 }
 
-.trainer-theme .drawer-content {
-	background: var(--dtt-bg);
-}
-
 .trainer-theme .navbar {
 	background: rgba(15, 10, 12, 0.92);
 	border-bottom: 1px solid var(--dtt-line);
@@ -371,22 +368,91 @@ label.label.cursor-pointer {
 	backdrop-filter: blur(12px);
 }
 
-.trainer-theme .drawer-side > div {
+@media (width < 64rem) {
+	.trainer-theme .toast {
+		bottom: calc(4rem + env(safe-area-inset-bottom));
+	}
+}
+
+.trainer-theme :is(a, button, input, select, textarea):focus-visible {
+	outline: 2px solid var(--dtt-cyan);
+	outline-offset: 2px;
+}
+
+.app-shell {
+	padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+}
+
+.primary-nav {
+	position: fixed;
+	inset: auto 0 0;
+	z-index: 20;
+	display: grid;
+	grid-template-columns: 1fr 1.4fr 1fr;
+	gap: 0.25rem;
+	padding: 0.25rem 0.5rem calc(0.25rem + env(safe-area-inset-bottom));
 	background: #110a0d;
-	border-right: 1px solid var(--dtt-line);
+	border-top: 1px solid var(--dtt-line);
 }
 
-.trainer-theme .drawer-side .menu a,
-.trainer-theme .drawer-side .menu summary {
-	border-radius: 0.65rem;
-	font-weight: 500;
-	letter-spacing: 0;
+.primary-nav a {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.25rem;
+	min-height: 3.375rem;
+	color: var(--dtt-muted);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	border-radius: 0.625rem;
 }
 
-.trainer-theme .drawer-side .menu a[aria-current="page"] {
-	box-shadow: inset 3px 0 var(--dtt-cyan);
+.primary-nav a:hover {
+	background: var(--dtt-surface-2);
+}
+
+.primary-nav a[aria-current] {
 	background: #312025;
-	color: var(--dtt-cyan);
+	color: var(--dtt-ink);
+	box-shadow: inset 0 2px var(--dtt-cyan);
+}
+
+@media (min-width: 64rem) {
+	.app-shell {
+		padding: 0 0 0 16rem;
+	}
+
+	.app-menu {
+		position: fixed;
+		inset: 0 auto 0 0;
+		display: flex;
+		flex-direction: column;
+		width: 16rem;
+		padding: 1rem;
+		overflow-y: auto;
+		background: #110a0d;
+		border-right: 1px solid var(--dtt-line);
+	}
+
+	.primary-nav {
+		position: static;
+		grid-template-columns: 1fr;
+		padding: 0;
+		border: 0;
+	}
+
+	.primary-nav a {
+		flex-direction: row;
+		justify-content: start;
+		gap: 0.75rem;
+		padding-inline: 1rem;
+		font-size: 1rem;
+	}
+
+	.primary-nav a[aria-current] {
+		box-shadow: inset 3px 0 var(--dtt-cyan);
+	}
 }
 
 .trainer-page {
@@ -853,10 +919,6 @@ label.label.cursor-pointer {
    Reworked navigation and controls in the instrument theme
    -------------------------------------------------------------------------- */
 
-.trainer-theme .settings-card {
-	max-width: 64rem;
-}
-
 .trainer-theme .settings-group-title {
 	color: var(--dtt-muted);
 	font-size: 0.78rem;
@@ -929,12 +991,6 @@ label.label.cursor-pointer {
 	border-color: var(--dtt-cyan);
 	background: #312025;
 	color: var(--dtt-ink);
-}
-
-.step-row > :focus-visible,
-.trainer-theme .choice-tile:focus-visible {
-	outline: 2px solid var(--dtt-cyan);
-	outline-offset: 2px;
 }
 
 .trainer-theme .choice-tile {

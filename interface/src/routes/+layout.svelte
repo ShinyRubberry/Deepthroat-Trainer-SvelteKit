@@ -143,7 +143,6 @@
 		telemetry.setEthernet(data);
 	};
 
-	let menuOpen = $state(false);
 </script>
 
 <svelte:head>
@@ -153,24 +152,12 @@
 {#if page.data.features.security && $user.bearer_token === ''}
 	<Login signIn={initSocket} />
 {:else}
-	<div class="drawer lg:drawer-open trainer-theme">
-		<input id="main-menu" type="checkbox" class="drawer-toggle" bind:checked={menuOpen} />
-		<div class="drawer-content flex flex-col">
-			<!-- Status bar content here -->
+	<div class="app-shell">
+		<main class="flex min-w-0 flex-col">
 			<Statusbar />
-
-			<!-- Main page content here -->
 			{@render children?.()}
-		</div>
-		<!-- Side Navigation -->
-		<div class="drawer-side z-30 shadow-lg">
-			<label for="main-menu" class="drawer-overlay"></label>
-			<Menu
-				closeMenu={() => {
-					menuOpen = false;
-				}}
-			/>
-		</div>
+		</main>
+		<Menu />
 	</div>
 {/if}
 
