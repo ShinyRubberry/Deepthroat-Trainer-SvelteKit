@@ -432,20 +432,31 @@ label.label.cursor-pointer {
 	justify-content: center;
 	gap: 0.25rem;
 	min-height: 3.375rem;
+	border: 1px solid transparent;
+	border-radius: 0.625rem;
 	color: var(--dtt-muted);
 	font-size: 0.8125rem;
 	font-weight: 600;
-	border-radius: 0.625rem;
+	transition:
+		background-color 0.15s ease,
+		border-color 0.15s ease,
+		color 0.15s ease;
 }
 
 .primary-nav a:hover {
+	border-color: var(--dtt-line);
 	background: var(--dtt-surface-2);
+	color: var(--dtt-ink);
 }
 
 .primary-nav a[aria-current] {
+	border-color: var(--dtt-line-strong);
 	background: #312025;
 	color: var(--dtt-ink);
-	box-shadow: inset 0 2px var(--dtt-cyan);
+}
+
+.primary-nav a[aria-current] svg {
+	color: var(--dtt-cyan);
 }
 
 @media (min-width: 64rem) {
@@ -481,7 +492,7 @@ label.label.cursor-pointer {
 	}
 
 	.primary-nav a[aria-current] {
-		box-shadow: inset 3px 0 var(--dtt-cyan);
+		border-color: var(--dtt-line-strong);
 	}
 }
 
@@ -1182,4 +1193,19 @@ label.label.cursor-pointer {
 	.trainer-theme .live-gauge {
 		max-width: 15rem;
 	}
+}
+
+
+/* Side menu account and footer rhythm. */
+.app-menu-account {
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--dtt-line);
+}
+
+.app-menu .btn-ghost {
+	padding-inline: 0.55rem;
+}
+
+.app-menu .primary-nav a:focus-visible {
+	outline-offset: 2px;
 }

@@ -15,7 +15,10 @@
 		{ title: 'Game settings', icon: Ladder, href: '/game' },
 		{ title: 'Settings', icon: Settings, href: '/settings' }
 	];
-	let active = $derived(areas.find(area => area.href === page.url.pathname)?.href ?? '/settings');
+	let active = $derived(
+		areas.find((area) => page.url.pathname === area.href || page.url.pathname.startsWith(area.href + '/'))
+			?.href ?? '/settings'
+	);
 </script>
 
 <aside class="app-menu">
@@ -33,8 +36,8 @@
 	</nav>
 	<div class="mt-auto px-4 lg:block lg:px-0" class:hidden={page.url.pathname !== '/settings'}>
 		{#if page.data.features.security}
-			<div class="flex items-center gap-3">
-				<Avatar class="h-6 w-6" />
+			<div class="app-menu-account flex items-center gap-3">
+				<Avatar class="h-6 w-6" aria-hidden="true" />
 				<span class="grow truncate">{$user.username}</span>
 				<button type="button" class="btn btn-ghost" onclick={() => user.invalidate()}>
 					<Logout class="h-5 w-5 rotate-180" /> Log out
