@@ -317,22 +317,42 @@ works; use the UI.
 
 ### Web UI
 
-**Trainer** carries the live ring, the session buttons (*Start session*, *Stop
-session*, *Zero here*, *Clear peak*), the goal selector and the hold progress.
-Below it, three collapsed cards hold the calibration and the goals, the display
-settings, and the sensor and board report.
+The web UI has three areas in its side menu: **Play** (set up and start a game
+in a couple of taps), **Game settings** (the advanced configuration) and
+**Settings** (device, network and system — more than the panel's own settings
+menu).
 
-* **Start session / Stop session** &mdash; the same as a tap. A session also ends
-  by itself after `session_stop_s` (default 8 s) without a usable distance, so
-  walking away closes the run.
-* **Zero here** &mdash; writes the calibration so that the distance in front of the
-  sensor means depth 0 right now. Do this with the trainer in the position it has
-  when a session starts.
-* **Clear peak** &mdash; forgets the peak marker of the current session.
-* **Level to hold** &mdash; free play, or level 1 to 3. A goal turns the ring into a
-  game: reach the depth of the level, hold it for `hold_seconds`, and the hold is
-  counted. With *Climb a level after each completed hold* switched on, the goal
-  moves up one level each time, up to level 3.
+**Play** is the first page. It shows different things depending on whether a
+game is running:
+
+* **No game running:** the page is the in-page wizard instead of the live game
+  view — 1. Style (*Hold* or *Reps*), 2. starting level (*Free
+  play* or a level tile with its mm band), 3. Review and **Start game**. Saved
+  presets sit at the top: one tap restores the whole recipe and jumps straight
+  to the Start step.
+* **Presets** &mdash; *Save this setup as preset* on the review step stores the
+  whole game recipe on the device (style, pace, levels, progression, praise and
+  starting level). Four slots; the fifth save overwrites slot 4.
+* **Game running:** the wizard is replaced by the live ring and stats plus the
+  running game summary and one large **Stop game** button.
+* The sensor-ready row stays above the wizard: **Set zero here** while idle,
+  **Reset peak** while a game runs. A link jumps to **Game settings** for the
+  advanced parts.
+
+**Advanced settings** on Play is a collapsed card holding pacing: hold time
+(and rep options shown only in rep mode). The mode itself is chosen in wizard
+step 1. **Game settings** keeps the rest: **Levels & ladder** (number of levels and band width
+rebuild the ladder and chart immediately) and **Progression & ending** (level
+order, auto-advance, auto-end, praise and panel preview).
+
+**Settings** is a hub of large rows: Device (calibration, display, sensor, panel
+animations/colours and shock output), Network (WiFi, Connections, Ethernet) and
+System (Status, Metrics, Core Dump, Update, Users). Subpages (for example
+Station / Access Point, or Status / Core Dump / Update) are finger-sized tabs
+under the page title and keep their own URLs. On a phone the menu opens as a
+full-screen sheet; on desktop it is the persistent sidebar. Every control is
+sized for a finger (at least a 44 px target, action tiles 72 px), and advanced
+Game settings/Device sections sit in large collapsible cards.
 
 The session totals of the last run stay on the device until the next session ends.
 Sessions are **not** written to flash; they live in RAM (see
@@ -353,9 +373,9 @@ Recipe:
    starts (the "rest" position).
 2. Open the web UI, **Trainer** page. The *Distance* stat shows what the sensor
    sees right now.
-3. Either set *Zero reference* to that distance, or press **Zero here**: that
+3. Either set *Zero reference* to that distance, or press **Set zero here**: that
    writes the calibration so the current distance is depth 0. Both end up in the
-   same place; *Zero here* is quicker and self-correcting when the mount moves.
+   same place; *Set zero here* is quicker and self-correcting when the mount moves.
 4. Check the scale with a ruler: bring a flat object to a known distance in front
    of the sensor and compare it with the *Distance* stat. A constant offset of a
    few millimetres is normal and is what *Calibration* is for. A reading that is

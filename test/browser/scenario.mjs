@@ -105,19 +105,12 @@ await t.wait(1500);
 t.check('landed on /trainer', location.pathname === '/trainer', location.pathname);
 t.check('login form gone', document.querySelector('#user') === null);
 const body = t.body();
-t.check('trainer heading visible', body.includes('Trainer'));
-t.check('live readout 62 mm', body.includes('62'), body.slice(0, 300));
-t.check('sensor model shown', body.includes('VL53L4CD'));
-t.check('range shown', body.includes('88 mm'));
-t.check('peak shown', body.includes('85 mm'));
-t.check('last session shown', body.includes('2:12') && body.includes('4 holds'));
-t.check('reps shown', body.includes('10 in the set, 5 left'));
-t.check('goal select starts at level 2', document.querySelector('#goal')?.value === '2', document.querySelector('#goal')?.value);
-t.check('goal label matches level 2', body.includes('Hold 3.0 s between 60 and 80 mm: 42 %'));
-t.check('in-goal text shown', body.includes('1.3 s in the goal'));
+t.check('idle shows wizard instead of live game', body.includes('Choose how progress is counted') && !body.includes('Last session'), body.slice(0, 400));
+t.check('idle wizard hides level step until Next', !body.includes('Where should the game start?'));
+t.check('sensor ready row shown', body.includes('Sensor ready') && body.includes('88 mm range') && body.includes('62 mm depth'));
+t.check('zero here is explained', body.includes('Makes the current position depth 0 mm'));
+t.check('sound feature removed', !t.buttons().some((x) => t.norm(x.innerText).includes('SOUND')));
 t.check('no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
-const bad = t.statsOverflow();
-t.check('trainer stats do not overlap', bad.length === 0, bad.join(' | '));
 return t.report();
 `
 	);
@@ -125,53 +118,255 @@ return t.report();
 	shot('trainer-top');
 
 	ev(
+		'navigation structure',
+		`
+const links = [...document.querySelectorAll('.drawer-side ul a[href]')];
+const menu = links.map((a) => a.getAttribute('href'));
+t.check('menu has the three areas', menu.join('|') === '/trainer|/game|/settings', JSON.stringify(menu));
+t.check('menu labels are clear', links.map((a) => t.norm(a.textContent)).join('|') === 'Play|Game settings|Settings', links.map((a) => t.norm(a.textContent)).join('|'));
+t.check('menu has no nested submenus', document.querySelectorAll('.drawer-side details').length === 0);
+const ham = document.querySelector('label[for="main-menu"]');
+if (getComputedStyle(ham).display !== 'none') {
+  ham.click();
+  await t.wait(400);
+  const sheet = document.querySelector('.drawer-side > div');
+  const close = document.querySelector('[aria-label="Close menu"]');
+  t.check('menu opens as a full-screen sheet', !!close && sheet.getBoundingClientRect().width >= window.innerWidth - 1, close ? String(sheet.getBoundingClientRect().width) : 'no close');
+  close.click();
+  await t.wait(400);
+  t.check('close button closes menu', document.querySelector('#main-menu').checked === false);
+}
+document.querySelector('.drawer-side ul a[href="/settings"]').click();
+await t.wait(1000);
+t.check('on /settings', location.pathname === '/settings', location.pathname);
+const hub = [...document.querySelectorAll('a.settings-link')].map((a) => a.getAttribute('href'));
+t.check('settings hub groups pages', ['/setup', '/wifi/sta', '/connections/ntp', '/system/status', '/user'].every((h) => hub.includes(h)), JSON.stringify(hub));
+t.check('settings hub hides ethernet when off', !hub.includes('/ethernet'));
+t.check('settings hub headings', ['Device', 'Network', 'System'].every((h) => t.body().toLowerCase().includes(h.toLowerCase())), t.body().slice(0, 300));
+document.querySelector('a.settings-link[href="/wifi/sta"]').click();
+await t.wait(1300);
+t.check('on wifi station', location.pathname === '/wifi/sta', location.pathname);
+const tabs = [...document.querySelectorAll('.section-tabs a')].map((a) => t.norm(a.innerText));
+t.check('wifi tabs shown', tabs.join('|') === 'Station|Access Point', tabs.join('|'));
+t.check('station tab active', document.querySelector('.section-tabs a[aria-current="page"]')?.getAttribute('href') === '/wifi/sta');
+document.querySelector('.section-tabs a[href="/wifi/ap"]').click();
+await t.wait(1300);
+t.check('ap tab navigates', location.pathname === '/wifi/ap', location.pathname);
+t.check('ap tab active', document.querySelector('.section-tabs a[aria-current="page"]')?.getAttribute('href') === '/wifi/ap');
+document.querySelector('.drawer-side ul a[href="/trainer"]').click();
+await t.wait(1300);
+t.check('back on trainer', location.pathname === '/trainer', location.pathname);
+return t.report();
+`
+	);
+
+	ev(
 		'trainer controls present',
 		`
-t.check('start button enabled', t.buttons().find((x) => t.norm(x.innerText) === 'Start session')?.disabled === false);
-t.check('stop button disabled', t.buttons().find((x) => t.norm(x.innerText) === 'Stop session')?.disabled === true);
-t.check('display card collapsed', document.querySelector('#brightness') === null);
+t.check('idle wizard shows style choices', t.buttons().some((x) => t.norm(x.innerText).startsWith('Hold')) && t.buttons().some((x) => t.norm(x.innerText).startsWith('Reps')));
+t.check('stop game absent while idle', !t.buttons().some((x) => t.norm(x.innerText) === 'Stop game'));
+t.check('display card moved to settings', document.querySelector('#brightness') === null);
 return t.report();
 `
 	);
 
 	ev(
-		'start session',
+		'quick game setup and presets',
 		`
-t.clickText('Start session');
+t.buttons().find((x) => t.norm(x.innerText).startsWith('Reps')).click();
 await t.wait(500);
-t.check('start disabled while running', t.buttons().find((x) => t.norm(x.innerText) === 'Start session')?.disabled === true);
-t.check('stop enabled while running', t.buttons().find((x) => t.norm(x.innerText) === 'Stop session')?.disabled === false);
-t.check('stat switches to Session/live', t.body().includes('live'));
-return t.report();
-`
-	);
-	ev(
-		'stop session',
-		`
-t.clickText('Stop session');
+let reqs = await t.requests();
+let modeSave = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('wizard saved play_mode 1', !!modeSave && modeSave.body.includes('"play_mode":1'), modeSave?.body);
+t.clickText('Next');
+await t.wait(350);
+t.check('step 2 shows levels', t.body().includes('Where should the game start?') && t.body().includes('Level 3'));
+t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3')).click();
 await t.wait(500);
-t.check('start enabled again', t.buttons().find((x) => t.norm(x.innerText) === 'Start session')?.disabled === false);
-t.check('stop disabled again', t.buttons().find((x) => t.norm(x.innerText) === 'Stop session')?.disabled === true);
-return t.report();
-`
-	);
-
-	ev(
-		'goal and commands',
-		`
-t.set('#goal', '3');
-await t.wait(500);
-t.check('goal select reads 3', document.querySelector('#goal')?.value === '3');
-t.check('goal label follows level 3', t.body().includes('Hold 3.0 s between 80 and 100 mm'), t.body().slice(0, 400));
-t.clickText('Zero here');
+reqs = await t.requests();
+let goalPost = reqs.filter((r) => r.path === '/rest/trainerState' && r.method === 'POST').slice(-1)[0];
+t.check('level tile set goal_level 3', !!goalPost && goalPost.body.includes('"goal_level":3'), goalPost?.body);
+t.check('level 3 tile active', t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3'))?.getAttribute('aria-pressed') === 'true');
+t.clickText('Next');
+await t.wait(350);
+t.check('step 3 review', t.body().includes('Starting level') && t.body().includes('Reps') && t.body().includes('80–100 mm'));
+t.clickText('Save this setup as preset');
+await t.wait(300);
+t.set('#presetName', 'Warm up');
+t.clickText('Save preset');
+await t.wait(700);
+reqs = await t.requests();
+const presetPost = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('preset saved with name', !!presetPost && presetPost.body.includes('"game_preset1_name":"Warm up"'), presetPost?.body);
+t.check('preset saved with full data', !!presetPost && presetPost.body.includes('"game_preset1_data"') && presetPost.body.includes('lc'), presetPost?.body);
+t.check('preset button appears', t.buttons().some((x) => t.norm(x.innerText).startsWith('Warm up')));
+t.check('preset summary shown', t.body().includes('Reps · Level 3'), t.body().slice(0, 900));
+t.clickText('Back');
+await t.wait(250);
+t.clickText('Back');
+await t.wait(250);
+t.buttons().find((x) => t.norm(x.innerText).startsWith('Hold')).click();
 await t.wait(450);
-t.check('notice appears after zero', t.body().includes('zero set'));
-t.clickText('Clear peak');
+t.clickText('Next');
+await t.wait(300);
+t.buttons().find((x) => t.norm(x.innerText).startsWith('Free play')).click();
+await t.wait(450);
+t.check('changed away from preset', t.buttons().find((x) => t.norm(x.innerText).startsWith('Free play'))?.getAttribute('aria-pressed') === 'true');
+t.buttons().find((x) => t.norm(x.innerText).startsWith('Warm up')).click();
+await t.wait(900);
+reqs = await t.requests();
+const restoredSettings = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+const restoredGoal = reqs.filter((r) => r.path === '/rest/trainerState' && r.method === 'POST').slice(-1)[0];
+t.check('preset restores play_mode', !!restoredSettings && restoredSettings.body.includes('"play_mode":1'), restoredSettings?.body);
+t.check('preset restores starting level', !!restoredGoal && restoredGoal.body.includes('"goal_level":3'), restoredGoal?.body);
+t.check('preset jumps to ready step', t.body().includes('Starting level') && t.buttons().some((x) => t.norm(x.innerText) === 'Start game'));
+t.check('preset restored count reps', t.body().includes('Reps'));
+return t.report();
+`
+	);
+
+	ev(
+		'start and stop game from first page',
+		`
+t.clickText('Start game');
+await t.wait(600);
+t.check('stat switches to Session/live', t.body().includes('live'));
+t.check('live game site appears', t.body().includes('VL53L4CD') && t.body().includes('10 in the set, 5 left'), t.body().slice(0, 500));
+t.check('live readout and peak shown', t.body().includes('62') && t.body().includes('85 mm'));
+t.check('goal label shown while running', t.body().includes('Hold 3.0 s between 80 and 100 mm'), t.body().slice(0, 600));
+const bad = t.statsOverflow();
+t.check('live stats do not overlap', bad.length === 0, bad.join(' | '));
+t.clickText('Reset peak');
 await t.wait(450);
 t.check('peak display clears', t.body().includes('Peak 0 mm'), t.body().slice(0, 400));
+t.check('stop game shown', t.buttons().some((x) => t.norm(x.innerText) === 'Stop game'));
+t.check('game running banner', t.body().includes('Game running'));
+t.check('wizard hidden while running', !t.buttons().some((x) => t.norm(x.innerText).startsWith('Hold')));
+t.clickText('Stop game');
+await t.wait(550);
+t.check('stop game gone', !t.buttons().some((x) => t.norm(x.innerText) === 'Stop game'));
+t.check('wizard returns at style step', t.body().includes('Choose how progress is counted'));
 return t.report();
 `
 	);
+
+	ev(
+		'zero from ready row',
+		`
+t.clickText('Set zero here');
+await t.wait(450);
+t.check('notice appears after zero', t.body().includes('zero set'));
+t.check('idle wizard stays visible', t.body().includes('Choose how progress is counted'));
+return t.report();
+`
+	);
+
+	ev(
+		'advanced style and pacing on Play',
+		`
+const card = [...document.querySelectorAll('.rounded-box')].find((c) =>
+  [...c.querySelectorAll('span')].some((s) => t.norm(s.innerText) === 'Advanced settings')
+);
+if (!card) throw new Error('Advanced settings card not found');
+t.check('advanced settings collapsed by default', document.querySelector('#hold') === null);
+card.querySelector('button')?.click();
+await t.wait(400);
+t.check('advanced settings opens style and pacing', document.querySelector('#hold')?.value === '3.0', document.querySelector('#hold')?.value);
+t.check('pacing controls accessible on Play', t.body().includes('Hold time') && t.body().includes('Pacing: hold time'));
+t.check('advanced settings has no duplicate mode choices', card.querySelectorAll('.choice-tile').length === 0);
+return t.report();
+`
+	);
+
+	ev(
+		'open game settings',
+		`
+document.querySelector('.drawer-side ul a[href="/game"]').click();
+await t.wait(1300);
+t.check('on /game', location.pathname === '/game', location.pathname);
+const body = t.body();
+t.check('game settings title shown', body.includes('Game settings'));
+t.check('style and pacing moved to Play', !body.includes('Style & pacing'));
+t.check('game settings sections present', ['Levels & ladder', 'Progression & ending'].every((h) => body.includes(h)), body.slice(0, 500));
+t.check('shock settings moved out of game settings', !body.includes('DISABLE ALL SHOCKS'));
+t.check('game page no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
+return t.report();
+`
+	);
+
+	ev(
+		'ladder chart',
+		`
+const svg = [...document.querySelectorAll('svg')].find((s) => s.querySelectorAll('text').length > 3);
+if (!svg) throw new Error('ladder svg not found');
+const sr = svg.getBoundingClientRect();
+const clipped = [...svg.querySelectorAll('text')].filter((tx) => {
+  const r = tx.getBoundingClientRect();
+  return r.right > sr.right + 0.5 || r.left < sr.left - 0.5;
+});
+t.check('ladder labels fit inside the chart', clipped.length === 0, clipped.map((x) => x.textContent.trim()).join(','));
+return t.report();
+`
+	);
+
+	ev(
+		'ladder width and count',
+		`
+const widthEl = document.querySelector('#ladderWidth');
+if (!widthEl) throw new Error('band width stepper missing');
+t.check('old bands and base sliders removed', !document.querySelector('#ladderBands') && !document.querySelector('#ladderBase'));
+const before = Number(t.norm(document.querySelector('#count').textContent));
+t.clickSel('[aria-label="Fewer levels"]');
+await t.wait(400);
+t.check('level stepper goes down', Number(t.norm(document.querySelector('#count').textContent)) === before - 1);
+let reqs = await t.requests();
+let save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('level step rebuilds ladder', !!save && save.body.includes('"level_count":' + (before - 1)) && save.body.includes('"level1_mm":0'), save?.body);
+t.clickSel('[aria-label="More levels"]');
+await t.wait(450);
+t.check('level stepper restores count', Number(t.norm(document.querySelector('#count').textContent)) === before);
+widthEl.scrollIntoView();
+t.set('#ladderWidth', '25');
+await t.wait(550);
+reqs = await t.requests();
+save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('band width saved as 25', !!save && save.body.includes('"ladder_width":25'), save?.body);
+t.check('width change rebuilds ladder', !!save && save.body.includes('"level1_max_mm":25'), save?.body);
+return t.report();
+`
+	);
+	shot('game-ladder');
+
+	ev(
+		'open setup from settings',
+		`
+document.querySelector('.drawer-side ul a[href="/settings"]').click();
+await t.wait(900);
+document.querySelector('a.settings-link[href="/setup"]').click();
+await t.wait(1300);
+t.check('on /setup', location.pathname === '/setup', location.pathname);
+const body = t.body();
+t.check('device title shown', body.includes('Device'));
+t.check('calibration heading', body.includes('Calibration'));
+t.check('display and sensor headings', body.includes('Display') && body.includes('Sensor and board'));
+t.check('panel animations heading', body.includes('Panel animations'));
+t.check('panel colours heading', body.includes('Panel colours'));
+t.check('setup shock heading', body.includes('The shock output'));
+t.check('reference slider loaded', document.querySelector('#reference')?.value === '150', document.querySelector('#reference')?.value);
+t.check('max depth loaded', document.querySelector('#maxdepth')?.value === '145', document.querySelector('#maxdepth')?.value);
+t.check('units loaded', document.querySelector('#units')?.value === '0', document.querySelector('#units')?.value);
+t.check('shock off by default', body.includes('Off. Nothing is transmitted.'));
+t.check('shock model select value', document.querySelector('#shockmodel')?.value === '1', document.querySelector('#shockmodel')?.value);
+t.check('shock id input value', document.querySelector('#shockid')?.value === '1', document.querySelector('#shockid')?.value);
+t.check('shock channel value', document.querySelector('#shockchannel')?.value === '0', document.querySelector('#shockchannel')?.value);
+t.check('shock caps shown', document.querySelector('#shockintensity')?.value === '30' && document.querySelector('#shockduration')?.value === '2000' && document.querySelector('#shockgap')?.value === '500');
+t.check('panic button present and enabled', t.buttons().some((x) => t.norm(x.innerText) === 'DISABLE ALL SHOCKS' && !x.disabled));
+t.check('test shot disabled while off', t.buttons().find((x) => t.norm(x.innerText) === 'Test shot')?.disabled === true);
+t.check('setup no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
+return t.report();
+`
+	);
+	shot('setup-full', true);
 
 	ev(
 		'expand display and sensor cards',
@@ -195,7 +390,7 @@ return t.report();
 		`
 t.set('#brightness', '55');
 await t.wait(500);
-t.check('brightness label updates', t.body().includes('Brightness (55 %)'), t.body().slice(0, 500));
+t.check('brightness value updates', document.querySelector('#brightness')?.value === '55', document.querySelector('#brightness')?.value);
 t.clickSel('#displayon');
 await t.wait(450);
 t.check('panel toggle turns off', document.querySelector('#displayon')?.checked === false);
@@ -204,27 +399,6 @@ await t.wait(450);
 t.check('panel toggle turns back on', document.querySelector('#displayon')?.checked === true);
 const post = await t.last('/rest/trainerSettings', 'POST');
 t.check('brightness saved with value 55', !!post && post.body.includes('"display_brightness":55'), post?.body);
-return t.report();
-`
-	);
-
-	ev(
-		'open game',
-		`
-document.querySelector('a[href="/game"]').click();
-await t.wait(1300);
-t.check('on /game', location.pathname === '/game', location.pathname);
-const body = t.body();
-t.check('game shock heading', body.includes('The shock output'));
-t.check('panic button present', t.buttons().some((x) => t.norm(x.innerText) === 'DISABLE ALL SHOCKS'));
-t.check('panic button not disabled', t.buttons().find((x) => t.norm(x.innerText) === 'DISABLE ALL SHOCKS')?.disabled === false);
-t.check('shock off by default', body.includes('Off. Nothing is transmitted.'));
-t.check('shock model select value', document.querySelector('#shockmodel')?.value === '1', document.querySelector('#shockmodel')?.value);
-t.check('shock id input value', document.querySelector('#shockid')?.value === '1', document.querySelector('#shockid')?.value);
-t.check('shock channel value', document.querySelector('#shockchannel')?.value === '0', document.querySelector('#shockchannel')?.value);
-t.check('shock caps shown', body.includes('30 %') && body.includes('2000 ms') && body.includes('500 ms'));
-t.check('test shot disabled while off', t.buttons().find((x) => t.norm(x.innerText) === 'Test shot')?.disabled === true);
-t.check('game page no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
 return t.report();
 `
 	);
@@ -242,7 +416,7 @@ t.check('enable posted shock_enabled true', !!post && post.body.includes('"shock
 return t.report();
 `
 	);
-	shot('game-shock-armed');
+	shot('setup-shock-armed');
 
 	ev(
 		'test shot two click',
@@ -279,7 +453,7 @@ const stop = reqs.filter((r) => r.path === '/rest/shock/stop').slice(-1)[0];
 t.check('stop endpoint called', !!stop && stop.status === 200, stop ? stop.method + ' ' + stop.status : 'none');
 const save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
 t.check('disable persisted shock_enabled false', !!save && save.body.includes('"shock_enabled":false'), save?.body);
-t.check('frames counted after test shot', t.body().includes('5 frames sent, 1 refused.'), t.body().slice(-500));
+t.check('setup shock frame count', t.body().includes('5 frames sent, 1 refused.'), t.body().slice(-500));
 return t.report();
 `
 	);
@@ -302,72 +476,6 @@ return t.report();
 	);
 
 	ev(
-		'ladder and gameplay',
-		`
-t.set('#playmode', '1');
-await t.wait(500);
-const reqs = await t.requests();
-const modeSave = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
-t.check('play mode saved as 1', !!modeSave && modeSave.body.includes('"play_mode":1'), modeSave?.body);
-const svg = [...document.querySelectorAll('svg')].find((s) => s.querySelectorAll('text').length > 3);
-if (!svg) throw new Error('ladder svg not found');
-const sr = svg.getBoundingClientRect();
-const clipped = [...svg.querySelectorAll('text')].filter((tx) => {
-  const r = tx.getBoundingClientRect();
-  return r.right > sr.right + 0.5 || r.left < sr.left - 0.5;
-});
-t.check('ladder labels fit inside the chart', clipped.length === 0, clipped.map((x) => x.textContent.trim()).join(','));
-return t.report();
-`
-	);
-
-	ev(
-		'ladder builder',
-		`
-const el = document.querySelector('#ladderWidth');
-if (!el) throw new Error('ladder builder missing');
-el.scrollIntoView();
-await t.wait(300);
-const build = t.buttons().find((x) => t.norm(x.innerText) === 'BUILD LADDER');
-if (!build || build.disabled) throw new Error('build ladder button missing/disabled');
-build.click();
-await t.wait(700);
-// The mock keeps the settings shape; the level count is edited through #count.
-const count = document.querySelector('#count');
-t.set('#count', '7');
-await t.wait(600);
-const reqs = await t.requests();
-const save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
-t.check('level count saved as 7', !!save && save.body.includes('"level_count":7'), save?.body);
-return t.report();
-`
-	);
-	shot('game-ladder');
-
-	ev(
-		'open setup',
-		`
-document.querySelector('a[href="/setup"]').click();
-await t.wait(1300);
-t.check('on /setup', location.pathname === '/setup', location.pathname);
-const body = t.body();
-t.check('calibration heading', body.includes('Calibration'));
-t.check('panel animations heading', body.includes('Panel animations'));
-t.check('panel colours heading', body.includes('Panel colours'));
-t.check('setup shock heading', body.includes('The 433 MHz output'));
-t.check('reference slider loaded', document.querySelector('#reference')?.value === '150', document.querySelector('#reference')?.value);
-t.check('max depth loaded', document.querySelector('#maxdepth')?.value === '145', document.querySelector('#maxdepth')?.value);
-t.check('units loaded', document.querySelector('#units')?.value === '0', document.querySelector('#units')?.value);
-t.check('setup shock off line', body.includes('Off. Nothing is transmitted.'));
-t.check('setup shock frame count', body.includes('5 frames sent, 1 refused.'), body.slice(-600));
-t.check('setup panic button enabled', t.buttons().find((x) => t.norm(x.innerText) === 'DISABLE ALL SHOCKS')?.disabled === false);
-t.check('setup no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
-return t.report();
-`
-	);
-	shot('setup-full', true);
-
-	ev(
 		'setup interactions',
 		`
 t.set('#units', '1');
@@ -387,11 +495,11 @@ return t.report();
 	ev(
 		'back to trainer',
 		`
-document.querySelector('a[href="/trainer"]').click();
+document.querySelector('.drawer-side ul a[href="/trainer"]').click();
 await t.wait(1200);
 t.check('back on /trainer', location.pathname === '/trainer', location.pathname);
 const body = t.body();
-t.check('units setting shows cm on trainer', body.includes('6.2') && body.includes('cm'), body.slice(0, 250));
+t.check('idle trainer shows the wizard', body.includes('Choose how progress is counted'), body.slice(0, 250));
 t.check('trainer page no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
 return t.report();
 `

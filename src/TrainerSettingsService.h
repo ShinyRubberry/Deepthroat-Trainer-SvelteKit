@@ -142,6 +142,14 @@ public:
     float ladder_base = 0.0f;
     float ladder_width = 20.0f;
 
+    /* Whole-game presets, stored on the device: the browser keeps the recipe
+     * (mode, pace, levels, progression, praise and starting level) as one compact
+     * JSON string, so a preset is one settings write and survives a phone or flash. */
+    static constexpr int kGamePresets = 4;
+    uint8_t game_preset_count = 0;
+    char game_preset_name[kGamePresets][20] = {"", "", "", ""};
+    char game_preset_data[kGamePresets][512] = {"", "", "", ""};
+
     /* The goals as the pure maths wants them: one array of depths and one of upper limits. */
     void levels(float lows[trainer::kMaxLevels], float highs[trainer::kMaxLevels]) const
     {
@@ -217,6 +225,15 @@ public:
             root[ladderKey] = settings.ladder_preset_width[i];
             snprintf(ladderKey, sizeof(ladderKey), "ladder_preset%d_levels", i + 1);
             root[ladderKey] = settings.ladder_preset_levels[i];
+        }
+
+        root["game_preset_count"] = settings.game_preset_count;
+        for (int i = 0; i < kGamePresets; ++i)
+        {
+            snprintf(ladderKey, sizeof(ladderKey), "game_preset%d_name", i + 1);
+            root[ladderKey] = settings.game_preset_name[i];
+            snprintf(ladderKey, sizeof(ladderKey), "game_preset%d_data", i + 1);
+            root[ladderKey] = settings.game_preset_data[i];
         }
     }
 
@@ -411,6 +428,28 @@ public:
                             (presetLevels[i] != (int)settings.ladder_preset_levels[i]);
         }
 
+        /* Whole-game presets. Compare against the stored strings without copying
+         * them into local arrays: the httpd task stack is small and two kilobytes of
+         * preset buffers on it trips the stack canary. */
+        int gamePresetCount = root["game_preset_count"] | (int)settings.game_preset_count;
+        gamePresetCount = constrain(gamePresetCount, 0, (int)kGamePresets);
+        bool gamePresetsChanged = gamePresetCount != (int)settings.game_preset_count;
+        for (int i = 0; i < kGamePresets; ++i)
+        {
+            snprintf(ladderKey, sizeof(ladderKey), "game_preset%d_name", i + 1);
+            const char *nameSource = root[ladderKey];
+            if (nameSource != nullptr && strncmp(nameSource, settings.game_preset_name[i], sizeof(settings.game_preset_name[i])) != 0)
+            {
+                gamePresetsChanged = true;
+            }
+            snprintf(ladderKey, sizeof(ladderKey), "game_preset%d_data", i + 1);
+            const char *dataSource = root[ladderKey];
+            if (dataSource != nullptr && strncmp(dataSource, settings.game_preset_data[i], sizeof(settings.game_preset_data[i])) != 0)
+            {
+                gamePresetsChanged = true;
+            }
+        }
+
         if (reference == settings.reference_mm && maxDepth == settings.max_depth_mm &&
             calibration == settings.calibration_mm && goalsSame &&
             count == (int)settings.level_count && countDown == settings.level_count_down &&
@@ -420,7 +459,7 @@ public:
             units == (int)settings.units && brightness == (int)settings.display_brightness &&
             dim == (int)settings.dim_brightness && timeout == (int)settings.display_timeout_s &&
             centreX == (int)settings.panel_centre_x && centreY == (int)settings.panel_centre_y &&
-            !ladderChanged && !coloursChanged &&
+            !ladderChanged && !gamePresetsChanged && !coloursChanged &&
             fabsf(breakSeconds - settings.break_seconds) < 0.01f &&
             fabsf(breakDepthMm - settings.break_depth_mm) < 0.01f &&
             shockEnabled == settings.shock_enabled &&
@@ -474,6 +513,18 @@ public:
             settings.ladder_preset_base[i] = presetBase[i];
             settings.ladder_preset_width[i] = presetWidth[i];
             settings.ladder_preset_levels[i] = (uint8_t)presetLevels[i];
+        }
+        settings.game_preset_count = (uint8_t)gamePresetCount;
+        for (int i = 0; i < kGamePresets; ++i)
+        {
+            snprintf(ladderKey, sizeof(ladderKey), "game_preset%d_name", i + 1);
+            const char *nameSource = root[ladderKey];
+            snprintf(settings.game_preset_name[i], sizeof(settings.game_preset_name[i]), "%s",
+                     (nameSource != nullptr) ? nameSource : settings.game_preset_name[i]);
+            snprintf(ladderKey, sizeof(ladderKey), "game_preset%d_data", i + 1);
+            const char *dataSource = root[ladderKey];
+            snprintf(settings.game_preset_data[i], sizeof(settings.game_preset_data[i]), "%s",
+                     (dataSource != nullptr) ? dataSource : settings.game_preset_data[i]);
         }
         snprintf(settings.praise, sizeof(settings.praise), "%s", praise);
         return StateUpdateResult::CHANGED;

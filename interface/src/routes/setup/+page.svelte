@@ -10,7 +10,7 @@
 </script>
 
 <div
-	class="mx-0 my-1 flex flex-col space-y-4
+	class="mx-2 my-2 flex flex-col space-y-4
      sm:mx-8 sm:my-8"
 >
 	<Setup />

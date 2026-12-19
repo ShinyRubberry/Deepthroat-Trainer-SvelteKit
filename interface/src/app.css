@@ -60,85 +60,6 @@
 }
 
 /*
-  A band editor: one rail with two thumbs, so a level's range reads as one thing instead of
-  two unrelated numbers. Two range inputs sit on top of each other; the input itself ignores
-  the pointer and only its thumb takes it, which is what lets either end be dragged.
-*/
-.range-dual {
-  position: relative;
-  height: 2rem;
-}
-
-.range-dual-track,
-.range-dual-fill {
-  position: absolute;
-  top: 50%;
-  height: 0.4rem;
-  border-radius: 9999px;
-  transform: translateY(-50%);
-}
-
-.range-dual-track {
-  left: 0;
-  width: 100%;
-  background: var(--color-base-300);
-}
-
-.range-dual-fill {
-  background: var(--color-primary);
-}
-
-.range-dual-input {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 2rem;
-  margin: 0;
-  background: none;
-  appearance: none;
-  -webkit-appearance: none;
-  pointer-events: none;
-}
-
-.range-dual-input:focus {
-  outline: none;
-}
-
-.range-dual-input::-webkit-slider-runnable-track {
-  background: none;
-  height: 2rem;
-}
-
-.range-dual-input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  pointer-events: auto;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-top: 0.42rem;
-  border-radius: 9999px;
-  border: 2px solid var(--color-base-100);
-  background: var(--color-primary);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-  cursor: grab;
-}
-
-.range-dual-input::-moz-range-track {
-  background: none;
-  height: 2rem;
-}
-
-.range-dual-input::-moz-range-thumb {
-  pointer-events: auto;
-  width: 1.15rem;
-  height: 1.15rem;
-  border-radius: 9999px;
-  border: 2px solid var(--color-base-100);
-  background: var(--color-primary);
-  cursor: grab;
-}
-
-/*
   The toast host is a fixed box in the corner and daisyUI gives it pointer-events: auto, so its
   empty space eats every tap that lands there - on a phone that is a dead zone over the page.
   Let it through, and keep the toasts themselves clickable.
@@ -149,4 +70,276 @@
 
 .toast > * {
   pointer-events: auto;
+}
+
+/*
+  Finger-sized controls across the whole web UI.
+
+  The panel rework made every action a visible, finger-sized target. The web UI is
+  used on a phone next to the device, so every button, input, select, toggle and
+  menu row gets at least a 44 px target, with a press state that does not wait for
+  the response. daisyUI's small variants are raised to the same floor instead of
+  being removed from every page.
+*/
+:root {
+  --touch: 2.75rem;
+  --touch-row: 4.5rem;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn {
+  min-height: var(--touch);
+  height: auto;
+  border-radius: 0.9rem;
+  transition:
+    transform 0.08s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.btn-sm,
+.btn-xs {
+  min-height: var(--touch);
+  height: auto;
+  padding-inline: 0.875rem;
+}
+
+.btn-circle,
+.btn-square {
+  padding: 0;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+}
+
+.input,
+.select,
+.textarea {
+  min-height: var(--touch);
+  font-size: 1rem;
+}
+
+.input-sm {
+  min-height: var(--touch);
+}
+
+.select {
+  border-radius: 0.75rem;
+}
+
+.toggle {
+  --size: 1.75rem;
+}
+
+.range {
+  --range-thumb-size: 1.75rem;
+  min-height: var(--touch);
+}
+
+label.label {
+  cursor: default;
+}
+
+label.label[for],
+label.label.cursor-pointer {
+  cursor: pointer;
+}
+
+/* Primary action tiles on the core pages: two across on a phone, finger-sized. */
+.action-tile {
+  display: flex;
+  min-height: var(--touch-row);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 1rem;
+  padding: 0.75rem;
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Section tabs: one horizontal, thumb-scrollable row under the page title. */
+.section-tabs {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.5rem 0.75rem 0.75rem;
+  scrollbar-width: none;
+}
+
+.section-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.section-tab {
+  display: inline-flex;
+  min-height: var(--touch);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  border-radius: 9999px;
+  padding: 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: var(--color-base-content);
+  transition: transform 0.08s ease, background-color 0.15s ease;
+}
+
+.section-tab:active {
+  transform: scale(0.97);
+}
+
+.section-tab-active {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+.report-banner {
+  width: 100%;
+  border-radius: 0.9rem;
+  padding: 0.85rem 1rem;
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+/* Settings hub rows. */
+.settings-link {
+  display: flex;
+  min-height: 5rem;
+  align-items: center;
+  gap: 1rem;
+  border-radius: 1rem;
+  padding: 1rem;
+  transition: transform 0.08s ease, background-color 0.15s ease;
+}
+
+.settings-link:active {
+  transform: scale(0.98);
+}
+
+/* Choice tiles: two big mutually exclusive options, e.g. Hold the goal vs Count reps. */
+.choice-tile {
+  display: flex;
+  min-height: 5rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+  border: 2px solid var(--color-base-300);
+  border-radius: 1rem;
+  background: var(--color-base-100);
+  padding: 1rem;
+  text-align: left;
+  transition: transform 0.08s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.choice-tile:active {
+  transform: scale(0.98);
+}
+
+.choice-tile-active {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+/* New game guide step pills. */
+.step-row {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  scrollbar-width: none;
+}
+
+.step-row::-webkit-scrollbar {
+  display: none;
+}
+
+.step-pill {
+  display: inline-flex;
+  min-height: 2.75rem;
+  flex: none;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  opacity: 0.65;
+}
+
+.step-pill-active {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+  opacity: 1;
+}
+
+.step-pill-done {
+  background: color-mix(in oklab, var(--color-primary) 18%, transparent);
+  color: var(--color-primary);
+  opacity: 1;
+}
+
+.choice-tile:disabled {
+  opacity: 0.45;
+}
+
+/* Number stepper: replaces sliders so the current value is always explicit. */
+.number-stepper {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.stepper-btn {
+  height: 3rem;
+  width: 3rem;
+  min-height: 3rem;
+  flex-shrink: 0;
+  padding: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.number-stepper input[type='number'] {
+  width: 6rem;
+  height: 3.5rem;
+  border: 2px solid var(--color-base-300);
+  border-radius: 0.9rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 700;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.number-stepper input[type='number']::-webkit-inner-spin-button,
+.number-stepper input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.number-stepper input[type='number']:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.stepper-unit {
+  font-size: 1rem;
+  opacity: 0.7;
 }
