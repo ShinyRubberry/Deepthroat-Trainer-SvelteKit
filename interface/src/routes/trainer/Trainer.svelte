@@ -352,23 +352,28 @@
 	{/if}
 
 	<div class="setup-grid">
-		<div class="sensor-panel">
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<strong class={trainerState.sensor_present ? 'text-success' : 'text-error'}>
-					{trainerState.sensor_present ? 'Sensor ready' : 'No sensor detected'}
-				</strong>
-				<button class="btn" disabled={!trainerState.sensor_present} onclick={() => command({ zero: true })}>
-					<Crosshair class="h-5 w-5" /> Set zero here
-				</button>
+		{#if trainerState.sensor_present}
+			<div class="sensor-panel">
+					<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+						<strong class="text-success">Sensor ready</strong>
+						<span class="tabular-nums">{trainerState.depth_mm.toFixed(0)} mm depth</span>
+					</div>
+					<details>
+						<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+							<Crosshair class="h-4 w-4" aria-hidden="true" /> Calibrate sensor
+						</summary>
+						<div class="flex flex-col items-start gap-2 pb-2 text-sm">
+							<span class="tabular-nums">
+								{trainerState.range_mm >= 0 ? trainerState.range_mm.toFixed(0) + ' mm range' : '-- range'}
+							</span>
+							<p class="opacity-75">Makes the current position depth 0 mm. Level bands stay unchanged.</p>
+							<button type="button" class="btn" onclick={() => command({ zero: true })}>
+								Set zero here
+							</button>
+						</div>
+					</details>
 			</div>
-			{#if trainerState.sensor_present}
-				<div class="flex flex-wrap justify-between gap-2 tabular-nums">
-					<span>{trainerState.range_mm >= 0 ? trainerState.range_mm.toFixed(0) + ' mm range' : '-- range'}</span>
-					<span>{trainerState.depth_mm.toFixed(0)} mm depth</span>
-				</div>
-			{/if}
-			<p class="text-sm opacity-75">Makes the current position depth 0 mm. Level bands stay unchanged.</p>
-		</div>
+		{/if}
 
 		<div class="setup-steps flex min-w-0 flex-col gap-4">
 			<div bind:this={stepNav} class="step-row" role="group" aria-label="Game setup steps">

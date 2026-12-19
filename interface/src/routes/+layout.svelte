@@ -152,8 +152,9 @@
 {#if page.data.features.security && $user.bearer_token === ''}
 	<Login signIn={initSocket} />
 {:else}
+	<a class="skip-link" href="#main-content">Skip to content</a>
 	<div class="app-shell">
-		<main class="flex min-w-0 flex-col">
+		<main id="main-content" tabindex="-1" class="flex min-w-0 flex-col">
 			<Statusbar />
 			{@render children?.()}
 		</main>

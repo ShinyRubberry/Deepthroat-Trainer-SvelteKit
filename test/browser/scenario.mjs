@@ -107,12 +107,12 @@ const body = t.body();
 t.check('login error cleared', !body.includes('Wrong username or password'));
 t.check('idle shows wizard instead of live game', body.includes('Choose how to count progress') && !body.includes('Last session'), body.slice(0, 400));
 t.check('idle wizard hides level step until Next', !body.includes('Where should the game start?'));
-t.check('sensor ready row shown', body.includes('Sensor ready') && body.includes('88 mm range') && body.includes('62 mm depth'));
+t.check('sensor ready row shown', body.includes('Sensor ready') && body.includes('62 mm depth'));
 const steps = document.querySelector('.setup-steps').getBoundingClientRect();
 const sensor = document.querySelector('.sensor-panel').getBoundingClientRect();
 t.check('sensor beside setup on desktop, above on mobile', innerWidth >= 900 ? sensor.left >= steps.right : sensor.bottom <= steps.top);
 t.check('Choose level visible without scrolling', t.buttons().find(x => t.norm(x.innerText) === 'Choose level').getBoundingClientRect().bottom <= innerHeight);
-t.check('zero here is explained', body.includes('Makes the current position depth 0 mm'));
+t.check('calibration details collapsed by default', !document.querySelector('.sensor-panel details').open);
 t.check('sound feature removed', !t.buttons().some((x) => t.norm(x.innerText).includes('SOUND')));
 t.check('no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
 return t.report();
@@ -259,8 +259,10 @@ return t.report();
 	);
 
 	ev(
-		'zero from ready row',
+		'zero from calibration disclosure',
 		`
+t.clickSel('.sensor-panel summary');
+t.check('calibration explains zeroing and shows range', t.body().includes('Makes the current position depth 0 mm') && t.body().includes('88 mm range'));
 t.clickText('Set zero here');
 await t.wait(450);
 t.check('notice appears after zero', t.body().includes('zero set'));
@@ -345,7 +347,8 @@ return t.report();
 	);
 	shot('game-ladder');
 	ev('progression navigation', `
-t.clickSel('a[href="/game?section=progression"].btn');
+t.check('progression has one entry point', document.querySelectorAll('a[href="/game?section=progression"]').length === 1);
+t.clickSel('nav.step-row a[href="/game?section=progression"]');
 await t.wait(650);
 t.check('progression shows order and ending', !!document.querySelector('#order') && !!document.querySelector('#praise') && !document.querySelector('#ladderWidth'));
 const order = [...document.querySelectorAll('#order button')];

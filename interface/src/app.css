@@ -309,11 +309,15 @@ label.label.cursor-pointer {
 
 /* ==========================================================================
    Trainer instrument theme
-   Shared look for the Trainer, Game and Setup pages: graphite surfaces, the
-   panel's cyan/green/amber palette, one sans family and tabular mono readouts.
+   Shared look for the Trainer, Game and Setup pages: oxblood and black
+   leather surfaces, muted rose primary, bone text, brass gold accents and
+   tabular monospace readouts for measurements.
    ========================================================================== */
 
 .trainer-theme {
+	color-scheme: dark;
+	caret-color: var(--dtt-cyan);
+	scrollbar-color: #5b3b42 transparent;
 	--dtt-bg: #0f0a0c;
 	--dtt-surface: #1a1114;
 	--dtt-surface-2: #24161a;
@@ -374,12 +378,38 @@ label.label.cursor-pointer {
 	}
 }
 
-.trainer-theme :is(a, button, input, select, textarea):focus-visible {
+.trainer-theme :is(a, button, input, select, summary, textarea):focus-visible {
 	outline: 2px solid var(--dtt-cyan);
 	outline-offset: 2px;
 }
 
+.trainer-theme ::selection {
+	background: rgba(210, 138, 145, 0.35);
+	color: var(--dtt-ink);
+}
+
+.skip-link {
+	position: fixed;
+	top: 0.75rem;
+	left: 0.75rem;
+	z-index: 100;
+	transform: translateY(-200%);
+	border: 1px solid var(--dtt-line-strong);
+	border-radius: 0.6rem;
+	background: var(--dtt-surface-3);
+	padding: 0.65rem 0.9rem;
+	color: var(--dtt-ink);
+	font-weight: 600;
+	transition: transform 0.15s ease;
+}
+
+.skip-link:focus {
+	transform: translateY(0);
+}
+
 .app-shell {
+	min-height: 100dvh;
+	background: var(--dtt-bg);
 	padding-bottom: calc(4rem + env(safe-area-inset-bottom));
 }
 
@@ -478,9 +508,6 @@ label.label.cursor-pointer {
 	background: var(--dtt-surface);
 	border: 1px solid var(--dtt-line);
 	border-radius: 1rem;
-	box-shadow:
-		0 22px 50px rgba(0, 0, 0, 0.26),
-		inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .trainer-theme .settings-card-head {
@@ -852,7 +879,8 @@ label.label.cursor-pointer {
 
 /* Data rails and visualisations */
 .trainer-theme .ladder-chart {
-	padding: 0.9rem 0.9rem 0.6rem;
+	border-top: 1px solid var(--dtt-line);
+	padding-top: 1rem;
 }
 
 .trainer-theme .ladder-chart svg {
@@ -906,8 +934,8 @@ label.label.cursor-pointer {
 
 @media (prefers-reduced-motion: reduce) {
 	.trainer-theme *,
-	.trainer-page *::before,
-	.trainer-page *::after {
+	.trainer-theme *::before,
+	.trainer-theme *::after {
 		scroll-behavior: auto !important;
 		transition-duration: 0.01ms !important;
 		animation-duration: 0.01ms !important;
@@ -931,7 +959,6 @@ label.label.cursor-pointer {
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.9rem;
 	background: var(--dtt-surface);
-	box-shadow: 0 18px 40px rgba(0, 0, 0, 0.2);
 }
 
 .trainer-theme .settings-link:hover {
@@ -1028,27 +1055,6 @@ label.label.cursor-pointer {
 	color: var(--dtt-ink);
 }
 
-.trainer-theme .shock-panic {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 0.75rem;
-	padding: 0.85rem 0.95rem;
-	border: 1px solid rgba(255, 107, 122, 0.28);
-	border-radius: 0.75rem;
-	background: rgba(255, 107, 122, 0.07);
-}
-
-.trainer-theme .ladder-chart {
-	padding: 0.9rem 0.9rem 0.6rem;
-}
-
-.trainer-theme .ladder-chart svg {
-	display: block;
-	width: 100%;
-	height: auto;
-}
-
 .trainer-theme .settings-card .rounded-box.bg-base-100,
 .trainer-theme .settings-card .rounded-box.bg-base-200 {
 	border: 1px solid var(--dtt-line);
@@ -1078,12 +1084,6 @@ label.label.cursor-pointer {
 .trainer-theme .stepper-unit {
 	color: var(--dtt-muted);
 	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
-}
-
-.trainer-theme .live-gauge text {
-	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
-	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.04em;
 }
 
 .trainer-theme .live-gauge text:last-child {
@@ -1132,12 +1132,21 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .sensor-panel {
-	display: grid;
-	gap: 0.5rem;
-	padding: 0.875rem;
-	border: 1px solid var(--dtt-line);
-	border-radius: 0.9rem;
-	background: var(--dtt-surface-2);
+	border-bottom: 1px solid var(--dtt-line);
+}
+
+.trainer-theme .sensor-panel summary::after {
+	content: '';
+	width: 0.45rem;
+	height: 0.45rem;
+	border-right: 1px solid currentColor;
+	border-bottom: 1px solid currentColor;
+	transform: rotate(45deg);
+	margin-inline-start: auto;
+}
+
+.trainer-theme .sensor-panel details[open] summary::after {
+	transform: rotate(225deg);
 }
 
 @media (min-width: 900px) {
@@ -1160,6 +1169,12 @@ label.label.cursor-pointer {
 	.trainer-theme .ladder-layout {
 		grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
 		align-items: start;
+	}
+
+	.trainer-theme .ladder-chart {
+		border-top: 0;
+		border-inline-start: 1px solid var(--dtt-line);
+		padding: 0 0 0 1rem;
 	}
 }
 

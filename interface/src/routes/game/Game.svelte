@@ -129,74 +129,72 @@
 	{/snippet}
 
 	<div class="ladder-layout">
-	<div class="ladder-controls rounded-box bg-base-100 flex flex-col gap-4 p-4">
-		<NumberStepper
-			id="count"
-			label="Number of levels"
-			value={levelsInUse().length}
-			min={1}
-			max={maxLadderLevels()}
-			step={1}
-			onchange={setLevelCount}
-		>
-			<div class="label">Changing either value rebuilds all bands on the device.</div>
-		</NumberStepper>
+		<div class="flex flex-col gap-4">
+			<NumberStepper
+				id="count"
+				label="Number of levels"
+				value={levelsInUse().length}
+				min={1}
+				max={maxLadderLevels()}
+				step={1}
+				onchange={setLevelCount}
+			>
+				<div class="label">Changing either value rebuilds all bands on the device.</div>
+			</NumberStepper>
 
-		<NumberStepper
-			id="ladderWidth"
-			label="Band width"
-			value={ladderWidth()}
-			min={5}
-			max={60}
-			step={1}
-			unit="mm"
-			onchange={(value) => setLadderWidth(value)}
-		>
-			<div class="label">
-				Up to {maxLadderLevels()} levels fit at this width.
-			</div>
-		</NumberStepper>
-	</div>
+			<NumberStepper
+				id="ladderWidth"
+				label="Band width (mm)"
+				value={ladderWidth()}
+				min={5}
+				max={60}
+				step={1}
+				onchange={(value) => setLadderWidth(value)}
+			>
+				<div class="label">
+					Up to {maxLadderLevels()} levels fit at this width.
+				</div>
+			</NumberStepper>
+		</div>
 
-	<div class="ladder-chart rounded-box bg-base-100">
-		<div class="mb-3 text-sm font-bold tabular-nums">{ladderPreview()}</div>
-		<svg viewBox="0 0 420 {36 + levelsInUse().length * 30}" class="w-full" role="img" aria-label="Level ladder in millimetres">
-			<g class="fill-current" font-size="16" opacity="0.8" text-anchor="middle">
-				{#each [0, 0.5, 1] as fraction}
-					<text x={barX(span * fraction)} y="17">{(span * fraction).toFixed(0)}</text>
-				{/each}
-			</g>
-			<line x1="48" y1="25" x2="314" y2="25" stroke="currentColor" stroke-opacity="0.3" />
-			{#each levelsInUse() as level (level)}
-				<g transform="translate(0 {32 + (level - 1) * 30})" class="fill-current" font-size="18">
-					<text x="2" y="17">L{level}</text>
-					<rect
-						x={barX(levelValue(level, 'mm'))}
-						width={barWidth(levelValue(level, 'mm'), levelValue(level, 'max_mm'))}
-						height="18"
-						rx="4"
-						fill={COLOURS[(level - 1) % COLOURS.length]}
-						opacity={trainerState.goal_level === level ? 1 : 0.65}
-					/>
-					<text x="418" y="17" text-anchor="end">
-						{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)}
-					</text>
+		<div class="ladder-chart min-w-0">
+			<div class="mb-3 text-sm font-bold tabular-nums">{ladderPreview()}</div>
+			<svg viewBox="0 0 420 {36 + levelsInUse().length * 30}" class="w-full" role="img" aria-label="Level ladder in millimetres">
+				<g class="fill-current" font-size="16" opacity="0.8" text-anchor="middle">
+					{#each [0, 0.5, 1] as fraction}
+						<text x={barX(span * fraction)} y="17">{(span * fraction).toFixed(0)}</text>
+					{/each}
 				</g>
-			{/each}
-			{#if trainerState.depth_mm > 0}
-				<line x1={barX(trainerState.depth_mm)} x2={barX(trainerState.depth_mm)}
-					y1="25" y2={30 + levelsInUse().length * 30}
-					stroke="currentColor" stroke-width="2" stroke-dasharray="4 5" />
-			{/if}
-		</svg>
-		<div class="label">
-			{trainerState.goal_level ? 'Target level ' + trainerState.goal_level : 'Free play'}
-			· Current depth {trainerState.depth_mm.toFixed(0)} mm
-			{trainerState.goal_level ? (trainerState.in_zone ? '· In band' : '· Outside band') : ''}
+				<line x1="48" y1="25" x2="314" y2="25" stroke="currentColor" stroke-opacity="0.3" />
+				{#each levelsInUse() as level (level)}
+					<g transform="translate(0 {32 + (level - 1) * 30})" class="fill-current" font-size="18">
+						<text x="2" y="17">L{level}</text>
+						<rect
+							x={barX(levelValue(level, 'mm'))}
+							width={barWidth(levelValue(level, 'mm'), levelValue(level, 'max_mm'))}
+							height="18"
+							rx="4"
+							fill={COLOURS[(level - 1) % COLOURS.length]}
+							opacity={trainerState.goal_level === level ? 1 : 0.65}
+						/>
+						<text x="418" y="17" text-anchor="end">
+							{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)}
+						</text>
+					</g>
+				{/each}
+				{#if trainerState.depth_mm > 0}
+					<line x1={barX(trainerState.depth_mm)} x2={barX(trainerState.depth_mm)}
+						y1="25" y2={30 + levelsInUse().length * 30}
+						stroke="currentColor" stroke-width="2" stroke-dasharray="4 5" />
+				{/if}
+			</svg>
+			<div class="label">
+				{trainerState.goal_level ? 'Target level ' + trainerState.goal_level : 'Free play'}
+				· Current depth {trainerState.depth_mm.toFixed(0)} mm
+				{trainerState.goal_level ? (trainerState.in_zone ? '· In band' : '· Outside band') : ''}
+			</div>
 		</div>
 	</div>
-	</div>
-	<a class="btn btn-primary w-full" href="/game?section=progression">Choose progression</a>
 </SettingsCard>
 {:else}
 <SettingsCard collapsible={false}>
