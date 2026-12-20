@@ -192,10 +192,15 @@ reqs = await t.requests();
 let goalPost = reqs.filter((r) => r.path === '/rest/trainerState' && r.method === 'POST').slice(-1)[0];
 t.check('level tile set goal_level 3', !!goalPost && goalPost.body.includes('"goal_level":3'), goalPost?.body);
 t.check('level 3 tile active', t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3'))?.getAttribute('aria-pressed') === 'true');
+t.clickText('Pain & Pleasure');
+await t.wait(350);
+t.check('pain and pleasure step with no collars', t.body().includes('Which verified collars react') && t.body().includes('No verified collars yet.'), t.body().slice(0, 700));
+t.check('pain and pleasure links to shock settings', !!document.querySelector('a[href="/shock"]'));
 t.clickText('Review');
 await t.wait(350);
 t.check('review includes progression and hold duration', t.body().includes('Progression') && t.body().includes('Hold 3.0 s'));
-t.check('step 3 review', t.body().includes('Starting level') && t.body().includes('Reps') && t.body().includes('80–100 mm'));
+t.check('step 4 review', t.body().includes('Starting level') && t.body().includes('Reps') && t.body().includes('80–100 mm'));
+t.check('review shows all roles off', t.body().includes('Pain & Pleasure') && t.body().includes('All off'));
 t.clickText('Save this setup as preset');
 await t.wait(300);
 t.set('#presetName', 'Warm up');
@@ -209,7 +214,7 @@ t.check('preset button appears', t.buttons().some((x) => t.norm(x.innerText).sta
 t.check('preset summary shown', t.body().includes('Reps · Level 3'), t.body().slice(0, 900));
 t.clickText('Back');
 await t.wait(250);
-t.check('Back returns to level', document.querySelector('.step-row [aria-current]')?.innerText.includes('Level'));
+t.check('Back returns to Pain & Pleasure', document.querySelector('.step-row [aria-current]')?.innerText.includes('Pain & Pleasure'));
 t.clickText('1. Mode');
 await t.wait(250);
 t.buttons().find((x) => t.norm(x.innerText).startsWith('Hold')).click();
@@ -371,6 +376,8 @@ return t.report();
 		`
 document.querySelector('.primary-nav a[href="/settings"]').click();
 await t.wait(900);
+const shockLink = document.querySelector('a.settings-link[href="/shock"]');
+t.check('settings hub shows shock output off', !!shockLink && t.norm(shockLink.innerText).includes('Shock output') && t.norm(shockLink.innerText).includes('Off'), shockLink?.innerText);
 document.querySelector('a.settings-link[href="/setup"]').click();
 await t.wait(1300);
 t.check('on /setup', location.pathname === '/setup', location.pathname);
@@ -380,17 +387,10 @@ t.check('calibration heading', body.includes('Calibration'));
 t.check('display and sensor headings', body.includes('Display') && body.includes('Sensor and board'));
 t.check('panel animations heading', body.includes('Panel animations'));
 t.check('panel colours heading', body.includes('Panel colours'));
-t.check('setup shock heading', body.includes('The shock output'));
+t.check('shock output moved off device page', !body.includes('The shock output'));
 t.check('reference slider loaded', document.querySelector('#reference')?.value === '150', document.querySelector('#reference')?.value);
 t.check('max depth loaded', document.querySelector('#maxdepth')?.value === '145', document.querySelector('#maxdepth')?.value);
 t.check('units loaded', document.querySelector('#units')?.value === '0', document.querySelector('#units')?.value);
-t.check('shock off by default', body.includes('Off. Nothing is transmitted.'));
-t.check('shock model select value', document.querySelector('#shockmodel')?.value === '1', document.querySelector('#shockmodel')?.value);
-t.check('shock id input value', document.querySelector('#shockid')?.value === '1', document.querySelector('#shockid')?.value);
-t.check('shock channel value', document.querySelector('#shockchannel')?.value === '0', document.querySelector('#shockchannel')?.value);
-t.check('shock caps shown', document.querySelector('#shockintensity')?.value === '30' && document.querySelector('#shockduration')?.value === '2000' && document.querySelector('#shockgap')?.value === '500');
-t.check('panic button present and enabled', t.buttons().some((x) => t.norm(x.innerText) === 'DISABLE ALL SHOCKS' && !x.disabled));
-t.check('test shot disabled while off', t.buttons().find((x) => t.norm(x.innerText) === 'Test shot')?.disabled === true);
 t.check('setup no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
 return t.report();
 `
@@ -433,13 +433,50 @@ return t.report();
 	);
 
 	ev(
+		'units on setup',
+		`
+t.set('#units', '1');
+await t.wait(550);
+const reqs = await t.requests();
+const save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('units saved as cm', !!save && save.body.includes('"units":1'), save?.body);
+return t.report();
+`
+	);
+
+	ev(
+		'open shock output from settings',
+		`
+document.querySelector('.primary-nav a[href="/settings"]').click();
+await t.wait(900);
+const shockLink = document.querySelector('a.settings-link[href="/shock"]');
+t.check('settings hub still lists shock output', !!shockLink && t.norm(shockLink.innerText).includes('Shock output'));
+shockLink.click();
+await t.wait(1300);
+t.check('on /shock', location.pathname === '/shock', location.pathname);
+const body = t.body();
+t.check('shock page title', body.includes('Shock output'));
+t.check('shock heading', body.includes('The shock output'));
+t.check('shock off by default', body.includes('Off. Nothing is transmitted.'));
+t.check('shock model select disabled on CaiXianlin', document.querySelector('#shockmodel')?.value === '0' && document.querySelector('#shockmodel')?.disabled === true, document.querySelector('#shockmodel')?.value);
+t.check('shock rx pin input value', document.querySelector('#shockrxpin')?.value === '2', document.querySelector('#shockrxpin')?.value);
+t.check('legacy receiver id and channel inputs gone', document.querySelector('#shockid') === null && document.querySelector('#shockchannel') === null);
+t.check('shock caps shown', document.querySelector('#shockintensity')?.value === '30' && document.querySelector('#shockduration')?.value === '2000' && document.querySelector('#shockgap')?.value === '500');
+t.check('panic button present and enabled', t.buttons().some((x) => t.norm(x.innerText) === 'DISABLE ALL SHOCKS' && !x.disabled));
+t.check('add remote button present instead of learn', t.buttons().some((x) => t.norm(x.innerText) === 'Add remote') && !t.buttons().some((x) => t.norm(x.innerText) === 'Learn from remote'));
+t.check('no remotes yet', body.includes('No remotes yet.'));
+t.check('shock page no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
+return t.report();
+`
+	);
+
+	ev(
 		'enable shocks',
 		`
 t.clickSel('#shockenabled');
 await t.wait(700);
 t.check('enable checkbox is on', document.querySelector('#shockenabled')?.checked === true);
-t.check('armed line shows model and caps', t.body().includes('Armed: Petrainer, at most 30 % for 2000 ms, one command every 500 ms.'), t.body().slice(0, 700));
-t.check('test shot enabled while armed', t.buttons().find((x) => t.norm(x.innerText) === 'Test shot')?.disabled === false);
+t.check('armed line shows model and caps', t.body().includes('Armed: CaiXianlin, at most 30 % for 2000 ms, one command every 500 ms.'), t.body().slice(0, 700));
 const post = await t.last('/rest/trainerSettings', 'POST');
 t.check('enable posted shock_enabled true', !!post && post.body.includes('"shock_enabled":true'), post?.body);
 return t.report();
@@ -448,22 +485,88 @@ return t.report();
 	shot('setup-shock-armed');
 
 	ev(
-		'test shot two click',
+		'settings hub reflects armed shocks',
 		`
-t.clickText('Test shot');
-await t.wait(350);
-t.check('first click only arms', t.buttons().some((x) => t.norm(x.innerText) === 'CLICK AGAIN TO SEND'), t.buttons().map((x) => t.norm(x.innerText)).join('|'));
-const before = (await t.requests()).filter((r) => r.path === '/rest/shock/fire').length;
-t.check('no fire sent on first click', before === 0, String(before));
-t.clickText('CLICK AGAIN TO SEND');
+document.querySelector('.primary-nav a[href="/settings"]').click();
+await t.wait(1000);
+const shockLink = document.querySelector('a.settings-link[href="/shock"]');
+t.check('settings hub shows shock armed', !!shockLink && t.norm(shockLink.innerText).includes('Armed'), shockLink?.innerText);
+shockLink.click();
+await t.wait(1200);
+t.check('back on shock page', location.pathname === '/shock', location.pathname);
+return t.report();
+`
+	);
+
+	ev(
+		'clone remote',
+		`
+t.clickText('Add remote');
+await t.wait(300);
+t.set('#newremoteid', '1234');
+t.clickText('Copy remote');
 await t.wait(650);
+t.check('collar row appears', !!document.querySelector('[aria-label="Collar label"]'));
+t.check('remote group shows cloned id', t.norm(document.querySelector('.shock-remote-id-value')?.innerText) === '0x04D2', document.querySelector('.shock-remote-id-value')?.innerText);
+t.check('remote id is read only', document.querySelector('.remote-id-input') === null);
+t.check('collar starts unverified', t.body().includes('unverified') && document.querySelector('#collarrole1') === null);
+t.check('copied remote is marked and has no pairing', t.body().includes('Copied remote') && !t.buttons().some((x) => t.norm(x.innerText) === 'Pairing signal'));
+t.check('test sound enabled while armed', t.buttons().find((x) => t.norm(x.innerText) === 'Test sound')?.disabled === false);
+t.clickText('Add channel');
+await t.wait(650);
+t.check('second channel row added', document.querySelectorAll('[aria-label="Collar label"]').length === 2);
+t.check('second channel is CH2 and locked', document.querySelector('#collarchannel2')?.value === '1' && document.querySelector('#collarchannel2')?.disabled === true, document.querySelector('#collarchannel2')?.value);
+const channelSave = await t.last('/rest/trainerSettings', 'POST');
+t.check('second channel shares remote id', !!channelSave && channelSave.body.includes('"shock_collar2_remote_id":1234'), channelSave?.body);
+const deletes = t.buttons().filter((x) => t.norm(x.innerText) === 'Delete');
+deletes[1].click();
+await t.wait(650);
+t.check('role select removed from shock config', document.querySelector('#collarrole1') === null);
+return t.report();
+`
+	);
+
+	ev(
+		'pair new collar',
+		`
+t.clickText('Add remote');
+await t.wait(300);
+t.clickText('Create board remote');
+await t.wait(700);
+t.check('board remote group added', document.querySelectorAll('[aria-label="Collar label"]').length === 2 && t.body().includes('Board remote'));
+const remoteIds = [...document.querySelectorAll('.shock-remote-id-value')].map((el) => t.norm(el.innerText));
+t.check('board remote has random non-zero id', remoteIds.length === 2 && remoteIds[1] !== '0x0000' && remoteIds[1] !== '0x04D2', remoteIds.join(','));
+t.check('pairing instructions shown', t.body().includes('Pairing ID 0x'));
+t.check('only board remote has pairing signal', t.buttons().filter((x) => t.norm(x.innerText) === 'Pairing signal').length === 1);
+const pairBtn = t.buttons().filter((x) => t.norm(x.innerText) === 'Pairing signal').slice(-1)[0];
+t.check('pairing signal enabled', !!pairBtn && !pairBtn.disabled);
+pairBtn.click();
+await t.wait(650);
+const pairReq = await t.last('/rest/shock/pair', 'POST');
+t.check('pairing signal sent for collar 2', !!pairReq && pairReq.body === '{"collar":2}' && pairReq.status === 200, pairReq?.body);
+t.check('pairing leaves collar unverified', t.norm(document.querySelectorAll('.badge')[1]?.innerText) === 'unverified', document.querySelectorAll('.badge')[1]?.innerText);
+const deletes = t.buttons().filter((x) => t.norm(x.innerText) === 'Delete');
+deletes[1].click();
+await t.wait(650);
+t.check('pairing collar removed', document.querySelectorAll('[aria-label="Collar label"]').length === 1);
+return t.report();
+`
+	);
+
+	ev(
+		'test sound',
+		`
+t.clickText('Test sound');
+await t.wait(700);
 const reqs = await t.requests();
 const fire = reqs.filter((r) => r.path === '/rest/shock/fire').slice(-1)[0];
 t.check('fire request sent once', reqs.filter((r) => r.path === '/rest/shock/fire').length === 1, String(reqs.filter((r) => r.path === '/rest/shock/fire').length));
-t.check('fire payload is 30% for 300 ms', !!fire && fire.body === '{"type":"shock","intensity":30,"duration_ms":300}', fire?.body);
+t.check('fire payload is a sound on collar 1', !!fire && fire.body === '{"collar":1,"type":"sound","intensity":0,"duration_ms":300}', fire?.body);
 t.check('fire accepted', fire?.status === 200, String(fire?.status));
-t.check('test shot toast appears', t.body().includes('Test shot sent'), t.body().slice(-250));
-t.check('button back to Test shot', t.buttons().some((x) => t.norm(x.innerText) === 'Test shot'));
+t.check('test sound toast appears', t.body().includes('Test sound sent'), t.body().slice(-250));
+t.check('collar marked verified', t.norm(document.querySelector('.badge')?.innerText) === 'verified', document.querySelector('.badge')?.innerText);
+t.check('button back to Test sound', t.buttons().some((x) => t.norm(x.innerText) === 'Test sound'));
+t.check('pairing controls hidden after verification', !t.buttons().some((x) => t.norm(x.innerText) === 'Pairing signal'));
 return t.report();
 `
 	);
@@ -482,7 +585,7 @@ const stop = reqs.filter((r) => r.path === '/rest/shock/stop').slice(-1)[0];
 t.check('stop endpoint called', !!stop && stop.status === 200, stop ? stop.method + ' ' + stop.status : 'none');
 const save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
 t.check('disable persisted shock_enabled false', !!save && save.body.includes('"shock_enabled":false'), save?.body);
-t.check('setup shock frame count', t.body().includes('5 frames sent, 1 refused.'), t.body().slice(-500));
+t.check('setup shock frame count', t.body().includes('6 frames sent, 1 refused.'), t.body().slice(-500));
 return t.report();
 `
 	);
@@ -490,33 +593,14 @@ return t.report();
 	ev(
 		'shock settings save',
 		`
-t.set('#shockmodel', '2');
+t.check('shock model stays disabled', document.querySelector('#shockmodel')?.disabled === true);
+t.set('#shockrxpin', '5');
 await t.wait(650);
 let reqs = await t.requests();
 let save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
-t.check('shock model saved as 2', !!save && save.body.includes('"shock_model":2'), save?.body);
-t.set('#shockid', '7');
-await t.wait(650);
-reqs = await t.requests();
-save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
-t.check('receiver id saved as 7', !!save && save.body.includes('"shock_id":7'), save?.body);
-return t.report();
-`
-	);
-
-	ev(
-		'setup interactions',
-		`
-t.set('#units', '1');
-await t.wait(550);
-let reqs = await t.requests();
-let save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
-t.check('units saved as cm', !!save && save.body.includes('"units":1'), save?.body);
-t.clickText('DISABLE ALL SHOCKS');
-await t.wait(800);
-t.check('setup panic toast', t.body().includes('Stop requested; output disabled'), t.body().slice(-300));
-reqs = await t.requests();
-t.check('setup panic called stop', reqs.some((r) => r.path === '/rest/shock/stop' && r.status === 200));
+t.check('shock rx pin saved as 5', !!save && save.body.includes('"shock_rx_pin":5'), save?.body);
+t.check('remote id stays read only', document.querySelector('.remote-id-input') === null && t.norm(document.querySelector('.shock-remote-id-value')?.innerText) === '0x04D2');
+t.check('channel stays locked', document.querySelector('#collarchannel1')?.disabled === true);
 return t.report();
 `
 	);
@@ -530,6 +614,50 @@ t.check('back on /trainer', location.pathname === '/trainer', location.pathname)
 const body = t.body();
 t.check('idle trainer shows the wizard', body.includes('Choose how to count progress'), body.slice(0, 250));
 t.check('trainer page no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1, document.documentElement.scrollWidth + ' vs ' + window.innerWidth);
+return t.report();
+`
+	);
+
+	ev(
+		'assign role in game setup',
+		`
+document.querySelector('.primary-nav a[href="/settings"]').click();
+await t.wait(900);
+document.querySelector('a.settings-link[href="/shock"]').click();
+await t.wait(1200);
+if (!document.querySelector('#shockenabled')?.checked) {
+  document.querySelector('#shockenabled').click();
+  await t.wait(600);
+}
+document.querySelector('.primary-nav a[href="/trainer"]').click();
+await t.wait(1200);
+t.clickText('3. Pain & Pleasure');
+await t.wait(350);
+t.check('verified collar listed in pain and pleasure step', t.body().includes('Collar 1') && t.body().includes('CH1') && t.body().includes('0x04D2'));
+const identifyBtn = t.buttons().find((x) => t.norm(x.innerText) === 'Identify');
+t.check('identify button enabled with shock output on', !!identifyBtn && !identifyBtn.disabled);
+identifyBtn.click();
+await t.wait(700);
+const identifyReq = await t.last('/rest/shock/fire', 'POST');
+t.check('identify sends a sound beep for collar 1', !!identifyReq && identifyReq.body === '{"collar":1,"type":"sound","intensity":0,"duration_ms":300}' && identifyReq.status === 200, identifyReq?.body);
+t.check('identify toast appears', t.body().includes('Identify beep sent'), t.body().slice(-250));
+t.check('four role choices shown', ['Off', 'Pain', 'Pleasure', 'Both'].every((label) => t.buttons().some((x) => t.norm(x.innerText) === label)));
+t.buttons().find((x) => t.norm(x.innerText) === 'Pain').click();
+await t.wait(650);
+const reqs = await t.requests();
+const save = reqs.filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('game role saved keyed by remote and channel', !!save && save.body.includes('"game_shock_role_count":1') && save.body.includes('"game_shock_role1_key":4936') && save.body.includes('"game_shock_role1_role":1'), save?.body);
+t.check('pain choice is active', t.buttons().find((x) => t.norm(x.innerText) === 'Pain')?.getAttribute('aria-pressed') === 'true');
+t.clickText('Review');
+await t.wait(350);
+t.check('review shows assigned role', t.body().includes('Collar 1: Pain'));
+t.clickText('Save this setup as preset');
+await t.wait(300);
+t.set('#presetName', 'Pain game');
+t.clickText('Save preset');
+await t.wait(700);
+const saved = (await t.requests()).filter((r) => r.path === '/rest/trainerSettings' && r.method === 'POST').slice(-1)[0];
+t.check('preset includes pain and pleasure roles', !!saved && saved.body.includes('game_preset2_data') && saved.body.includes('4936,1'), saved?.body);
 return t.report();
 `
 	);

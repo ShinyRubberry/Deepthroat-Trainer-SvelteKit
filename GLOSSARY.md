@@ -42,6 +42,19 @@ commits; the terms below are load-bearing, not decoration.
 | **CLOSE** | The X icon button that leaves the menu and returns to the gauge. |
 | **bench depth** | A depth injected over the serial console in place of the sensor, so a session can be driven with no board. |
 
+## The shock output
+
+| Term | Meaning |
+| --- | --- |
+| **collar** | One shock receiver the trainer can address: a label, the transmitter ID of the remote it is paired with, and its channel (CH1–CH3). Two collars may share an ID on different channels. |
+| **remote** | The handheld transmitter paired to a collar. The trainer clones it; only its 16-bit transmitter ID is copied. |
+| **transmitter ID** | The 16-bit ID of a handheld remote, carried in every frame it sends. A board remote gets a random transmitter ID from the board; a cloned remote uses the original remote's ID. |
+| **channel** | Which receiver a command addresses on a remote's ID: CH1, CH2 or CH3. |
+| **role** | The part a verified collar plays in the current game setup: `pain` (shock), `pleasure` (vibrate) or `both`. Owned by the game setup, not the collar configuration; an unassigned collar is `off` and never targeted by role requests. |
+| **verified** | A collar that has answered a Test sound. Only verified collars are targeted by role requests. |
+| **learn** | Reading a paired collar's remote ID and channel by listening for one press of its handheld remote. Needs a receiver module on the RX pin. |
+| **pair** | Teaching a collar to answer the trainer's transmitter ID instead of its original remote, using the collar's own pairing sequence and a pairing signal. Replaces the collar's previous remote. |
+
 ## The network
 
 | Term | Meaning |

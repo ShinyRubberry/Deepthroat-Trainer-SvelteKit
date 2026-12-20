@@ -1,9 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { notifications } from '$lib/components/toasts/notifications';
 	import {
 		trainer,
-		authHeaders as authHeader,
 		type TrainerCommand,
 		type TrainerSettings
 	} from '$lib/trainer/client.svelte';
@@ -14,8 +12,6 @@
 	import Palette from '~icons/tabler/palette';
 	import Device from '~icons/tabler/device-desktop-analytics';
 	import Sensor from '~icons/tabler/radar-2';
-	import { ShockMonitor } from '$lib/shock.svelte';
-	import Bolt from '~icons/tabler/bolt';
 
 	/* The panel's palette. The fallbacks are the same values the firmware ships with, so the page
 	 * shows the colours actually in use even before anything has been chosen. */
@@ -51,67 +47,6 @@
 		return trainer.command(patch);
 	}
 
-	/* ------------------------------------------------------------ shock output ---
-	 * The 433 MHz transmitter on the header. Off unless it is switched on here: the
-	 * firmware refuses every command while shock_enabled is false, and every command
-	 * ends with a zero-intensity terminator, so one lost packet cannot hold a shock on.
-	 */
-	const SHOCK_MODELS = ['CaiXianlin', 'Petrainer', 'Petrainer 998DR', 'Wellturn T330', 'D80'];
-	/* A test shot needs two clicks within this window. One click only arms the button,
-	 * because a shock is a thing that happens to a person. */
-	const ARM_MS = 6000;
-	let testArmedUntil = $state(0);
-	let now = $state(Date.now());
-	const testArmed = $derived(now < testArmedUntil);
-
-	const shockMonitor = new ShockMonitor();
-	const shock = shockMonitor.state;
-
-	function loadShock() {
-		return shockMonitor.load();
-	}
-
-	/* One shocker setting, written to the device and read back from /rest/shock. */
-	function setShock(patch: Record<string, number | boolean>) {
-		Object.assign(settings, patch);
-		saveSettings(patch as Partial<TrainerSettings>).then(loadShock);
-	}
-
-	async function disableAllShocks() {
-		settings.shock_enabled = false;
-		saveSettings({ shock_enabled: false });
-		await shockMonitor.stop();
-	}
-
-	/* A test shot at the cap or 30 %, whichever is lower, for 300 ms. */
-	async function testFire() {
-		const clickedAt = Date.now();
-		if (!(clickedAt < testArmedUntil)) {
-			testArmedUntil = clickedAt + ARM_MS;
-			now = clickedAt;
-			return;
-		}
-		testArmedUntil = 0;
-		now = clickedAt;
-		try {
-			const response = await fetch('/rest/shock/fire', {
-				method: 'POST',
-				headers: authHeader(),
-				body: JSON.stringify({
-					type: 'shock',
-					intensity: Math.min(30, Number(settings.shock_max_intensity)),
-					duration_ms: 300
-				})
-			});
-			const body = await response.json();
-			if (response.ok) notifications.success('Test shot sent', 2000);
-			else notifications.error(body.error ?? 'Refused (' + response.status + ')', 3000);
-		} catch (error) {
-			console.error('Error:', error);
-		}
-		loadShock();
-	}
-
 	/* Play one of the panel animations now, so it can be seen without doing a rep. */
 	function playEffect(kind: number) {
 		const patch =
@@ -124,16 +59,9 @@
 	onMount(() => {
 		trainer.loadSettings();
 		trainer.loadState();
-		loadShock();
 		const unsubscribe = trainer.subscribe();
-		const shockTimer = setInterval(loadShock, 2000);
-		const clockTimer = setInterval(() => {
-			now = Date.now();
-		}, 1000);
 		return () => {
 			unsubscribe();
-			clearInterval(shockTimer);
-			clearInterval(clockTimer);
 		};
 	});
 </script>
@@ -281,163 +209,6 @@
 
 	<div class="mt-3">
 		<button class="btn btn-sm" onclick={resetColours}>Reset to defaults</button>
-	</div>
-</SettingsCard>
-
-<SettingsCard collapsible={false}>
-	{#snippet icon()}
-		<Bolt class="mr-2 h-6 w-6 shrink-0" />
-	{/snippet}
-	{#snippet title()}
-		<span>The shock output</span>
-	{/snippet}
-
-	<!-- The panic control is first on the page, so a hand finds it without scrolling. It is
-	     never disabled: pressing it while the output is already off is harmless, and a button
-	     that greys itself out in an emergency is a button nobody trusts. -->
-	<div class="shock-panic">
-		<button class="btn btn-error btn-lg" onclick={disableAllShocks}>DISABLE ALL SHOCKS</button>
-		<div class="label">
-			{#if shock.enabled}
-				Armed: {shock.model}, at most {shock.max_intensity} % for {shock.max_duration_ms} ms, one command
-				every {shock.min_gap_ms} ms.
-			{:else}
-				Off. Nothing is transmitted.
-			{/if}
-			Data on GPIO {shock.pin}. {shock.frames} frames sent, {shock.rejects} refused{shock.last_reason
-				? ' (last: ' + shock.last_reason + ')'
-				: ''}.
-		</div>
-	</div>
-
-	<div class="mt-2 grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
-		<div class="fieldset">
-			<label class="label cursor-pointer justify-start" for="shockenabled">
-				<input
-					id="shockenabled"
-					type="checkbox"
-					class="toggle toggle-error mr-3"
-					checked={settings.shock_enabled}
-					onchange={(event) => setShock({ shock_enabled: event.currentTarget.checked })}
-				/>
-				<span class="text-base">Shocks are allowed</span>
-			</label>
-			<div class="label">
-				While this is off the firmware refuses every command with 409. On, a game mode or the test
-				button can transmit, within the caps below. The switch is stored, so it survives a restart:
-				press DISABLE ALL SHOCKS when the session ends.
-			</div>
-		</div>
-
-		<div class="fieldset">
-			<label class="label" for="shockmodel">Shocker model</label>
-			<select
-				id="shockmodel"
-				class="select select-bordered"
-				value={settings.shock_model}
-				onchange={(event) => setShock({ shock_model: Number(event.currentTarget.value) })}
-			>
-				{#each SHOCK_MODELS as name, index (name)}
-					<option value={index}>{name}</option>
-				{/each}
-			</select>
-			<div class="label">
-				The receiver family cannot be heard over the air, so this must match the shocker in the
-				room.
-			</div>
-		</div>
-
-		<div class="fieldset">
-			<label class="label" for="shockid">Receiver id ({settings.shock_id})</label>
-			<input
-				id="shockid"
-				type="number"
-				min="0"
-				max="65535"
-				step="1"
-				class="input input-bordered"
-				bind:value={settings.shock_id}
-				onchange={() => setShock({ shock_id: Number(settings.shock_id) })}
-			/>
-			<div class="label">The pair code of the receiver. Most shockers ship at 1.</div>
-		</div>
-
-		<div class="fieldset">
-			<label class="label" for="shockchannel">Channel ({settings.shock_channel})</label>
-			<select
-				id="shockchannel"
-				class="select select-bordered"
-				value={settings.shock_channel}
-				onchange={(event) => setShock({ shock_channel: Number(event.currentTarget.value) })}
-			>
-				{#each [0, 1, 2, 3] as channel (channel)}
-					<option value={channel}>{channel}</option>
-				{/each}
-			</select>
-			<div class="label">Which output of a multi-channel receiver the command goes to.</div>
-		</div>
-
-		<NumberStepper
-			id="shockintensity"
-			label="Highest intensity"
-			value={Number(settings.shock_max_intensity)}
-			min={0}
-			max={100}
-			step={1}
-			unit="%"
-			onchange={(value) => setShock({ shock_max_intensity: value })}
-		>
-			<div class="label">
-				The firmware clamps every request to this, so a game mode cannot go past the number set
-				here.
-			</div>
-		</NumberStepper>
-
-		<NumberStepper
-			id="shockduration"
-			label="Longest command"
-			value={Number(settings.shock_max_duration_ms)}
-			min={50}
-			max={5000}
-			step={50}
-			unit="ms"
-			onchange={(value) => setShock({ shock_max_duration_ms: value })}
-		>
-			<div class="label">
-				Longer requests are shortened to this. Every command ends with a zero-intensity terminator,
-				so one lost packet cannot hold a shock on.
-			</div>
-		</NumberStepper>
-
-		<NumberStepper
-			id="shockgap"
-			label="Shortest pause between commands"
-			value={Number(settings.shock_min_gap_ms)}
-			min={100}
-			max={5000}
-			step={50}
-			unit="ms"
-			onchange={(value) => setShock({ shock_min_gap_ms: value })}
-		>
-			<div class="label">
-				A command that arrives sooner is refused with 429. This keeps a fast game from streaming
-				commands at the receiver.
-			</div>
-		</NumberStepper>
-	</div>
-
-	<div class="mt-2 flex flex-wrap items-center gap-2">
-		<button
-			class="btn btn-sm {testArmed ? 'btn-error' : 'btn-outline'}"
-			onclick={testFire}
-			disabled={!shock.enabled || !shock.ready}
-		>
-			{testArmed ? 'CLICK AGAIN TO SEND' : 'Test shot'}
-		</button>
-		<span class="label">
-			One shock of at most 30 % for 300 ms. Two clicks within six seconds. Nothing happens while the
-			output is off.
-		</span>
 	</div>
 </SettingsCard>
 

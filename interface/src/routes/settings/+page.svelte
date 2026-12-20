@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
+	import { ShockMonitor } from '$lib/shock.svelte';
 	import Device from '~icons/tabler/device-desktop-analytics';
+	import Bolt from '~icons/tabler/bolt';
 	import WiFi from '~icons/tabler/wifi';
 	import Remote from '~icons/tabler/network';
 	import PlugConnected from '~icons/tabler/plug-connected';
@@ -14,6 +17,8 @@
 		description: string;
 		href: string;
 		icon: typeof Device;
+		status?: string;
+		statusOn?: boolean;
 	};
 
 	type settingsGroup = {
@@ -21,14 +26,28 @@
 		links: settingsLink[];
 	};
 
+	const shockMonitor = new ShockMonitor();
+	onMount(() => {
+		shockMonitor.load();
+	});
+
 	let groups = $derived.by((): settingsGroup[] => {
 		const features = page.data.features;
+		const shockArmed = shockMonitor.state.enabled;
 		const device: settingsLink[] = [
 			{
 				title: 'Device',
-				description: 'Calibration, display, panel animations and colours, sensor and shock output',
+				description: 'Calibration, display, panel animations and colours, sensor',
 				href: '/setup',
 				icon: Device
+			},
+			{
+				title: 'Shock output',
+				description: 'Collars, pairing and 433 MHz safety limits',
+				href: '/shock',
+				icon: Bolt,
+				status: shockArmed ? 'Armed' : 'Off',
+				statusOn: shockArmed
 			}
 		];
 		const network: settingsLink[] = [
@@ -94,7 +113,17 @@
 								<link.icon class="h-7 w-7" />
 							</span>
 							<span class="min-w-0 flex-1">
-								<span class="block text-xl font-bold">{link.title}</span>
+								<span class="settings-link-title-row">
+									<span class="text-xl font-bold">{link.title}</span>
+									{#if link.status}
+										<span
+											class="settings-link-status"
+											class:settings-link-status-on={link.statusOn}
+										>
+											<span class="settings-link-status-dot" aria-hidden="true"></span>{link.status}
+										</span>
+									{/if}
+								</span>
 								<span class="block text-sm opacity-70">{link.description}</span>
 							</span>
 							<Chevron class="h-6 w-6 shrink-0 opacity-50" />

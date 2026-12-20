@@ -46,6 +46,11 @@ struct ColourField
  * centimetres, not metres; a bigger value hides a wrong reference distance. */
 #define TRAINER_CALIBRATION_LIMIT_MM 60.0f
 
+/* How many collars one trainer stores. A role fire hits at most this many at once. */
+constexpr int kMaxShockCollars = 8;
+/* How many collar-to-role assignments the current game setup can hold (keyed by remote+channel). */
+constexpr int kMaxGameRoles = 16;
+
 class TrainerSettings
 {
 public:
@@ -112,12 +117,29 @@ public:
      * belongs to the receiver and cannot be detected. The intensity and duration caps are
      * the safety net; no request from a game mode or from the API goes above them. */
     bool shock_enabled = false;
-    uint8_t shock_model = 1; /* 0 caixianlin, 1 petrainer, 2 petrainer998dr, 3 t330, 4 d80 */
-    uint16_t shock_id = 1;
-    uint8_t shock_channel = 0;
+    uint8_t shock_model = 0; /* 0 caixianlin, 1 petrainer, 2 petrainer998dr, 3 t330, 4 d80 */
+    uint16_t shock_id = 1;   /* legacy single-collar setting, seeds the first collar */
+    uint8_t shock_channel = 0; /* legacy single-collar setting, seeds the first collar */
+    uint8_t shock_rx_pin = TRAINER_HEADER_GP2; /* receiver input; GP1 is the transmitter */
     uint8_t shock_max_intensity = 30;   /* percent */
     uint16_t shock_max_duration_ms = 2000;
     uint16_t shock_min_gap_ms = 500;
+
+    /* The collars: label, transmitter ID in on-air byte order, channel CH1..CH3 (0..2),
+     * role (0 disabled, 1 pain, 2 pleasure, 3 both) and whether a test shot answered. */
+    uint8_t shock_collar_count = 0;
+    char shock_collar_label[kMaxShockCollars][24] = {};
+    uint16_t shock_collar_remote_id[kMaxShockCollars] = {};
+    bool shock_collar_pairable[kMaxShockCollars] = {}; /* true for board-created remotes, not copies */
+    uint8_t shock_collar_channel[kMaxShockCollars] = {};
+    bool shock_collar_verified[kMaxShockCollars] = {};
+
+    /* The game's Pain & Pleasure assignment. Key = (remote_id << 2) | channel; role 0 off,
+     * 1 pain, 2 pleasure, 3 both. Keyed by collar address so deleting a collar config keeps
+     * its role hidden until the collar returns. */
+    uint8_t game_shock_role_count = 0;
+    uint32_t game_shock_role_key[kMaxGameRoles] = {};
+    uint8_t game_shock_role_role[kMaxGameRoles] = {};
 
     /* The visible round window inside the 480x480 framebuffer. Basti measured the glass and asked
      * for the pair to be baked in (2 Dec 2026): the layout and the touch frame read the compiled
@@ -195,6 +217,30 @@ public:
         root["shock_max_intensity"] = settings.shock_max_intensity;
         root["shock_max_duration_ms"] = settings.shock_max_duration_ms;
         root["shock_min_gap_ms"] = settings.shock_min_gap_ms;
+        root["shock_rx_pin"] = settings.shock_rx_pin;
+        root["shock_collar_count"] = settings.shock_collar_count;
+        char shockKey[40];
+        for (int i = 0; i < kMaxShockCollars; ++i)
+        {
+            snprintf(shockKey, sizeof(shockKey), "shock_collar%d_label", i + 1);
+            root[shockKey] = settings.shock_collar_label[i];
+            snprintf(shockKey, sizeof(shockKey), "shock_collar%d_remote_id", i + 1);
+            root[shockKey] = settings.shock_collar_remote_id[i];
+            snprintf(shockKey, sizeof(shockKey), "shock_collar%d_pairable", i + 1);
+            root[shockKey] = settings.shock_collar_pairable[i];
+            snprintf(shockKey, sizeof(shockKey), "shock_collar%d_channel", i + 1);
+            root[shockKey] = settings.shock_collar_channel[i];
+            snprintf(shockKey, sizeof(shockKey), "shock_collar%d_verified", i + 1);
+            root[shockKey] = settings.shock_collar_verified[i];
+        }
+        root["game_shock_role_count"] = settings.game_shock_role_count;
+        for (int i = 0; i < kMaxGameRoles; ++i)
+        {
+            snprintf(shockKey, sizeof(shockKey), "game_shock_role%d_key", i + 1);
+            root[shockKey] = settings.game_shock_role_key[i];
+            snprintf(shockKey, sizeof(shockKey), "game_shock_role%d_role", i + 1);
+            root[shockKey] = settings.game_shock_role_role[i];
+        }
         root["panel_centre_x"] = settings.panel_centre_x;
         root["panel_centre_y"] = settings.panel_centre_y;
 
@@ -344,12 +390,104 @@ public:
         shockId = constrain(shockId, 0, 65535);
         int shockChannel = root["shock_channel"] | (int)settings.shock_channel;
         shockChannel = constrain(shockChannel, 0, 3);
+        int shockRxPin = root["shock_rx_pin"] | (int)settings.shock_rx_pin;
+        shockRxPin = constrain(shockRxPin, 0, 48);
+        if (shockRxPin == (int)TRAINER_SHOCK_TX_PIN)
+        {
+            shockRxPin = TRAINER_HEADER_GP2; /* never share the receiver with the transmitter */
+        }
         int shockMaxIntensity = root["shock_max_intensity"] | (int)settings.shock_max_intensity;
         shockMaxIntensity = constrain(shockMaxIntensity, 0, 100);
         int shockMaxDuration = root["shock_max_duration_ms"] | (int)settings.shock_max_duration_ms;
         shockMaxDuration = constrain(shockMaxDuration, 50, 5000);
         int shockMinGap = root["shock_min_gap_ms"] | (int)settings.shock_min_gap_ms;
         shockMinGap = constrain(shockMinGap, 0, 10000);
+
+        /* The collars. A file from before collars existed keeps its old single receiver as
+         * collar 1 (disabled and unverified) and the model resets to CaiXianlin. */
+        int collarCount = root["shock_collar_count"] | (int)settings.shock_collar_count;
+        collarCount = constrain(collarCount, 0, kMaxShockCollars);
+        char shockKey[40];
+        char collarLabel[kMaxShockCollars][24];
+        uint16_t collarId[kMaxShockCollars];
+        bool collarPairable[kMaxShockCollars];
+        uint8_t collarChannel[kMaxShockCollars];
+        bool collarVerified[kMaxShockCollars];
+        for (int i = 0; i < kMaxShockCollars; ++i)
+        {
+            snprintf(collarLabel[i], sizeof(collarLabel[i]), "%s", settings.shock_collar_label[i]);
+            collarId[i] = settings.shock_collar_remote_id[i];
+            collarPairable[i] = settings.shock_collar_pairable[i];
+            collarChannel[i] = settings.shock_collar_channel[i];
+            collarVerified[i] = settings.shock_collar_verified[i];
+        }
+        bool collarsChanged = collarCount != (int)settings.shock_collar_count;
+        const bool hasCollarCount = root.containsKey("shock_collar_count");
+        if (hasCollarCount)
+        {
+            for (int i = 0; i < collarCount; ++i)
+            {
+                snprintf(shockKey, sizeof(shockKey), "shock_collar%d_label", i + 1);
+                const char *labelSource = root[shockKey];
+                snprintf(collarLabel[i], sizeof(collarLabel[i]), "%s",
+                         (labelSource != nullptr) ? labelSource : settings.shock_collar_label[i]);
+                snprintf(shockKey, sizeof(shockKey), "shock_collar%d_remote_id", i + 1);
+                int remoteId = root[shockKey] | (int)settings.shock_collar_remote_id[i];
+                collarId[i] = (uint16_t)constrain(remoteId, 0, 65535);
+                snprintf(shockKey, sizeof(shockKey), "shock_collar%d_pairable", i + 1);
+                collarPairable[i] = root[shockKey] | settings.shock_collar_pairable[i];
+                snprintf(shockKey, sizeof(shockKey), "shock_collar%d_channel", i + 1);
+                int channel = root[shockKey] | (int)settings.shock_collar_channel[i];
+                collarChannel[i] = (uint8_t)constrain(channel, 0, 2);
+                snprintf(shockKey, sizeof(shockKey), "shock_collar%d_verified", i + 1);
+                collarVerified[i] = root[shockKey] | settings.shock_collar_verified[i];
+                if (strncmp(collarLabel[i], settings.shock_collar_label[i], sizeof(collarLabel[i])) != 0 ||
+                    collarId[i] != settings.shock_collar_remote_id[i] ||
+                    collarPairable[i] != settings.shock_collar_pairable[i] ||
+                    collarChannel[i] != settings.shock_collar_channel[i] ||
+                    collarVerified[i] != settings.shock_collar_verified[i])
+                {
+                    collarsChanged = true;
+                }
+            }
+        }
+        else if (settings.shock_collar_count == 0 && root.containsKey("shock_id"))
+        {
+            collarCount = 1;
+            snprintf(collarLabel[0], sizeof(collarLabel[0]), "%s", "Collar 1");
+            collarId[0] = (uint16_t)shockId;
+            collarPairable[0] = false;
+            collarChannel[0] = (uint8_t)((shockChannel > 2) ? 2 : shockChannel);
+            collarVerified[0] = false;
+            collarsChanged = true;
+            shockModel = 0;
+        }
+
+        /* The game-owned Pain & Pleasure assignments (remote+channel key -> role). */
+        int gameRoleCount = root["game_shock_role_count"] | (int)settings.game_shock_role_count;
+        gameRoleCount = constrain(gameRoleCount, 0, kMaxGameRoles);
+        uint32_t gameRoleKey[kMaxGameRoles];
+        uint8_t gameRoleValue[kMaxGameRoles];
+        bool gameRolesChanged = gameRoleCount != (int)settings.game_shock_role_count;
+        for (int i = 0; i < kMaxGameRoles; ++i)
+        {
+            gameRoleKey[i] = settings.game_shock_role_key[i];
+            gameRoleValue[i] = settings.game_shock_role_role[i];
+            if (i < gameRoleCount)
+            {
+                snprintf(shockKey, sizeof(shockKey), "game_shock_role%d_key", i + 1);
+                int key = root[shockKey] | (int)settings.game_shock_role_key[i];
+                gameRoleKey[i] = (uint32_t)constrain(key, 0, 262143);
+                snprintf(shockKey, sizeof(shockKey), "game_shock_role%d_role", i + 1);
+                int role = root[shockKey] | (int)settings.game_shock_role_role[i];
+                gameRoleValue[i] = (uint8_t)constrain(role, 0, 3);
+            }
+            if (gameRoleValue[i] != settings.game_shock_role_role[i] ||
+                gameRoleKey[i] != settings.game_shock_role_key[i])
+            {
+                gameRolesChanged = true;
+            }
+        }
 
         /* the palette: one loop, so ten colours need one copy of the same six lines */
         ColourField colourFields[] = {
@@ -465,9 +603,10 @@ public:
             shockEnabled == settings.shock_enabled &&
             shockModel == (int)settings.shock_model && shockId == (int)settings.shock_id &&
             shockChannel == (int)settings.shock_channel &&
+            shockRxPin == (int)settings.shock_rx_pin &&
             shockMaxIntensity == (int)settings.shock_max_intensity &&
             shockMaxDuration == (int)settings.shock_max_duration_ms &&
-            shockMinGap == (int)settings.shock_min_gap_ms &&
+            shockMinGap == (int)settings.shock_min_gap_ms && !collarsChanged && !gameRolesChanged &&
             strcmp(praise, settings.praise) == 0)
         {
             return StateUpdateResult::UNCHANGED;
@@ -502,6 +641,23 @@ public:
         settings.shock_max_intensity = (uint8_t)shockMaxIntensity;
         settings.shock_max_duration_ms = (uint16_t)shockMaxDuration;
         settings.shock_min_gap_ms = (uint16_t)shockMinGap;
+        settings.shock_rx_pin = (uint8_t)shockRxPin;
+        settings.shock_collar_count = (uint8_t)collarCount;
+        for (int i = 0; i < kMaxShockCollars; ++i)
+        {
+            snprintf(settings.shock_collar_label[i], sizeof(settings.shock_collar_label[i]), "%s",
+                     collarLabel[i]);
+            settings.shock_collar_remote_id[i] = collarId[i];
+            settings.shock_collar_pairable[i] = collarPairable[i];
+            settings.shock_collar_channel[i] = collarChannel[i];
+            settings.shock_collar_verified[i] = collarVerified[i];
+        }
+        settings.game_shock_role_count = (uint8_t)gameRoleCount;
+        for (int i = 0; i < kMaxGameRoles; ++i)
+        {
+            settings.game_shock_role_key[i] = gameRoleKey[i];
+            settings.game_shock_role_role[i] = gameRoleValue[i];
+        }
         settings.panel_centre_x = (int16_t)centreX;
         settings.panel_centre_y = (int16_t)centreY;
         settings.ladder_base = ladderBase;

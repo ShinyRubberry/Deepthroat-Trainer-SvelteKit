@@ -181,20 +181,26 @@ export async function startMockDevice({ port = 0, repo = REPO } = {}) {
 		goal_level: 2
 	});
 	settings.shock_enabled = false;
-	settings.shock_model = 1;
+	settings.shock_model = 0;
 	settings.shock_id = 1;
 	settings.shock_channel = 0;
+	settings.shock_rx_pin = 2;
 
 	let shockFrames = 4;
 	const shockRejects = 1;
+	let learnActive = false;
+	let heardValid = false;
+	let heardId = 0;
+	let heardChannel = 0;
+	let heardMode = 0;
+	let heardPower = 0;
 	const requests = [];
 	const clients = new Set();
 
 	const shockStatus = () => ({
 		enabled: !!settings.shock_enabled,
-		model: MODEL_NAMES[Number(settings.shock_model)] ?? 'Petrainer',
-		id: Number(settings.shock_id),
-		channel: Number(settings.shock_channel),
+		model: MODEL_NAMES[Number(settings.shock_model)] ?? 'CaiXianlin',
+		rx_pin: Number(settings.shock_rx_pin) || 2,
 		max_intensity: Number(settings.shock_max_intensity),
 		max_duration_ms: Number(settings.shock_max_duration_ms),
 		min_gap_ms: Number(settings.shock_min_gap_ms),
@@ -203,7 +209,13 @@ export async function startMockDevice({ port = 0, repo = REPO } = {}) {
 		active: false,
 		frames: shockFrames,
 		rejects: shockRejects,
-		last_reason: ''
+		last_reason: '',
+		learn_active: learnActive,
+		heard_valid: heardValid,
+		heard_id: heardId,
+		heard_channel: heardChannel,
+		heard_mode: heardMode,
+		heard_power: heardPower
 	});
 
 	function send(client, event, data) {
@@ -400,10 +412,80 @@ export async function startMockDevice({ port = 0, repo = REPO } = {}) {
 				return json(200, settings);
 			}
 			if (pathname === '/rest/shock' && req.method === 'GET') return json(200, shockStatus());
+			if (pathname === '/rest/shock/learn' && req.method === 'POST') {
+				let patch = {};
+				try {
+					patch = JSON.parse(bodyText || '{}');
+				} catch {
+					/* bad json */
+				}
+				learnActive = !!patch.active;
+				heardValid = false;
+				return json(200, shockStatus());
+			}
+			if (pathname === '/rest/shock/pair' && req.method === 'POST') {
+				if (!settings.shock_enabled) return json(409, { error: 'shock output is disabled', status: 409 });
+				let pair = {};
+				try {
+					pair = JSON.parse(bodyText || '{}');
+				} catch {
+					/* bad json */
+				}
+				const collar = Number(pair.collar) || 0;
+				if (collar < 1 || collar > Number(settings.shock_collar_count)) {
+					return json(400, { error: 'unknown collar', status: 400 });
+				}
+				if (!settings[`shock_collar${collar}_pairable`]) {
+					return json(409, { error: 'this remote was copied; pairing is not available', status: 409 });
+				}
+				const remoteId = Number(settings[`shock_collar${collar}_remote_id`]);
+				for (let i = 1; i <= Number(settings.shock_collar_count); i++) {
+					if (
+						Number(settings[`shock_collar${i}_remote_id`]) === remoteId &&
+						settings[`shock_collar${i}_verified`]
+					) {
+						return json(409, { error: 'this remote is already paired', status: 409 });
+					}
+				}
+				shockFrames++;
+				return json(200, { queued: true, count: 1 });
+			}
 			if (pathname === '/rest/shock/fire' && req.method === 'POST') {
 				if (!settings.shock_enabled) return json(409, { error: 'shock output is disabled', status: 409 });
+				let fire = {};
+				try {
+					fire = JSON.parse(bodyText || '{}');
+				} catch {
+					/* bad json */
+				}
+				const collar = Number(fire.collar) || 0;
+				if (collar > 0 && collar <= Number(settings.shock_collar_count)) {
+					settings[`shock_collar${collar}_verified`] = true;
+				}
+				const roleName = String(fire.role || '').toLowerCase();
+				if (!collar && roleName) {
+					const wanted = roleName === 'pain' ? 1 : roleName === 'pleasure' ? 2 : 0;
+					let count = 0;
+					const roleCount = Number(settings.game_shock_role_count) || 0;
+					for (let i = 1; i <= Number(settings.shock_collar_count); i++) {
+						if (!settings[`shock_collar${i}_verified`]) continue;
+						const key =
+							Number(settings[`shock_collar${i}_remote_id`]) * 4 +
+							Number(settings[`shock_collar${i}_channel`]);
+						let role = 0;
+						for (let r = 1; r <= roleCount; r++) {
+							if (Number(settings[`game_shock_role${r}_key`]) === key) {
+								role = Number(settings[`game_shock_role${r}_role`]);
+								break;
+							}
+						}
+						if (role === wanted || role === 3) count++;
+					}
+					shockFrames++;
+					return json(200, { queued: true, count });
+				}
 				shockFrames++;
-				return json(200, { queued: true });
+				return json(200, { queued: true, count: collar > 0 ? 1 : 0 });
 			}
 			if (pathname === '/rest/shock/stop' && req.method === 'POST') {
 				settings.shock_enabled = false;

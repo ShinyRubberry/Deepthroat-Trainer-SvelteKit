@@ -20,6 +20,7 @@ export type GamePreset = {
 	lc: number; /* level_count */
 	l: [number, number][]; /* [level_mm, level_max_mm] for all 10 slots */
 	gl: number; /* starting goal_level, 0 = free play */
+	r: [number, number][]; /* Pain & Pleasure roles: [remote<<2|channel, role] */
 };
 
 export function buildPreset(settings: TrainerSettings, state: TrainerState): GamePreset {
@@ -28,6 +29,14 @@ export function buildPreset(settings: TrainerSettings, state: TrainerState): Gam
 		levels.push([
 			Number(settings[`level${i}_mm`] ?? 0),
 			Number(settings[`level${i}_max_mm`] ?? 0)
+		]);
+	}
+	const roles: [number, number][] = [];
+	const roleCount = Math.max(0, Math.min(16, Number(settings.game_shock_role_count) || 0));
+	for (let i = 1; i <= roleCount; i++) {
+		roles.push([
+			Number(settings[`game_shock_role${i}_key`] ?? 0),
+			Number(settings[`game_shock_role${i}_role`] ?? 0)
 		]);
 	}
 	return {
@@ -43,7 +52,8 @@ export function buildPreset(settings: TrainerSettings, state: TrainerState): Gam
 		p: String(settings.praise ?? ''),
 		lc: Math.max(1, Math.min(10, Number(settings.level_count) || 1)),
 		l: levels,
-		gl: Math.max(0, Math.min(10, Number(state.goal_level) || 0))
+		gl: Math.max(0, Math.min(10, Number(state.goal_level) || 0)),
+		r: roles
 	};
 }
 
@@ -62,6 +72,15 @@ export function decodePreset(raw: string): GamePreset | null {
 			Number(Array.isArray(pair) ? pair[0] : 0) || 0,
 			Number(Array.isArray(pair) ? pair[1] : 0) || 0
 		]);
+		const rawRoles = Array.isArray(parsed.r) ? parsed.r : [];
+		const roles: [number, number][] = rawRoles
+			.filter((pair) => Array.isArray(pair))
+			.map((pair) => [
+				Math.max(0, Math.min(262143, Number(pair[0]) || 0)),
+				Math.max(0, Math.min(3, Number(pair[1]) || 0))
+			] as [number, number])
+			.filter((pair) => pair[1] > 0)
+			.slice(0, 16);
 		return {
 			v: 1,
 			m: Number(parsed.m) === 1 ? 1 : 0,
@@ -75,7 +94,8 @@ export function decodePreset(raw: string): GamePreset | null {
 			p: String(parsed.p ?? ''),
 			lc: Math.max(1, Math.min(10, Number(parsed.lc) || 1)),
 			l: levels,
-			gl: Math.max(0, Math.min(10, Number(parsed.gl) || 0))
+			gl: Math.max(0, Math.min(10, Number(parsed.gl) || 0)),
+			r: roles
 		};
 	} catch {
 		return null;
@@ -98,6 +118,12 @@ export function presetSettingsPatch(preset: GamePreset): Partial<TrainerSettings
 	for (let i = 0; i < 10; i++) {
 		patch[`level${i + 1}_mm`] = preset.l[i][0];
 		patch[`level${i + 1}_max_mm`] = preset.l[i][1];
+	}
+	const roles = Array.isArray(preset.r) ? preset.r.slice(0, 16) : [];
+	patch.game_shock_role_count = roles.length;
+	for (let i = 0; i < 16; i++) {
+		patch[`game_shock_role${i + 1}_key`] = roles[i]?.[0] ?? 0;
+		patch[`game_shock_role${i + 1}_role`] = roles[i]?.[1] ?? 0;
 	}
 	return patch as Partial<TrainerSettings>;
 }

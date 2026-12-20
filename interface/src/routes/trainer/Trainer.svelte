@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { trainer, type TrainerCommand, type TrainerSettings } from '$lib/trainer/client.svelte';
+	import { notifications } from '$lib/components/toasts/notifications';
+	import {
+		trainer,
+		authHeaders as authHeader,
+		type TrainerCommand,
+		type TrainerSettings
+	} from '$lib/trainer/client.svelte';
+	import { ShockMonitor } from '$lib/shock.svelte';
 	import {
 		buildPreset,
 		decodePreset,
@@ -127,7 +134,7 @@
 					: 1
 				: preset.gl;
 		await command({ goal_level: goal });
-		showStep(2);
+		showStep(3);
 	}
 
 	function stopGame() {
@@ -167,9 +174,126 @@
 		return minutes + ':' + String(seconds).padStart(2, '0');
 	}
 
+	/* --------------------------------------------------- Pain & Pleasure ---
+	 * Roles belong to the game setup, not to the collar config. They are keyed by
+	 * transmitter address (remote_id << 2 | channel) so collars can be reorganised in
+	 * Shock output without moving a saved role. */
+	const GAME_ROLE_OPTIONS = [
+		{ value: 0, label: 'Off' },
+		{ value: 1, label: 'Pain' },
+		{ value: 2, label: 'Pleasure' },
+		{ value: 3, label: 'Both' }
+	];
+	const MAX_GAME_ROLES = 16;
+
+	interface GameCollar {
+		index: number;
+		key: number;
+		label: string;
+		remoteId: number;
+		channel: number;
+	}
+
+	function hex4(value: number) {
+		return value.toString(16).toUpperCase().padStart(4, '0');
+	}
+
+	function verifiedCollarList(source: TrainerSettings): GameCollar[] {
+		const list: GameCollar[] = [];
+		const count = Math.max(0, Math.min(8, Number(source.shock_collar_count) || 0));
+		for (let i = 1; i <= count; i++) {
+			if (!source[`shock_collar${i}_verified`]) continue;
+			const remoteId = Number(source[`shock_collar${i}_remote_id`] ?? 0);
+			const channel = Number(source[`shock_collar${i}_channel`] ?? 0);
+			list.push({
+				index: i,
+				key: remoteId * 4 + channel,
+				label: String(source[`shock_collar${i}_label`] ?? ''),
+				remoteId,
+				channel
+			});
+		}
+		return list;
+	}
+
+	function buildGameRoles(source: TrainerSettings) {
+		const map = new Map<number, number>();
+		const count = Math.max(0, Math.min(MAX_GAME_ROLES, Number(source.game_shock_role_count) || 0));
+		for (let i = 1; i <= count; i++) {
+			const role = Number(source[`game_shock_role${i}_role`] ?? 0);
+			const key = Number(source[`game_shock_role${i}_key`] ?? 0);
+			if (role >= 1 && role <= 3) map.set(key, role);
+		}
+		return map;
+	}
+
+	const verifiedCollars = $derived(verifiedCollarList(settings));
+	const gameRoles = $derived(buildGameRoles(settings));
+
+	function roleFor(collar: GameCollar) {
+		return gameRoles.get(collar.key) ?? 0;
+	}
+
+	function roleLabel(role: number) {
+		return GAME_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? 'Off';
+	}
+
+	function roleSummary() {
+		const assigned = verifiedCollars
+			.map((collar) => ({ collar, role: roleFor(collar) }))
+			.filter((entry) => entry.role > 0);
+		if (assigned.length === 0) return 'All off';
+		return assigned
+			.map((entry) => `${entry.collar.label || 'Collar ' + entry.collar.index}: ${roleLabel(entry.role)}`)
+			.join(' · ');
+	}
+
+	const shockMonitor = new ShockMonitor();
+	const shock = shockMonitor.state;
+	let identifying = $state(0);
+
+	async function identifyCollar(collar: GameCollar) {
+		if (identifying !== 0 || !shock.enabled || !shock.ready) return;
+		identifying = collar.index;
+		try {
+			const response = await fetch('/rest/shock/fire', {
+				method: 'POST',
+				headers: authHeader(),
+				body: JSON.stringify({
+					collar: collar.index,
+					type: 'sound',
+					intensity: 0,
+					duration_ms: 300
+				})
+			});
+			const body = await response.json();
+			if (response.ok) notifications.success('Identify beep sent', 1500);
+			else notifications.error(body.error ?? 'Refused (' + response.status + ')', 3000);
+		} catch (error) {
+			console.error('Identify beep:', error);
+			notifications.error('Identify did not get through', 3000);
+		}
+		identifying = 0;
+		shockMonitor.load();
+	}
+
+	function setCollarRole(collar: GameCollar, role: number) {
+		const map = new Map(buildGameRoles(settings));
+		if (role === 0) map.delete(collar.key);
+		else map.set(collar.key, role);
+		const entries = [...map.entries()].slice(0, MAX_GAME_ROLES);
+		const patch: Record<string, number> = { game_shock_role_count: entries.length };
+		for (let i = 0; i < MAX_GAME_ROLES; i++) {
+			patch[`game_shock_role${i + 1}_key`] = entries[i]?.[0] ?? 0;
+			patch[`game_shock_role${i + 1}_role`] = entries[i]?.[1] ?? 0;
+		}
+		return saveSettings(patch as Partial<TrainerSettings>);
+	}
+
 	onMount(() => {
 		trainer.loadState();
 		trainer.loadSettings();
+		shockMonitor.load();
 		return trainer.subscribe();
 	});
 </script>
@@ -399,7 +523,7 @@
 
 		<div class="setup-steps flex min-w-0 flex-col gap-4">
 			<div bind:this={stepNav} class="step-row" role="group" aria-label="Game setup steps">
-				{#each ['Mode', 'Level', 'Review'] as label, index (label)}
+				{#each ['Mode', 'Level', 'Pain & Pleasure', 'Review'] as label, index (label)}
 					<button type="button" aria-current={index === step ? 'step' : undefined}
 						onclick={() => showStep(index)}>
 						{index + 1}. {label}
@@ -460,6 +584,86 @@
 						<BackIcon class="h-5 w-5" /> Back
 					</button>
 					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => showStep(2)}>
+						Pain &amp; Pleasure <NextIcon class="h-5 w-5" />
+					</button>
+				</div>
+			{:else if step === 2}
+				<div class="fieldset">
+					<span class="label">
+						Which verified collars react as Pain (shock) or Pleasure (vibrate) in this game?
+					</span>
+					{#if verifiedCollars.length === 0}
+						<div class="rounded-box bg-base-100 flex flex-col items-start gap-3 p-4">
+							<p class="m-0 text-base font-semibold">No verified collars yet.</p>
+							<p class="label m-0">
+								Add and verify a collar in Settings → Shock output first, or continue with all roles
+								off.
+							</p>
+							<a href="/shock" class="btn btn-sm">Settings → Shock output</a>
+						</div>
+					{:else}
+						<p class="label">
+							Pain sends shock, Pleasure sends vibrate, Both answers either, Off does nothing in
+							this game.
+						</p>
+						{#if !shock.enabled}
+							<p class="label">
+								Shock output is off. Turn it on in <a href="/shock">Settings → Shock output</a> to
+								identify a collar by its beep.
+							</p>
+						{/if}
+						<div class="flex flex-col gap-3">
+							{#each verifiedCollars as collar (collar.key)}
+								<div class="rounded-box bg-base-100 flex flex-col gap-3 p-3">
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<span class="text-base font-bold">
+											{collar.label || 'Collar ' + collar.index}
+										</span>
+										<div class="flex flex-wrap items-center gap-2">
+											<span class="label">CH{collar.channel + 1} · 0x{hex4(collar.remoteId)}</span>
+											<button
+												type="button"
+												class="btn btn-sm role-identify"
+												aria-label="Identify {collar.label || 'Collar ' + collar.index} with a beep"
+												disabled={!shock.enabled ||
+													!shock.ready ||
+													identifying === collar.index}
+												onclick={() => identifyCollar(collar)}
+											>
+												{identifying === collar.index ? 'Beeping…' : 'Identify'}
+											</button>
+										</div>
+									</div>
+									<div
+										class="role-row"
+										role="group"
+										aria-label="Role for {collar.label || 'Collar ' + collar.index}"
+									>
+										{#each GAME_ROLE_OPTIONS as option (option.value)}
+											<button
+												type="button"
+												class="btn btn-sm role-choice"
+												class:role-choice-active={roleFor(collar) === option.value}
+												aria-pressed={roleFor(collar) === option.value}
+												onclick={() => setCollarRole(collar, option.value)}
+											>
+												{#if roleFor(collar) === option.value}
+													<Check class="h-4 w-4 shrink-0" aria-hidden="true" />
+												{/if}
+												{option.label}
+											</button>
+										{/each}
+									</div>
+								</div>
+							{/each}
+						</div>
+					{/if}
+				</div>
+				<div class="flex gap-3">
+					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => showStep(1)}>
+						<BackIcon class="h-5 w-5" /> Back
+					</button>
+					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => showStep(3)}>
 						Review <NextIcon class="h-5 w-5" />
 					</button>
 				</div>
@@ -494,6 +698,10 @@
 							{settings.auto_advance ? (settings.level_count_down ? 'Count down' : 'Climb') : 'Manual'}
 						</span>
 					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Pain &amp; Pleasure</span>
+						<span class="text-right font-bold">{roleSummary()}</span>
+					</div>
 				</div>
 				{#if !trainerState.sensor_present}
 					<p class="text-error">Connect the sensor to start.</p>
@@ -507,7 +715,7 @@
 					<Play class="h-7 w-7" /><span>Start game</span>
 				</button>
 				<div class="flex gap-3">
-					<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => showStep(1)}>
+					<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => showStep(2)}>
 						<BackIcon class="h-5 w-5" /> Back
 					</button>
 					<button

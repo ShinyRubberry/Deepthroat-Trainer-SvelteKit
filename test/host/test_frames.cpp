@@ -7,6 +7,7 @@
  *   Build and run:  g++ -std=c++17 -Wall -Wextra -I ../../src test_frames.cpp -o test_frames
  */
 
+#include "TrainerShockDecode.h"
 #include "TrainerShockFrames.h"
 
 #include <cstdio>
@@ -224,6 +225,57 @@ static void testD80()
     CHECK((spayload & 0xF) == 0, "d80 sound level %u", (unsigned)(spayload & 0xF));
 }
 
+static bool feedSymbols(sniff::Type1Decoder &decoder, const Symbol *symbols, size_t n)
+{
+    bool got = false;
+    for (size_t i = 0; i < n; ++i)
+    {
+        if (decoder.feed(true, symbols[i].high))
+        {
+            got = true;
+        }
+        if (decoder.feed(false, symbols[i].low))
+        {
+            got = true;
+        }
+    }
+    return decoder.flush() || got;
+}
+
+static void testType1Decode()
+{
+    Symbol seq[kMaxSymbols];
+    const size_t n = frames::build(Model::CaiXianlin, 0xABCD, 2, Cmd::Shock, 42, seq, kMaxSymbols);
+    CHECK(n == 44, "type1 decode frame count %zu", n);
+
+    sniff::Type1Decoder decoder;
+    decoder.reset();
+    CHECK(feedSymbols(decoder, seq, n), "type1 decode finds a valid frame");
+    CHECK(decoder.result().id == 0xABCD, "type1 on-air id 0x%04X", (unsigned)decoder.result().id);
+    CHECK(decoder.result().channel == 2, "type1 channel %u", (unsigned)decoder.result().channel);
+    CHECK(decoder.result().mode == 1, "type1 shock mode %u", (unsigned)decoder.result().mode);
+    CHECK(decoder.result().power == 42, "type1 power %u", (unsigned)decoder.result().power);
+
+    /* A flipped bit breaks the checksum and must not be reported. */
+    Symbol broken[kMaxSymbols];
+    for (size_t i = 0; i < n; ++i)
+    {
+        broken[i] = seq[i];
+    }
+    broken[3].high = (broken[3].high == 750) ? 250 : 750;
+    decoder.reset();
+    CHECK(!feedSymbols(decoder, broken, n), "type1 decode rejects a bad checksum");
+
+    /* Noise with no preamble is not a frame. */
+    decoder.reset();
+    for (int i = 0; i < 20; ++i)
+    {
+        decoder.feed(true, 100);
+        decoder.feed(false, 2000);
+    }
+    CHECK(!decoder.flush(), "type1 decode ignores noise");
+}
+
 static void testRejections()
 {
     Symbol seq[kMaxSymbols];
@@ -249,6 +301,7 @@ int main()
     testCaiXianlin();
     testT330();
     testD80();
+    testType1Decode();
     testRejections();
 
     std::printf("%d checks, %d failures\n", checks, failures);

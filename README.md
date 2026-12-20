@@ -29,7 +29,7 @@ the device in access point mode on the first start).
 - [Hardware](#hardware)
 - [Wiring](#wiring)
 - [First flash: the web flasher](#first-flash-the-web-flasher)
-- [Every flash after that: the network](#every-flash-after-that-the-network)
+- [Every flash after that: USB serial](#every-flash-after-that-usb-serial)
 - [WiFi range](#wifi-range)
 - [Build from source](#build-from-source)
 - [Using it](#using-it)
@@ -153,7 +153,7 @@ The status bar of the web UI shows the address, and so does the panel's
 **Change the admin password** on the *Users* page before the device is left in a
 network that other people use.
 
-## Every flash after that: the network
+## Every flash after that: USB serial
 
 This project flashes over the USB serial line, always. The network path exists in
 the framework (`FT_UPLOAD_FIRMWARE=1`) but the trainer does not use it: an HTTP
@@ -161,13 +161,57 @@ update leaves the running system on the old image when the transfer fails late,
 and the serial line is the path that always works. There is no espota and no
 ArduinoOTA in this firmware.
 
+### From this Mac (board on USB)
+
+Build, then flash the merged image with PlatformIO's own esptool. The board is
+`/dev/tty.usbmodem2101` on macOS; use the `tty.` device, not `cu.`: the `cu.`
+device fails with `termios.error: (1, 'Operation not permitted')` in the agent
+sandbox.
+
 ```sh
-esptool --chip esp32s3 -p /dev/ttyACM0 -b 460800 write_flash 0x0 \
+pio run -e amoled-132
+ls /dev/tty.usbmodem*        # pick the board's port
+~/.platformio/penv/bin/python -m esptool --chip esp32s3 \
+    -p /dev/tty.usbmodem2101 -b 460800 write-flash 0x0 \
     build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin
 ```
 
+`~/.platformio/penv/bin/esptool` is the same tool; `write-flash` is esptool v5's
+name for `write_flash`. Expect `Hash of data verified.` and `Hard resetting via
+RTS pin...` (about 10 s). Opening the port resets the board once, so a test that
+must survive needs one connection that stays open (see HANDOVER).
+
+To check the boot after flashing, read the port at 115200 for about 15 s and look
+for `DTT-Trainer 0.58.1 on amoled-132 ready`, `[trainer] display ok` and
+`WiFi Got IP`:
+
+```sh
+/opt/homebrew/Cellar/platformio/6.2.0_1/libexec/bin/python - <<'PY'
+import serial, time
+s = serial.Serial('/dev/tty.usbmodem2101', 115200, timeout=0.2)
+end = time.time() + 15
+while time.time() < end:
+    data = s.read(8192)
+    if data:
+        print(data.decode('utf-8', 'replace'), end='')
+s.close()
+PY
+```
+
+### From the build box (serial box on another host)
+
+If the board is attached to `daoloth` (`hastur@10.101.10.10`), build on `glaaki`
+and flash over `/dev/ttyACM0` (it has been ACM1 on other cables):
+
+```sh
+scp build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin daoloth:/tmp/fw.bin
+ssh daoloth '~/esptool-venv/bin/esptool --chip esp32s3 -p /dev/ttyACM0 \
+    -b 460800 write_flash 0x0 /tmp/fw.bin'
+```
+
 The merged image starts at 0x0 and carries the bootloader, the partition table
-and the application, so one command is the whole device.
+and the application, so one command is the whole device. A stale reader holding
+the port fails the flash with "multiple access on port?".
 
 The framework's HTTP update page (**System → Update**) and `scripts/ota-upload.py`
 still work if a network flash is ever wanted:
@@ -327,12 +371,15 @@ game is running:
 
 * **No game running:** the page is the in-page wizard instead of the live game
   view — 1. Style (*Hold* or *Reps*), 2. starting level (*Free
-  play* or a level tile with its mm band), 3. Review and **Start game**. Saved
+  play* or a level tile with its mm band), 3. Pain & Pleasure (assign verified
+  collars Off / Pain / Pleasure / Both and use **Identify** to beep a collar), 4.
+  Review and **Start game**. Saved
   presets sit at the top: one tap restores the whole recipe and jumps straight
   to the Start step.
 * **Presets** &mdash; *Save this setup as preset* on the review step stores the
-  whole game recipe on the device (style, pace, levels, progression, praise and
-  starting level). Four slots; the fifth save overwrites slot 4.
+  whole game recipe on the device (style, pace, levels, progression, praise,
+  starting level and the Pain & Pleasure assignment). Four slots; the fifth save
+  overwrites slot 4.
 * **Game running:** the wizard is replaced by the live ring and stats plus the
   running game summary and one large **Stop game** button.
 * The sensor-ready row stays above the wizard: **Set zero here** while idle,
@@ -346,8 +393,9 @@ rebuild the ladder and chart immediately) and **Progression & ending** (level
 order, auto-advance, auto-end, praise and panel preview).
 
 **Settings** is a hub of large rows: Device (calibration, display, sensor, panel
-animations/colours and shock output), Network (WiFi, Connections, Ethernet) and
-System (Status, Metrics, Core Dump, Update, Users). Subpages (for example
+animations/colours), Shock output (with an Armed/Off status pill on the row),
+Network (WiFi, Connections, Ethernet) and System (Status, Metrics, Core Dump,
+Update, Users). Subpages (for example
 Station / Access Point, or Status / Core Dump / Update) are finger-sized tabs
 under the page title and keep their own URLs. On a phone the menu opens as a
 full-screen sheet; on desktop it is the persistent sidebar. Every control is
@@ -407,9 +455,11 @@ automations can do it too. All endpoints need the JWT from
 | POST | `/rest/trainerSettings` | change configuration; one field is enough |
 | GET | `/rest/features` | firmware version, enabled features (no login) |
 | GET | `/rest/frame?x=&y=&w=&h=` | a crop of the panel as raw RGB565, 240x240 max (admin) |
-| GET | `/rest/shock` | the 433 MHz output: model, caps, pin, frame count, last refusal |
-| POST | `/rest/shock/fire` | `{"type": "shock", "intensity": 40, "duration_ms": 300}` (admin) |
+| GET | `/rest/shock` | the 433 MHz output: model, caps, pins, learn state, frame count, last refusal |
+| POST | `/rest/shock/fire` | `{"collar": 1, "type": "shock", "intensity": 40, "duration_ms": 300}` or `{"role": "pain", "intensity": 40, "duration_ms": 300}` (admin) |
 | POST | `/rest/shock/stop` | drop the queue and send the zero-intensity terminator (admin) |
+| POST | `/rest/shock/pair` | `{"collar": 1}` sends that collar's ID for 1 s at 1 % vibrate to pair it; 409 while a collar is verified (admin) |
+| POST | `/rest/shock/learn` | `{"active": true}` listens 15 s for a press on a paired remote; `false` cancels (kept for a receiver module; admin) |
 | WS | `/ws/events?access_token=<jwt>` | subscribe to the event `trainer` |
 
 Commands (`POST /rest/trainerState`):
@@ -447,56 +497,90 @@ second), instead of a client polling.
 
 ## The 433 MHz output
 
-The board can drive a shock collar's receiver through a raw OOK transmitter module
-(FS1000A, WL102 or the like). The module takes one data line; the frame format is
-the receiver's, so the firmware carries the encoders of five remote families.
+The board drives a Type 1 shock collar's receiver (CrashOverride85/collar) through
+a raw OOK transmitter module (FS1000A, WL102 or the like), and learns a collar's
+address through an OOK receiver module on another header pin. The Type 1 frame has
+the same layout as the CaiXianlin encoder already in `src/TrainerShockFrames.h`
+(ID, channel and mode, power, byte-sum checksum); the transmitter uses that
+encoder, storing the transmitter ID in on-air byte order so a learned ID is sent
+back unchanged. The other four family encoders stay in the tree for later.
 
 Wiring, on the 12 pin header:
 
 | Module | Header pin | Note |
 | --- | --- | --- |
-| DATA | pin 6, `GP2` | GPIO2, driven by the RMT peripheral |
+| TX DATA | pin 5, `GP1` | GPIO1, driven by the RMT peripheral |
+| RX DATA | pin 6, `GP2` | GPIO2, RMT RX; `shock_rx_pin` is a temporary setting until the wiring is fixed |
 | VCC | pin 2, `VSYS` | the cell; better peak current than 3V3, so better range |
 | GND | pin 1, `GND` | |
 | ANT | - | 17 cm of wire is a quarter wave at 433 MHz |
 
-GP0 (pin 4) is the IO0 strap shared with the BOOT button and is not used. GP1
-(pin 5) is free as well; the pin is set by `TRAINER_SHOCK_TX_PIN` in
-`src/TrainerBoardAmoled132.h`.
+GP0 (pin 4) is the IO0 strap shared with the BOOT button and is not used. The TX
+pin is set by `TRAINER_SHOCK_TX_PIN` in `src/TrainerBoardAmoled132.h`.
+
+A **collar** is a label, a 16-bit transmitter ID, a channel (CH1–CH3) and a
+verified state; roles are not part of collar configuration. A collar is
+**verified** once a Test sound on it is accepted. The **Pain & Pleasure** step in
+Play's game setup assigns each verified collar `pain` (shock), `pleasure`
+(vibrate), `both` or `off` for the current game, keyed by transmitter ID +
+channel; an `off` or unassigned collar is never targeted by role requests.
 
 The output is **off by default** and stays off until `shock_enabled` is set. These
-settings are the whole control surface:
+settings are the control surface:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `shock_enabled` | `false` | the master switch; a refused command answers 409 |
-| `shock_model` | `1` | `0` caixianlin, `1` petrainer, `2` petrainer998dr, `3` t330, `4` d80 |
-| `shock_id` | `1` | the receiver's id, as it was paired |
-| `shock_channel` | `0` | `0` CH1, `1` CH2 where the family has channels |
+| `shock_model` | `0` | `0` caixianlin (the only one wired up; the selector is disabled) |
+| `shock_rx_pin` | `2` | GPIO of the OOK receiver (GP1 is the transmitter); temporary until fixed |
+| `shock_collar_count` | `0` | how many collars are stored, up to 8 |
+| `shock_collarN_label`, `_remote_id`, `_pairable`, `_channel`, `_verified` | | one collar; channel 0–2, `_pairable` true for board remotes |
+| `game_shock_role_count`, `game_shock_roleN_key`, `game_shock_roleN_role` | `0` | game-owned Pain & Pleasure map, key = `(remote_id << 2) | channel`, role 1 pain / 2 pleasure / 3 both |
 | `shock_max_intensity` | `30` | percent cap; no request can go above it |
 | `shock_max_duration_ms` | `2000` | cap on one command |
 | `shock_min_gap_ms` | `500` | quiet time before the next command is accepted |
 
-A game mode is meant to call `trainerShock.fire(shock::Cmd::Shock, percent, ms, why)`
-from `main.cpp`; the HTTP door is `/rest/shock/fire` with the same clamps. Both paths
-return the same refusals: 409 when off, 429 inside the gap, 503 when the radio is
-not ready or the queue is full. Every command ends with a zero-intensity frame, so
-an interrupted command also leaves the receiver silent.
+The old `shock_id` and `shock_channel` remain only to seed the first collar
+(disabled, unverified) from an existing configuration.
 
-The frame builders live in `src/TrainerShockFrames.h` with no ESP32 dependency, and
-`test/host/test_frames.cpp` repeats OpenShock's own layout assertions for all five
-families, so a change in the pulse timings fails on a PC before it reaches a radio.
-The receiver family cannot be detected: it is a property of the shocker, so it is a
-setting, and a wrong value sends a frame that the receiver ignores.
+`POST /rest/shock/fire` takes `{"collar": N, ...}` for a test sound or
+`{"role": "pain" | "pleasure", ...}` (with optional `"collars": [N, ...]`) for
+every verified collar assigned that role in the game setup; role fires choose
+shock for pain and vibrate for pleasure. Applying a saved preset restores its
+role map; presets without roles start all collars off. A game mode calls `trainerShock.fire(targets, count, cmd, percent,
+ms, why)` from `main.cpp`. Both paths return the same refusals: 409 when off, 429
+inside the gap, 503 when the radio is not ready or the queue is full. Multiple
+targets share one duration window and every armed collar gets a zero-intensity
+terminator, so an interrupted command also leaves the receivers silent.
 
-The Game page carries the controls, in a card called "The shock output": the master
-switch, the model, the receiver id and channel, the three caps, and a two-click test
-shot at 30 % for 300 ms. The first thing on that card is a red **DISABLE ALL
-SHOCKS** button. It writes `shock_enabled: false` straight to the device (not
-through the page's write queue, so it never waits behind a slider), empties the
-transmit queue, and reads the switch back; if the device did not take it, it sends
-the off once more. The switch is stored, so it survives a restart - press the button
-when a session ends.
+The frame builders live in `src/TrainerShockFrames.h` and the learn decoder in
+`src/TrainerShockDecode.h`, both with no ESP32 dependency; `test/host/test_frames.cpp`
+repeats OpenShock's layout assertions and decodes a built frame back to its ID,
+channel and mode.
+
+**Settings → Shock output** carries the controls in a card called "The shock
+output": the master switch, the disabled model selector and temporary receiver pin
+under Radio details, the safety limits, and the collar list. The Settings hub's
+Shock output row shows Off or Armed at a glance. Collars are grouped by transmitter ID. **Add remote** offers two ways
+to make a group: **Create board remote** picks a random 16-bit transmitter ID, and
+**Copy remote** takes an existing remote's ID to fake that remote. A copied remote
+is never offered pairing and `/rest/shock/pair` refuses it; its collar's existing
+pairing stays untouched. On a board remote, put a collar into its usual pairing
+sequence, then click **Pairing signal** on a collar whose group has no verified
+collar yet during the pairing window (1 s vibrate at 1 %, capped by the settings);
+this replaces the collar's original remote. Use **Add
+channel** under any group to add CH1–CH3 sharing its ID. A remote's transmitter
+ID and its collars' channels are fixed once created; only the collar label stays
+editable. The learn endpoint and decoder stay in the firmware for when a receiver
+module is on GP2. Each collar has a single-click Test sound (a beep for 300 ms)
+that marks it verified. Pairing is only allowed while no collar is verified; once
+a collar is verified the pairing controls are hidden for that remote and
+`/rest/shock/pair` refuses until the verified collars are deleted. The first thing on the card is
+a red **DISABLE ALL SHOCKS** button. It writes `shock_enabled: false` straight to
+the device (not through the page's write queue, so it never waits behind a slider),
+empties the transmit queue, silences every armed collar, and reads the switch back;
+if the device did not take it, it sends the off once more. The switch is stored, so
+it survives a restart - press the button when a session ends.
 
 ## Host tests
 
