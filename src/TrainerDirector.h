@@ -67,6 +67,7 @@ struct DirectorInput
     bool inZone = false;
     float holdSecondsHeld = 0.0f;
     bool goalCompleted = false;
+    int currentLevel = 0; /* the level the depth is at now, to start near it */
 };
 
 struct DirectorView
@@ -117,6 +118,9 @@ public:
         _faultPending = false;
         _faultPendingLeft = false;
         _faultPendingUntilMs = 0;
+        _bandRank = -1;
+        _successStreak = 0;
+        _faultStreak = 0;
         _historyCount = 0;
         for (int i = 0; i < kMaxLevels; i++)
         {
@@ -171,6 +175,19 @@ public:
                 return 0;
             }
             _difficulty = clampFloat(_difficulty, 0.0f, 1.0f);
+            if (_bandRank < 0)
+            {
+                int levelNow = clampInt(in.currentLevel, 0, levelCount);
+                if (levelNow < 1)
+                {
+                    _bandRank = 0;
+                }
+                else
+                {
+                    _bandRank = cfg.countDown ? (levelCount - levelNow) : (levelNow - 1);
+                }
+                _bandRank = clampInt(_bandRank, 0, levelCount - 1);
+            }
             planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, false, false, out, count);
             syncView(in.nowMs, cfg);
             return count;
@@ -235,7 +252,7 @@ public:
                 (in.nowMs - _outStartMs) >= (uint32_t)(kDirectorLeaveGraceS * 1000.0f))
             {
                 _leftEvaluated = true;
-                if (cruelty >= 2 && roll() < leaveChargeChance(cruelty))
+                if (cruelty >= 2)
                 {
                     startFaultWarning = true;
                     faultWarningLeft = true;
@@ -253,7 +270,7 @@ public:
                 (in.nowMs - _idleStartMs) >= (uint32_t)(kDirectorIdleGraceS * 1000.0f))
             {
                 _idleEvaluated = true;
-                if (cruelty >= 4 && roll() < idleChargeChance(cruelty))
+                if (cruelty >= 4)
                 {
                     startFaultWarning = true;
                     faultWarningLeft = false;
@@ -344,25 +361,15 @@ private:
         return 10.0f - 2.0f * (float)(cruelty - 1); /* 10 s down to 2 s */
     }
 
-    float leaveChargeChance(int cruelty) const
-    {
-        return 0.30f + 0.12f * (float)(cruelty - 2); /* 0.30 at cruelty 2 .. 0.66 at 5 */
-    }
-
-    float idleChargeChance(int cruelty) const
-    {
-        return (cruelty >= 4) ? (0.50f + 0.15f * (float)(cruelty - 4)) : 0.0f;
-    }
-
-    /* The shock size. Steps below 5 % read as symbolic rather than as a change, so
-     * the base climbs 5 % per cruelty step (10..30 %) and every heat step adds 5 %
-     * and 100 ms. The stored caps still clamp everything. */
+    /* The shock size. Base leaves the default 30 % cap room to climb: 5..13 % over
+     * cruelty 1..5, and every heat tier adds 5 % and 100 ms (heat stops at 5, so the
+     * escalation stays legible on the panel). The stored caps still clamp everything. */
     void shockFor(int cruelty, int heat, const DirectorConfig &cfg, uint8_t &intensity,
                   uint16_t &duration) const
     {
         const int maxI = clampInt((int)cfg.shockMaxIntensity, 0, 100);
         const int maxD = clampInt((int)cfg.shockMaxDurationMs, 50, 5000);
-        int i = (10 + 5 * (cruelty - 1)) + 5 * heat;
+        int i = (5 + 2 * (cruelty - 1)) + 5 * heat;
         if (i > maxI)
         {
             i = maxI;
@@ -424,12 +431,7 @@ private:
         int level = _goalLevel;
         if (!keepLevel)
         {
-            int rank = (int)floorf(_difficulty * (float)levelCount + roll() * 0.5f);
-            rank = clampInt(rank, 0, levelCount - 1);
-            if (roll() < 0.25f)
-            {
-                rank = clampInt(rank + ((roll() < 0.5f) ? -1 : 1), 0, levelCount - 1);
-            }
+            int rank = clampInt(_bandRank, 0, levelCount - 1);
             level = cfg.countDown ? (levelCount - rank) : (rank + 1);
         }
         if (level < 1 || level > levelCount)
@@ -444,7 +446,7 @@ private:
         }
         else
         {
-            hold += (roll() * 2.0f - 1.0f) * 0.4f;
+            hold += (roll() * 2.0f - 1.0f) * 0.3f;
         }
         hold = clampFloat(hold, kDirectorMinHoldS, holdMax);
 
@@ -454,7 +456,7 @@ private:
             slack += 3.0f;
         }
         float deadline = hold + kDirectorMinReactionS + slack;
-        float jitter = (roll() * 2.0f - 1.0f) * 0.8f;
+        float jitter = (roll() * 2.0f - 1.0f) * 0.5f;
         if (softer)
         {
             jitter = roll() * 2.0f;
@@ -540,6 +542,16 @@ private:
             _difficulty = clampFloat(_difficulty - 0.08f, 0.0f, 1.0f);
         }
 
+        /* The band holds still until there is a clear streak: three goals in a row to
+         * move one level, two misses in a row to step back one. No random band jumps. */
+        _successStreak++;
+        _faultStreak = 0;
+        if (_successStreak >= 3 && _bandRank < levelCount - 1)
+        {
+            _bandRank++;
+            _successStreak = 0;
+        }
+
         /* Whether a completed goal cools the heat is the director's call: gentle resets,
          * mid drops a step, cruel keeps it unless the goal was beaten with a big margin.
          * A little randomness keeps it from feeling robotic. */
@@ -598,13 +610,20 @@ private:
     {
         _mistakes++;
         _heat++;
-        if (_heat > 20)
+        if (_heat > 5)
         {
-            _heat = 20;
+            _heat = 5;
         }
 
         _performance *= 0.75f;
         _difficulty = clampFloat(_difficulty - 0.08f, 0.0f, 1.0f);
+        _successStreak = 0;
+        _faultStreak++;
+        if (_faultStreak >= 2 && _bandRank > 0)
+        {
+            _bandRank--;
+            _faultStreak = 0;
+        }
 
         char entry[40];
         snprintf(entry, sizeof(entry), "L%d %.1fs: miss %s", _goalLevel, (double)_goalHoldS, reason);
@@ -706,6 +725,9 @@ private:
     bool _faultPending = false;
     bool _faultPendingLeft = false;
     uint32_t _faultPendingUntilMs = 0;
+    int _bandRank = -1;
+    int _successStreak = 0;
+    int _faultStreak = 0;
     char _history[kDirectorHistoryEntries][40] = {};
     int _historyCount = 0;
     DirectorView _view;

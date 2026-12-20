@@ -2013,6 +2013,7 @@ void trainerTask(void *pvParameters)
             const trainer::SessionView &view = trainerSession.view();
             input.inZone = view.inZone;
             input.holdSecondsHeld = view.holdSecondsHeld;
+            input.currentLevel = view.level;
             for (int i = 0; i < eventCount; ++i)
             {
                 if (events[i].kind == trainer::SessionEventKind::HoldCounted)

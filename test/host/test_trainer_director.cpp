@@ -88,6 +88,41 @@ int main()
     expectTrue("deadline keeps 4 s reaction", out[0].deadlineSeconds >= out[0].holdSeconds + 4.0f);
     expectInt("director holds the goal's level", director.goalLevel(), out[0].level);
 
+    /* The first goal starts near the current depth, and the band stays steady for a hit. */
+    trainer::TrainerDirector band;
+    band.reset(0, 321);
+    trainer::DirectorInput near = input(0);
+    near.currentLevel = 3;
+    int bandN = band.tick(near, config(2), out);
+    expectInt("first goal starts at the level the depth is at", out[0].level, 3);
+    uint32_t bandNow = (uint32_t)(out[0].deadlineSeconds * 500.0f);
+    trainer::DirectorInput hit = input(bandNow);
+    hit.goalCompleted = true;
+    bandN = band.tick(hit, config(2), out);
+    expectTrue("the hit carries a goal", bandN >= 1);
+    expectInt("one hit does not jump the band", out[0].level, 3);
+
+    /* Faults are deterministic: leaving the band at cruelty 2 always warns after the grace. */
+    {
+        trainer::TrainerDirector det;
+        det.reset(0, 12);
+        det.tick(input(0), config(2), out);
+        bool warnedLeave = false;
+        for (uint32_t t = 100; t < 6000 && !warnedLeave; t += 100)
+        {
+            trainer::DirectorInput in = input(t);
+            in.inZone = t < 1000;
+            in.holdSecondsHeld = (t < 1000) ? 0.5f : 0.0f;
+            int detN = det.tick(in, config(2), out);
+            int w = findKind(out, detN, trainer::DirectorActionKind::Warning);
+            if (w >= 0 && std::strstr(out[w].text, "left band") != nullptr)
+            {
+                warnedLeave = true;
+            }
+        }
+        expectTrue("leaving the band is always charged at cruelty 2", warnedLeave);
+    }
+
     /* Cruelty 5 across many successes never breaks the floors. */
     uint32_t now = 1000;
     bool floorsHold = true;
