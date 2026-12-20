@@ -55,6 +55,19 @@
 		command({ goal_level: level });
 	}
 
+	function firstWalkLevel(): number {
+		const levels = levelNumbers();
+		return settings.level_count_down ? levels[levels.length - 1] : levels[0];
+	}
+
+	function selectMode(mode: number) {
+		saveSettings({ play_mode: mode });
+		/* Free play is Hold-only; Reps always needs a level band. */
+		if (mode === 1 && goalLevel === 0) {
+			chooseLevel(firstWalkLevel());
+		}
+	}
+
 	/* --------------------------------------------------------------- presets ---
 	 * A preset is the whole game recipe, stored on the device in two settings
 	 * fields (name + compact JSON). One tap restores settings and starting level. */
@@ -66,6 +79,9 @@
 	async function showStep(index: number) {
 		step = index;
 		savingPreset = false;
+		if (index >= 1 && playingReps && goalLevel === 0) {
+			chooseLevel(firstWalkLevel());
+		}
 		await tick();
 		stepNav?.querySelector<HTMLButtonElement>('[aria-current]')?.focus();
 	}
@@ -104,7 +120,13 @@
 		const preset = presetData(slot);
 		if (!preset) return;
 		await saveSettings(presetSettingsPatch(preset));
-		await command({ goal_level: preset.gl });
+		const goal =
+			preset.m === 1 && preset.gl === 0
+				? preset.d
+					? Math.max(1, Math.min(10, preset.lc))
+					: 1
+				: preset.gl;
+		await command({ goal_level: goal });
 		showStep(2);
 	}
 
@@ -392,7 +414,7 @@
 						mode={playingReps ? 1 : 0}
 						holdSeconds={Number(settings.hold_seconds)}
 						repsTarget={Number(settings.reps_target)}
-						onselect={(mode) => saveSettings({ play_mode: mode })}
+						onselect={selectMode}
 					/>
 				</div>
 				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => showStep(1)}>
@@ -402,16 +424,18 @@
 				<div class="fieldset">
 					<span class="label">{playingReps ? 'Reps' : 'Hold'} · Where should the game start?</span>
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-						<button
-							type="button"
-							class="choice-tile"
-							class:choice-tile-active={goalLevel === 0}
-							aria-pressed={goalLevel === 0}
-							onclick={() => chooseLevel(0)}
-						>
-							<span class="flex w-full items-center justify-between text-base font-bold">Free play{#if goalLevel === 0}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
-							<span class="text-sm opacity-70">No goal band</span>
-						</button>
+						{#if !playingReps}
+							<button
+								type="button"
+								class="choice-tile"
+								class:choice-tile-active={goalLevel === 0}
+								aria-pressed={goalLevel === 0}
+								onclick={() => chooseLevel(0)}
+							>
+								<span class="flex w-full items-center justify-between text-base font-bold">Free play{#if goalLevel === 0}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
+								<span class="text-sm opacity-70">No goal band</span>
+							</button>
+						{/if}
 						{#each levelNumbers() as level (level)}
 							<button
 								type="button"
@@ -427,6 +451,9 @@
 							</button>
 						{/each}
 					</div>
+					{#if playingReps}
+						<p class="label">Reps need a target level. Free play is available in Hold mode.</p>
+					{/if}
 				</div>
 				<div class="flex gap-3">
 					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => showStep(0)}>

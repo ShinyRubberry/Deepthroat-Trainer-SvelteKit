@@ -552,13 +552,28 @@ label.label.cursor-pointer {
 	background: var(--dtt-surface-2);
 }
 
-.trainer-theme .settings-card-head-collapsible > svg {
+.trainer-theme .settings-card-head-collapsible > .settings-card-chevron {
 	position: absolute;
 	inset-inline-end: 1.4rem;
 	top: 50%;
+	display: flex;
 	width: 1.4rem;
 	height: 1.4rem;
+	align-items: center;
+	justify-content: center;
 	transform: translateY(-50%);
+}
+
+.trainer-theme .settings-card-chevron svg {
+	width: 100%;
+	height: 100%;
+	transform: rotate(0deg);
+	transform-origin: center;
+	transition: transform 0.2s ease;
+}
+
+.trainer-theme .settings-card-head-collapsible[aria-expanded='true'] .settings-card-chevron svg {
+	transform: rotate(180deg);
 }
 
 .trainer-theme .settings-card-title {

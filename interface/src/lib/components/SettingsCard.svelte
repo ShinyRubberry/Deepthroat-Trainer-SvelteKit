@@ -49,11 +49,9 @@
 					</div>
 				{/if}
 			</span>
-			<Down
-				class="text-base-content h-auto w-7 shrink-0 transition-transform duration-300 ease-in-out {open
-					? 'rotate-180'
-					: ''}"
-			/>
+			<span class="settings-card-chevron" aria-hidden="true">
+				<Down class="text-base-content shrink-0" />
+			</span>
 		</button>
 		{#if open}
 			<div

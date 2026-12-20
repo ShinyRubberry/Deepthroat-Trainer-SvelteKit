@@ -185,6 +185,7 @@ t.clickText('Choose level');
 await t.wait(350);
 t.check('focus follows step', document.activeElement === document.querySelector('.step-row [aria-current]'));
 t.check('step 2 shows levels', t.body().includes('Where should the game start?') && t.body().includes('Level 3'));
+t.check('reps hides free play', !t.buttons().some((x) => t.norm(x.innerText).startsWith('Free play')));
 t.buttons().find((x) => t.norm(x.innerText).startsWith('Level 3')).click();
 await t.wait(500);
 reqs = await t.requests();
