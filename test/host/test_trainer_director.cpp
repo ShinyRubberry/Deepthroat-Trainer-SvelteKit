@@ -101,6 +101,8 @@ int main()
     bandN = band.tick(hit, config(2), out);
     expectTrue("the hit carries a goal", bandN >= 1);
     expectInt("one hit does not jump the band", out[0].level, 3);
+    expectInt("one hit shows one pip", band.view().successStreak, 1);
+    expectInt("no fault streak after a hit", band.view().faultStreak, 0);
 
     /* Faults are deterministic: leaving the band at cruelty 2 always warns after the grace. */
     {
@@ -114,6 +116,11 @@ int main()
             in.inZone = t < 1000;
             in.holdSecondsHeld = (t < 1000) ? 0.5f : 0.0f;
             int detN = det.tick(in, config(2), out);
+            if (t == 1500)
+            {
+                expectInt("out of band shows the return grace", det.view().graceKind, 1);
+                expectTrue("the return grace counts down", det.view().graceRemainingS > 0.0f);
+            }
             int w = findKind(out, detN, trainer::DirectorActionKind::Warning);
             if (w >= 0 && std::strstr(out[w].text, "left band") != nullptr)
             {

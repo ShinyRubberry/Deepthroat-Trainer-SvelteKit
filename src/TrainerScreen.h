@@ -46,6 +46,10 @@ struct TrainerScreen
     float aiHoldS = 0.0f;
     int aiHeat = 0;
     int aiMistakes = 0;
+    int aiSuccessStreak = 0;
+    int aiFaultStreak = 0;
+    float aiGraceS = -1.0f;
+    uint8_t aiGraceKind = 0;
     uint8_t aiNextIntensity = 0;
     uint16_t aiNextDurationMs = 0;
 

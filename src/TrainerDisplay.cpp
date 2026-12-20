@@ -599,6 +599,27 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
         _lastPeakWidth = textWidth(&FreeSans9pt7b, peak, 1);
         drawCentered(&FreeSans9pt7b, 1, CX, HEADER_CY, peak,
                      (screen.aiActive && screen.aiHeat > 0) ? COL_GOAL : COL_DIM);
+        if (screen.aiActive)
+        {
+            /* Band progress: three pips for the climb streak, two red pips once a miss
+             * streak is running. */
+            const bool faults = screen.aiFaultStreak > 0;
+            const int slots = faults ? 2 : 3;
+            const int filled = faults ? screen.aiFaultStreak : screen.aiSuccessStreak;
+            const uint16_t on = faults ? COL_WARN : COL_ZONE;
+            for (int i = 0; i < slots; i++)
+            {
+                const int16_t x = CX + 54 + i * 13;
+                if (i < filled)
+                {
+                    _gfx->fillCircle(x, HEADER_CY, 4, on);
+                }
+                else
+                {
+                    _gfx->drawCircle(x, HEADER_CY, 4, COL_DIM);
+                }
+            }
+        }
     }
 }
 
@@ -650,7 +671,15 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
     if (screen.aiActive)
     {
         const bool holding = screen.holdNeeded > 0.0f && screen.holdProgress > 0.0f && !screen.holdComplete;
-        if (holding)
+        if (screen.aiGraceKind == 1 && screen.aiGraceS >= 0.0f)
+        {
+            snprintf(buffer, sizeof(buffer), "RETURN TO GREEN %.1fS", (double)screen.aiGraceS);
+        }
+        else if (screen.aiGraceKind == 2 && screen.aiGraceS >= 0.0f)
+        {
+            snprintf(buffer, sizeof(buffer), "START HOLD IN %.1fS", (double)screen.aiGraceS);
+        }
+        else if (holding)
         {
             const float left = screen.holdNeeded * (1.0f - screen.holdProgress);
             snprintf(buffer, sizeof(buffer), "HOLD %.1fS LEFT", (double)left);
@@ -690,7 +719,7 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
         uint16_t color = COL_TEXT;
         if (screen.aiActive)
         {
-            color = COL_ZONE;
+            color = screen.aiGraceKind != 0 ? COL_WARN : COL_ZONE;
         }
         else if (screen.repMode && screen.repTarget > 0 && screen.repCount >= screen.repTarget)
         {

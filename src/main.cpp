@@ -959,6 +959,10 @@ static void buildSnapshot()
     in.aiHoldS = director.holdSeconds;
     in.aiHeat = director.heat;
     in.aiMistakes = director.mistakes;
+    in.aiSuccessStreak = director.successStreak;
+    in.aiFaultStreak = director.faultStreak;
+    in.aiGraceS = director.graceRemainingS;
+    in.aiGraceKind = director.graceKind;
     in.aiNextIntensity = director.pendingIntensity;
     in.aiNextDurationMs = director.pendingDurationMs;
 

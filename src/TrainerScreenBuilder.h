@@ -61,6 +61,10 @@ struct ScreenInputs
     float aiHoldS = 0.0f;
     int aiHeat = 0;
     int aiMistakes = 0;
+    int aiSuccessStreak = 0;
+    int aiFaultStreak = 0;
+    float aiGraceS = -1.0f;
+    uint8_t aiGraceKind = 0;
     uint8_t aiNextIntensity = 0;
     uint16_t aiNextDurationMs = 0;
 };
@@ -134,6 +138,10 @@ inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view
     screen.aiHoldS = in.aiHoldS;
     screen.aiHeat = in.aiHeat;
     screen.aiMistakes = in.aiMistakes;
+    screen.aiSuccessStreak = in.aiSuccessStreak;
+    screen.aiFaultStreak = in.aiFaultStreak;
+    screen.aiGraceS = in.aiGraceS;
+    screen.aiGraceKind = in.aiGraceKind;
     screen.aiNextIntensity = in.aiNextIntensity;
     screen.aiNextDurationMs = in.aiNextDurationMs;
     return screen;

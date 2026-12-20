@@ -82,6 +82,10 @@ struct DirectorView
     bool warning = false;          /* inside the warning window of the current deadline */
     uint8_t pendingIntensity = 0;  /* the shock a miss right now would send */
     uint16_t pendingDurationMs = 0;
+    int successStreak = 0;         /* hits towards the 3-hit band climb */
+    int faultStreak = 0;           /* misses towards the 2-miss band step back */
+    float graceRemainingS = -1.0f; /* before a fault beep, or during its 1.5 s lead */
+    uint8_t graceKind = 0;         /* 0 none, 1 return to green, 2 start hold */
     float lastMarginS = 0.0f;
     char lastOutcome[64] = "";
     char history[160] = "";
@@ -681,6 +685,10 @@ private:
         _view.holdSeconds = _hasGoal ? _goalHoldS : 0.0f;
         _view.heat = _heat;
         _view.mistakes = _mistakes;
+        _view.successStreak = _successStreak;
+        _view.faultStreak = _faultStreak;
+        _view.graceRemainingS = -1.0f;
+        _view.graceKind = 0;
         _view.warning = _faultPending;
         shockFor(_view.cruelty, _heat + 1, cfg, _view.pendingIntensity, _view.pendingDurationMs);
         if (_hasGoal)
@@ -695,6 +703,25 @@ private:
                 fminf(warningLeadSeconds(_view.cruelty), fmaxf(1.0f, _goalDeadlineS * 0.5f));
             _view.warning = _view.warning ||
                             (_view.deadlineRemainingS > 0.0f && _view.deadlineRemainingS <= threshold);
+
+            if (_faultPending)
+            {
+                _view.graceKind = _faultPendingLeft ? 1 : 2;
+                _view.graceRemainingS =
+                    fmaxf(0.0f, (float)(int32_t)(_faultPendingUntilMs - nowMs) / 1000.0f);
+            }
+            else if (_everInZone && _outTracking && !_leftEvaluated && _view.cruelty >= 2)
+            {
+                _view.graceKind = 1;
+                _view.graceRemainingS = fmaxf(
+                    0.0f, kDirectorLeaveGraceS - (float)(nowMs - _outStartMs) / 1000.0f);
+            }
+            else if (!_everInZone && _idleTracking && !_idleEvaluated && _view.cruelty >= 4)
+            {
+                _view.graceKind = 2;
+                _view.graceRemainingS = fmaxf(
+                    0.0f, kDirectorIdleGraceS - (float)(nowMs - _idleStartMs) / 1000.0f);
+            }
         }
         else
         {
