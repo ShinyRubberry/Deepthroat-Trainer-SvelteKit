@@ -560,14 +560,28 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
     char peak[32];
     if (screen.aiActive)
     {
-        if (screen.aiHeat > 0)
+        const char *mood = "CALM";
+        if (screen.aiHeat == 1)
         {
-            snprintf(peak, sizeof(peak), "AI L%d  HEAT %d", screen.goalLevel, screen.aiHeat);
+            mood = "ANNOYED";
         }
-        else
+        else if (screen.aiHeat == 2)
         {
-            snprintf(peak, sizeof(peak), "AI L%d", screen.goalLevel);
+            mood = "STERN";
         }
+        else if (screen.aiHeat == 3)
+        {
+            mood = "ANGRY";
+        }
+        else if (screen.aiHeat == 4)
+        {
+            mood = "CRUEL";
+        }
+        else if (screen.aiHeat >= 5)
+        {
+            mood = "FURIOUS";
+        }
+        snprintf(peak, sizeof(peak), "MOOD: %s", mood);
     }
     else if (screen.unit == 0)
     {
@@ -635,8 +649,16 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
     char buffer[40];
     if (screen.aiActive)
     {
-        snprintf(buffer, sizeof(buffer), "HOLD %d-%dMM  %.1fS", (int)lroundf(screen.goalMm),
-                 (int)lroundf(screen.goalLimitMm), (double)screen.aiHoldS);
+        const bool holding = screen.holdNeeded > 0.0f && screen.holdProgress > 0.0f && !screen.holdComplete;
+        if (holding)
+        {
+            const float left = screen.holdNeeded * (1.0f - screen.holdProgress);
+            snprintf(buffer, sizeof(buffer), "HOLD %.1fS LEFT", (double)left);
+        }
+        else
+        {
+            snprintf(buffer, sizeof(buffer), "HOLD IN ZONE  %.1fS", (double)screen.aiHoldS);
+        }
     }
     else if (screen.repMode)
     {
@@ -666,7 +688,11 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
     if (_lastLevelLine != buffer)
     {
         uint16_t color = COL_TEXT;
-        if (screen.repMode && screen.repTarget > 0 && screen.repCount >= screen.repTarget)
+        if (screen.aiActive)
+        {
+            color = COL_ZONE;
+        }
+        else if (screen.repMode && screen.repTarget > 0 && screen.repCount >= screen.repTarget)
         {
             color = COL_DONE; /* the set is done */
         }
@@ -730,20 +756,10 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
     }
     else if (screen.aiActive)
     {
-        const bool holding = screen.holdNeeded > 0.0f && screen.holdProgress > 0.0f && !screen.holdComplete;
-        const bool warn = screen.aiWarning;
-        if (holding)
+        if (screen.aiDeadlineS >= 0.0f)
         {
-            const float left = screen.holdNeeded * (1.0f - screen.holdProgress);
-            snprintf(buffer, sizeof(buffer), "%sHOLD %.1fS LEFT  SHOCK %u%% %uMS",
-                     warn ? "WARN  " : "", (double)left, (unsigned)screen.aiNextIntensity,
-                     (unsigned)screen.aiNextDurationMs);
-        }
-        else if (screen.aiDeadlineS >= 0.0f)
-        {
-            snprintf(buffer, sizeof(buffer), "%sDEPTH %dMM  SHOCK %u%% %uMS", warn ? "WARN  " : "",
-                     (int)lroundf(screen.depthMm), (unsigned)screen.aiNextIntensity,
-                     (unsigned)screen.aiNextDurationMs);
+            snprintf(buffer, sizeof(buffer), "MISS = SHOCK %u%% %uMS",
+                     (unsigned)screen.aiNextIntensity, (unsigned)screen.aiNextDurationMs);
         }
         else
         {
@@ -780,9 +796,11 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
     if (_lastSessionLine != buffer)
     {
         uint16_t color = COL_DIM;
+        const GFXfont *font = &FreeSans9pt7b;
         if (screen.aiActive)
         {
             color = screen.aiWarning ? COL_WARN : COL_GOAL;
+            font = &FreeSansBold12pt7b;
         }
         else if (screen.repBreakS > 0)
         {
@@ -792,11 +810,11 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
         {
             color = COL_ZONE;
         }
-        const int16_t halfHeight = (int16_t)pgm_read_byte(&FreeSans9pt7b.yAdvance) / 2 + 3;
+        const int16_t halfHeight = (int16_t)pgm_read_byte(&font->yAdvance) / 2 + 3;
         eraseBox(CX, SESSION_CY, _lastSessionWidth / 2 + 6, halfHeight);
         _lastSessionLine = buffer;
-        _lastSessionWidth = textWidth(&FreeSans9pt7b, buffer, 1);
-        drawCentered(&FreeSans9pt7b, 1, CX, SESSION_CY, buffer, color);
+        _lastSessionWidth = textWidth(font, buffer, 1);
+        drawCentered(font, 1, CX, SESSION_CY, buffer, color);
     }
 }
 
@@ -1510,7 +1528,7 @@ void TrainerDisplay::renderLocked(const TrainerScreen &screen)
     if (screen.aiActive && goalGauge > 0.0f && limitGauge > goalGauge)
     {
         fillArcRadii(_gfx, CX, CY, 220, 212, GAUGE_START + GAUGE_SWEEP * goalGauge,
-                     GAUGE_START + GAUGE_SWEEP * limitGauge, COL_GOAL);
+                     GAUGE_START + GAUGE_SWEEP * limitGauge, COL_ZONE);
     }
     drawReadout(screen);
     drawUnit(screen);

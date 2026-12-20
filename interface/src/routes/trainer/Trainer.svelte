@@ -168,6 +168,15 @@
 		trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1)
 	);
 
+	function aiMood(heat: number) {
+		if (heat <= 0) return 'calm';
+		if (heat === 1) return 'annoyed';
+		if (heat === 2) return 'stern';
+		if (heat === 3) return 'angry';
+		if (heat === 4) return 'cruel';
+		return 'furious';
+	}
+
 	function formatSeconds(value: number) {
 		const total = Math.max(0, Math.round(value));
 		const minutes = Math.floor(total / 60);
@@ -590,8 +599,8 @@
 					</div>
 					<div class="opacity-80" class:text-warning={trainerState.ai_warning}>
 						{trainerState.ai_warning ? 'warning · ' : ''}miss = shock
-						{trainerState.ai_pending_intensity}% {trainerState.ai_pending_duration_ms} ms · heat
-						{trainerState.ai_heat} · mistakes {trainerState.ai_mistakes}
+						{trainerState.ai_pending_intensity}% {trainerState.ai_pending_duration_ms} ms · AI is
+						{aiMood(trainerState.ai_heat)} · mistakes {trainerState.ai_mistakes}
 					</div>
 					{#if trainerState.ai_last_outcome}
 						<div class="opacity-80">last: {trainerState.ai_last_outcome}</div>
