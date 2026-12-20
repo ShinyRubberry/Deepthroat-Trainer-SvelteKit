@@ -11,7 +11,7 @@
 	let { mode, holdSeconds, repsTarget, onselect }: Props = $props();
 </script>
 
-<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 	<button
 		type="button"
 		class="choice-tile"
@@ -52,5 +52,28 @@
 			</span>
 		</span>
 		<span class="text-sm opacity-80">Hold for {holdSeconds.toFixed(1)} s, then release. {repsTarget > 0 ? repsTarget + ' reps per set.' : 'No set limit.'}</span>
+	</button>
+
+	<button
+		type="button"
+		class="choice-tile"
+		class:choice-tile-active={mode === 2}
+		aria-pressed={mode === 2}
+		onclick={() => onselect(2)}
+	>
+		<span class="flex w-full items-center justify-between gap-2">
+			<span class="text-lg font-bold">AI director</span>
+			<span
+				class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border {mode === 2
+					? 'border-primary bg-primary text-primary-content'
+					: 'border-base-300'}"
+				aria-hidden="true"
+			>
+				{#if mode === 2}<Check class="h-4 w-4" />{/if}
+			</span>
+		</span>
+		<span class="text-sm opacity-80"
+			>Sets the level, hold time, deadline and consequences. Adapts as you go.</span
+		>
 	</button>
 </div>

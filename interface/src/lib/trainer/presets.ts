@@ -8,7 +8,7 @@ import type { TrainerSettings, TrainerState } from './types.generated';
 
 export type GamePreset = {
 	v: 1;
-	m: number; /* play_mode: 0 hold, 1 reps */
+	m: number; /* play_mode: 0 hold, 1 reps, 2 AI director */
 	h: number; /* hold_seconds */
 	a: boolean; /* auto_advance */
 	d: boolean; /* level_count_down */
@@ -41,7 +41,7 @@ export function buildPreset(settings: TrainerSettings, state: TrainerState): Gam
 	}
 	return {
 		v: 1,
-		m: Number(settings.play_mode) === 1 ? 1 : 0,
+		m: Number(settings.play_mode) === 1 ? 1 : Number(settings.play_mode) === 2 ? 2 : 0,
 		h: Number(settings.hold_seconds),
 		a: !!settings.auto_advance,
 		d: !!settings.level_count_down,
@@ -83,7 +83,7 @@ export function decodePreset(raw: string): GamePreset | null {
 			.slice(0, 16);
 		return {
 			v: 1,
-			m: Number(parsed.m) === 1 ? 1 : 0,
+			m: Number(parsed.m) === 1 ? 1 : Number(parsed.m) === 2 ? 2 : 0,
 			h: Number(parsed.h) || 3,
 			a: !!parsed.a,
 			d: !!parsed.d,
@@ -129,11 +129,13 @@ export function presetSettingsPatch(preset: GamePreset): Partial<TrainerSettings
 }
 
 export function presetSummary(preset: GamePreset): string {
-	const mode = preset.m === 1 ? 'Reps' : 'Hold';
-	const level = preset.gl > 0 ? `Level ${preset.gl}` : 'Free play';
+	const mode = preset.m === 2 ? 'AI director' : preset.m === 1 ? 'Reps' : 'Hold';
+	const level = preset.m === 2 ? 'auto level' : preset.gl > 0 ? `Level ${preset.gl}` : 'Free play';
 	const detail =
-		preset.m === 1
-			? `${preset.rt === 0 ? 'count up' : preset.rt + ' reps'} · rest ${preset.bs === 0 ? 'off' : preset.bs + ' s'}`
-			: `hold ${preset.h.toFixed(1)} s`;
-	return `${mode} · ${level} · ${detail}${preset.a ? ' · climbs' : ''}`;
+		preset.m === 2
+			? 'AI goals and deadlines'
+			: preset.m === 1
+				? `${preset.rt === 0 ? 'count up' : preset.rt + ' reps'} · rest ${preset.bs === 0 ? 'off' : preset.bs + ' s'}`
+				: `hold ${preset.h.toFixed(1)} s`;
+	return `${mode} · ${level} · ${detail}${preset.a && preset.m !== 2 ? ' · climbs' : ''}`;
 }

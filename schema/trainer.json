@@ -192,6 +192,50 @@
       "type": "number",
       "default": 0
     },
+    "ai_active": {
+      "type": "boolean",
+      "default": false
+    },
+    "ai_hold_s": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_deadline_s": {
+      "type": "number",
+      "default": -1
+    },
+    "ai_cruelty": {
+      "type": "number",
+      "default": 2
+    },
+    "ai_heat": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_mistakes": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_warning": {
+      "type": "boolean",
+      "default": false
+    },
+    "ai_pending_intensity": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_pending_duration_ms": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_last_outcome": {
+      "type": "string",
+      "default": ""
+    },
+    "ai_history": {
+      "type": "string",
+      "default": ""
+    },
     "last_session_peak_mm": {
       "type": "number",
       "default": 0
@@ -463,6 +507,14 @@
     "praise": {
       "type": "string",
       "default": "GOOD THING"
+    },
+    "ai_cruelty": {
+      "type": "number",
+      "default": 2
+    },
+    "ai_hold_max_s": {
+      "type": "number",
+      "default": 8
     },
     "filter_tau_s": {
       "type": "number",

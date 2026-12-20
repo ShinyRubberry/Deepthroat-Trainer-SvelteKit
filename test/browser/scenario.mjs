@@ -572,6 +572,30 @@ return t.report();
 	);
 
 	ev(
+		'pair second channel on board remote',
+		`
+t.clickText('Add remote');
+await t.wait(300);
+t.clickText('Create board remote');
+await t.wait(700);
+t.check('new board remote offers pairing', t.buttons().filter((x) => t.norm(x.innerText) === 'Pairing signal').length === 1);
+const testButtons = t.buttons().filter((x) => t.norm(x.innerText) === 'Test sound');
+testButtons[1].click();
+await t.wait(700);
+t.check('first channel on board remote verified', t.norm(document.querySelectorAll('.badge')[1]?.innerText) === 'verified', document.querySelectorAll('.badge')[1]?.innerText);
+t.clickText('Add channel');
+await t.wait(700);
+const pairButtons = t.buttons().filter((x) => t.norm(x.innerText) === 'Pairing signal');
+t.check('unverified second channel still offers pairing', pairButtons.length === 1, String(pairButtons.length));
+pairButtons[0].click();
+await t.wait(650);
+const pairReq = await t.last('/rest/shock/pair', 'POST');
+t.check('pairing signal sent for second channel', pairReq?.body === '{"collar":3}' && pairReq?.status === 200, pairReq?.body);
+return t.report();
+`
+	);
+
+	ev(
 		'panic button',
 		`
 t.clickText('DISABLE ALL SHOCKS');

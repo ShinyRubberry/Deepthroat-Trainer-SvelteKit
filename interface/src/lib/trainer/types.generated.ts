@@ -49,6 +49,17 @@ export interface TrainerState {
 	rep_target: number;
 	rep_armed: boolean;
 	reps_left: number;
+	ai_active: boolean;
+	ai_hold_s: number;
+	ai_deadline_s: number;
+	ai_cruelty: number;
+	ai_heat: number;
+	ai_mistakes: number;
+	ai_warning: boolean;
+	ai_pending_intensity: number;
+	ai_pending_duration_ms: number;
+	ai_last_outcome: string;
+	ai_history: string;
 	last_session_peak_mm: number;
 	last_session_avg_mm: number;
 	last_session_seconds: number;
@@ -122,6 +133,8 @@ export interface TrainerSettings {
 	play_mode: number;
 	reps_target: number;
 	praise: string;
+	ai_cruelty: number;
+	ai_hold_max_s: number;
 	filter_tau_s: number;
 	session_stop_s: number;
 	units: number;
@@ -306,6 +319,17 @@ export const trainerStateDefaults: TrainerState = {
 	rep_target: 0,
 	rep_armed: true,
 	reps_left: 0,
+	ai_active: false,
+	ai_hold_s: 0,
+	ai_deadline_s: -1,
+	ai_cruelty: 2,
+	ai_heat: 0,
+	ai_mistakes: 0,
+	ai_warning: false,
+	ai_pending_intensity: 0,
+	ai_pending_duration_ms: 0,
+	ai_last_outcome: '',
+	ai_history: '',
 	last_session_peak_mm: 0,
 	last_session_avg_mm: 0,
 	last_session_seconds: 0,
@@ -365,6 +389,8 @@ export const trainerSettingsDefaults: TrainerSettings = {
 	play_mode: 0,
 	reps_target: 0,
 	praise: 'GOOD THING',
+	ai_cruelty: 2,
+	ai_hold_max_s: 8,
 	filter_tau_s: 0.2,
 	session_stop_s: 8,
 	units: 0,

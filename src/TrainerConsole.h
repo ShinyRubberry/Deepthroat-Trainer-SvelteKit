@@ -164,7 +164,7 @@ inline void trainerConsole(TrainerDisplay &display, const TrainerConsoleState &s
             }
             else
             {
-                Serial.println("ERR usage: p <0|1>, 0 = hold, 1 = reps");
+                Serial.println("ERR usage: p <0|1|2>, 0 = hold, 1 = reps, 2 = AI director");
             }
         }
         else if (line[0] == 'd')

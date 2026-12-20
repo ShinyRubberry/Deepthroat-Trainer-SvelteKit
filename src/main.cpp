@@ -42,6 +42,7 @@
 #include "TrainerParty.h"
 #include "TrainerSensor.h"
 #include "TrainerShock.h"
+#include "TrainerDirector.h"
 #include "TrainerSession.h"
 #include "TrainerCalibration.h"
 #include "TrainerCommands.h"
@@ -93,6 +94,7 @@ TrainerSensor sensor;
 
 static trainer::EmaFilter depthFilter;
 static trainer::TrainerSession trainerSession;
+static trainer::TrainerDirector trainerDirector;
 
 /* Cached copy of the settings, refreshed by the settings update handler.
  *
@@ -131,6 +133,27 @@ static trainer::TrainingConfig buildTrainingConfig()
     config.autoAdvance = cfg().auto_advance;
     config.levelCountDown = cfg().level_count_down;
     config.sessionStopSeconds = cfg().session_stop_s;
+    if (config.playMode == trainer::kPlayModeAI)
+    {
+        /* The director owns progression and the hold duration in AI mode. */
+        config.autoAdvance = false;
+        if (trainerDirector.hasGoal())
+        {
+            config.holdSeconds = trainerDirector.holdSeconds();
+        }
+    }
+    return config;
+}
+
+static trainer::DirectorConfig buildDirectorConfig()
+{
+    trainer::DirectorConfig config;
+    config.cruelty = cfg().ai_cruelty;
+    config.holdMaxS = cfg().ai_hold_max_s;
+    config.levelCount = trainer::levelCountInUse(cfg().level_count);
+    config.countDown = cfg().level_count_down;
+    config.shockMaxIntensity = cfg().shock_max_intensity;
+    config.shockMaxDurationMs = cfg().shock_max_duration_ms;
     return config;
 }
 
@@ -695,6 +718,20 @@ static void startSessionNow()
     lastValidSampleMs = millis();
     lastActivityMs = millis();
 
+    if (cfg().play_mode == trainer::kPlayModeAI)
+    {
+        trainerDirector.reset(millis());
+        trainer::Command clear;
+        clear.kind = trainer::CommandKind::DirectorGoal;
+        clear.value = 0; /* the director picks the first goal on the first usable sample */
+        clear.nowMs = millis();
+        trainerSession.apply(clear, buildTrainingConfig());
+    }
+    else
+    {
+        trainerDirector.stop();
+    }
+
     trainer::Command command;
     command.kind = trainer::CommandKind::Start;
     command.nowMs = millis();
@@ -708,6 +745,7 @@ static void stopSessionNow()
         return;
     }
 
+    trainerDirector.stop();
     trainer::Command command;
     command.kind = trainer::CommandKind::Stop;
     command.nowMs = millis();
@@ -914,6 +952,20 @@ static void buildSnapshot()
         snprintf(fxText, sizeof(fxText), "%s", state.fxText); });
     in.fxText = fxText;
 
+    const trainer::DirectorView &director = trainerDirector.view();
+    in.aiActive = director.active && view.active;
+    in.aiWarning = director.warning;
+    in.aiDeadlineS = director.deadlineRemainingS;
+    in.aiHoldS = director.holdSeconds;
+    in.aiHeat = director.heat;
+    in.aiMistakes = director.mistakes;
+    in.aiSuccessStreak = director.successStreak;
+    in.aiFaultStreak = director.faultStreak;
+    in.aiGraceS = director.graceRemainingS;
+    in.aiGraceKind = director.graceKind;
+    in.aiNextIntensity = director.pendingIntensity;
+    in.aiNextDurationMs = director.pendingDurationMs;
+
     const TrainerScreen screen = trainer::buildScreen(in, view);
     portENTER_CRITICAL(&snapshotMux);
     screenSnapshot = screen;
@@ -981,6 +1033,7 @@ static void handleSessionEvents(const trainer::SessionEvent *events, int count)
 
         case trainer::SessionEventKind::Ended:
         {
+            trainerDirector.stop();
             const time_t now = time(nullptr);
             lastSessionAtEpoch = (now > 1600000000) ? (uint32_t)now : 0;
             setNotice(event.text);
@@ -991,6 +1044,127 @@ static void handleSessionEvents(const trainer::SessionEvent *events, int count)
 
         case trainer::SessionEventKind::Notice:
             setNotice(event.text);
+            break;
+        }
+    }
+}
+
+/* --------------------------------------------------------- AI director ---- */
+
+/* Collect the verified collars assigned a role in the current game setup. role 1 is
+ * Pain, 2 is Pleasure; a Both collar (3) answers either. Same rule the Shock output
+ * HTTP door uses, so AI consequences go to exactly the collars the player assigned
+ * in Play. */
+static size_t collectRoleTargets(uint8_t wantedRole, shock::Target *targets)
+{
+    const TrainerSettings &settings = cfg();
+    size_t count = 0;
+    for (int i = 0; i < settings.shock_collar_count && count < shock::kMaxTargets; ++i)
+    {
+        if (!settings.shock_collar_verified[i])
+        {
+            continue;
+        }
+        const uint32_t roleKey = ((uint32_t)settings.shock_collar_remote_id[i] << 2) |
+                                 (uint32_t)settings.shock_collar_channel[i];
+        uint8_t role = 0;
+        for (int r = 0; r < settings.game_shock_role_count; ++r)
+        {
+            if (settings.game_shock_role_key[r] == roleKey)
+            {
+                role = settings.game_shock_role_role[r];
+                break;
+            }
+        }
+        if (role != wantedRole && role != 3)
+        {
+            continue;
+        }
+        targets[count].id = settings.shock_collar_remote_id[i];
+        targets[count].channel = settings.shock_collar_channel[i];
+        ++count;
+    }
+    return count;
+}
+
+static int fireShockRole(uint8_t role, shock::Cmd cmd, uint8_t intensity, uint16_t durationMs, String &why)
+{
+    shock::Target targets[shock::kMaxTargets];
+    const size_t count = collectRoleTargets(role, targets);
+    if (count == 0)
+    {
+        why = "no verified collar with that role";
+        return 400;
+    }
+    return trainerShock.fire(targets, count, cmd, intensity, durationMs, why);
+}
+
+/* The director's actions, turned into the same edges the rest of the trainer uses:
+ * a fresh session goal, a notice, a shock or reward over the 433 MHz output. The
+ * radio never turns itself on here: when the output is off or refuses, the action
+ * still happened in the goal/history and the notice says the radio was skipped. */
+static void handleDirectorActions(const trainer::DirectorAction *actions, int count, uint32_t nowMs)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        const trainer::DirectorAction &action = actions[i];
+        switch (action.kind)
+        {
+        case trainer::DirectorActionKind::Goal:
+        {
+            trainer::Command goal;
+            goal.kind = trainer::CommandKind::DirectorGoal;
+            goal.value = action.level;
+            goal.nowMs = nowMs;
+            trainerSession.apply(goal, buildTrainingConfig());
+            break;
+        }
+
+        case trainer::DirectorActionKind::Warning:
+        {
+            /* Every warning beeps the Pain/Both collars before the shock can arrive. */
+            String why;
+            const int status = fireShockRole(1, shock::Cmd::Sound, 0, 300, why);
+            char text[128];
+            if (status == 0)
+            {
+                snprintf(text, sizeof(text), "%s", action.text);
+            }
+            else
+            {
+                snprintf(text, sizeof(text), "%s (beep skipped: %s)", action.text, why.c_str());
+            }
+            setNotice(text);
+            Serial.printf("[ai] %s\n", text);
+            break;
+        }
+
+        case trainer::DirectorActionKind::Shock:
+        case trainer::DirectorActionKind::Reward:
+        {
+            const bool reward = action.kind == trainer::DirectorActionKind::Reward;
+            const shock::Cmd cmd = reward ? shock::Cmd::Vibrate : shock::Cmd::Shock;
+            const uint8_t role = reward ? 2 : 1; /* Pleasure or Pain collar role */
+            String why;
+            const int status = fireShockRole(role, cmd, action.intensity, action.durationMs, why);
+            /* No full-panel "tap to start again" effect in AI mode: the run continues on
+             * its own and the notice banner plus the collar reward are the feedback. */
+            char text[128];
+            if (status == 0)
+            {
+                snprintf(text, sizeof(text), "%s", action.text);
+            }
+            else
+            {
+                snprintf(text, sizeof(text), "%s - %s skipped: %s", action.text,
+                         reward ? "vibrate" : "shock", why.c_str());
+            }
+            setNotice(text);
+            Serial.printf("[ai] %s\n", text);
+            break;
+        }
+
+        case trainer::DirectorActionKind::None:
             break;
         }
     }
@@ -1118,6 +1292,18 @@ static void publishState()
         if (state.repCount != view.repCount) { state.repCount = view.repCount; changed = true; }
         if (state.repArmed != view.repArmed) { state.repArmed = view.repArmed; changed = true; }
         if (state.repBreakS != view.breakS) { state.repBreakS = view.breakS; changed = true; }
+        const trainer::DirectorView &director = trainerDirector.view();
+        if (state.aiActive != director.active) { state.aiActive = director.active; changed = true; }
+        if (fabsf(state.aiHoldS - director.holdSeconds) >= 0.05f) { state.aiHoldS = director.holdSeconds; changed = true; }
+        if (fabsf(state.aiDeadlineS - director.deadlineRemainingS) >= 0.05f || (director.deadlineRemainingS < 0.0f) != (state.aiDeadlineS < 0.0f)) { state.aiDeadlineS = director.deadlineRemainingS; changed = true; }
+        if (state.aiCruelty != (int)cfg().ai_cruelty) { state.aiCruelty = (int)cfg().ai_cruelty; changed = true; }
+        if (state.aiHeat != director.heat) { state.aiHeat = director.heat; changed = true; }
+        if (state.aiMistakes != director.mistakes) { state.aiMistakes = director.mistakes; changed = true; }
+        if (state.aiWarning != director.warning) { state.aiWarning = director.warning; changed = true; }
+        if (state.aiPendingIntensity != director.pendingIntensity) { state.aiPendingIntensity = director.pendingIntensity; changed = true; }
+        if (state.aiPendingDurationMs != director.pendingDurationMs) { state.aiPendingDurationMs = director.pendingDurationMs; changed = true; }
+        if (strcmp(state.aiLastOutcome, director.lastOutcome) != 0) { snprintf(state.aiLastOutcome, sizeof(state.aiLastOutcome), "%s", director.lastOutcome); changed = true; }
+        if (strcmp(state.aiHistory, director.history) != 0) { snprintf(state.aiHistory, sizeof(state.aiHistory), "%s", director.history); changed = true; }
         if (fabsf(state.lastSessionPeakMm - summary.peakMm) >= 0.5f) { state.lastSessionPeakMm = summary.peakMm; changed = true; }
         if (fabsf(state.lastSessionAvgMm - summary.averageMm()) >= 0.5f) { state.lastSessionAvgMm = summary.averageMm(); changed = true; }
         if (fabsf(state.lastSessionSeconds - summary.elapsedSeconds) >= 0.2f) { state.lastSessionSeconds = summary.elapsedSeconds; changed = true; }
@@ -1823,6 +2009,31 @@ void trainerTask(void *pvParameters)
         const int eventCount = trainerSession.tick(sample, buildTrainingConfig(), events);
         handleSessionEvents(events, eventCount);
 
+        if (trainerSession.active() && cfg().play_mode == trainer::kPlayModeAI)
+        {
+            trainer::DirectorInput input;
+            input.nowMs = sampleNowMs;
+            input.sampleValid = validSample;
+            const trainer::SessionView &view = trainerSession.view();
+            input.inZone = view.inZone;
+            input.holdSecondsHeld = view.holdSecondsHeld;
+            input.currentLevel = view.level;
+            for (int i = 0; i < eventCount; ++i)
+            {
+                if (events[i].kind == trainer::SessionEventKind::HoldCounted)
+                {
+                    input.goalCompleted = true;
+                }
+            }
+            trainer::DirectorAction actions[trainer::kDirectorMaxActions];
+            const int actionCount = trainerDirector.tick(input, buildDirectorConfig(), actions);
+            handleDirectorActions(actions, actionCount, sampleNowMs);
+        }
+        else
+        {
+            trainerDirector.stop();
+        }
+
         if (newSample)
         {
             const trainer::SessionView &view = trainerSession.view();
@@ -2218,14 +2429,13 @@ void setup()
             {
                 return request->reply(409, "application/json", "{\"error\":\"this remote was copied; pairing is not available\"}");
             }
-            const uint16_t remoteId = settings.shock_collar_remote_id[collarIndex - 1];
-            for (int i = 0; i < settings.shock_collar_count; ++i)
+            /* Other channels on the same board remote may already be verified; pairing is
+             * per collar, so only the collar being paired must still be unverified. */
+            if (settings.shock_collar_verified[collarIndex - 1])
             {
-                if (settings.shock_collar_remote_id[i] == remoteId && settings.shock_collar_verified[i])
-                {
-                    return request->reply(409, "application/json", "{\"error\":\"this remote is already paired\"}");
-                }
+                return request->reply(409, "application/json", "{\"error\":\"this collar is already verified\"}");
             }
+            const uint16_t remoteId = settings.shock_collar_remote_id[collarIndex - 1];
             shock::Target target;
             target.id = remoteId;
             target.channel = settings.shock_collar_channel[collarIndex - 1];

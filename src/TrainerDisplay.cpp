@@ -433,6 +433,23 @@ void TrainerDisplay::drawGauge(float gauge, bool inZone)
     _drawnGauge = target;
 }
 
+/* Outer arc of the ring for the AI goal band: a thick coloured bracket between the
+ * band's low and high edges, so "where to hold" is read off the ring at a glance. */
+static void fillArcRadii(Arduino_GFX *gfx, int16_t cx, int16_t cy, int16_t rOut, int16_t rIn,
+                         float start, float end, uint16_t color)
+{
+    const float kMaxSpan = 170.0f;
+    while (end - start > kMaxSpan)
+    {
+        gfx->fillArc(cx, cy, rOut, rIn, start, start + kMaxSpan, color);
+        start += kMaxSpan - 0.1f;
+    }
+    if (end - start > 0.05f)
+    {
+        gfx->fillArc(cx, cy, rOut, rIn, start, end, color);
+    }
+}
+
 void TrainerDisplay::drawTicks(float goalGauge, float limitGauge, float peakGauge)
 {
     const bool goalValid = goalGauge > 0.0f && goalGauge <= 1.0f;
@@ -491,7 +508,20 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
     char buffer[24];
     const float value = (screen.unit == 1) ? (screen.depthMm / 10.0f)
                                            : ((screen.unit == 2) ? (screen.depthMm / 25.4f) : screen.depthMm);
-    if (screen.repBreakS > 0)
+    if (screen.aiActive)
+    {
+        /* In AI mode the big number is always the deadline, never something else that
+         * silently changes meaning between samples. */
+        if (screen.aiDeadlineS >= 0.0f)
+        {
+            snprintf(buffer, sizeof(buffer), "%d", (int)ceilf(screen.aiDeadlineS));
+        }
+        else
+        {
+            snprintf(buffer, sizeof(buffer), "--");
+        }
+    }
+    else if (screen.repBreakS > 0)
     {
         /* Counting down where the depth number normally sits. During a rest the thing being
          * watched is the clock, and the depth is not moving anyway - so the big number changes
@@ -523,11 +553,37 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
         eraseBox(CX, READOUT_CY, _lastReadoutWidth / 2 + 6, halfHeight);
         _lastReadout = buffer;
         _lastReadoutWidth = textWidth(&FreeSansBold24pt7b, buffer, READOUT_SCALE);
-        drawCentered(&FreeSansBold24pt7b, READOUT_SCALE, CX, READOUT_CY, buffer, COL_TEXT);
+        const uint16_t readoutColor = (screen.aiActive && screen.aiWarning) ? COL_WARN : COL_TEXT;
+        drawCentered(&FreeSansBold24pt7b, READOUT_SCALE, CX, READOUT_CY, buffer, readoutColor);
     }
 
-    char peak[24];
-    if (screen.unit == 0)
+    char peak[32];
+    if (screen.aiActive)
+    {
+        const char *mood = "CALM";
+        if (screen.aiHeat == 1)
+        {
+            mood = "ANNOYED";
+        }
+        else if (screen.aiHeat == 2)
+        {
+            mood = "STERN";
+        }
+        else if (screen.aiHeat == 3)
+        {
+            mood = "ANGRY";
+        }
+        else if (screen.aiHeat == 4)
+        {
+            mood = "CRUEL";
+        }
+        else if (screen.aiHeat >= 5)
+        {
+            mood = "FURIOUS";
+        }
+        snprintf(peak, sizeof(peak), "MOOD: %s", mood);
+    }
+    else if (screen.unit == 0)
     {
         snprintf(peak, sizeof(peak), "PEAK %d", (int)lroundf(screen.peakMm));
     }
@@ -541,7 +597,29 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
         eraseBox(CX, HEADER_CY, _lastPeakWidth / 2 + 6, halfHeight);
         _lastPeakLine = peak;
         _lastPeakWidth = textWidth(&FreeSans9pt7b, peak, 1);
-        drawCentered(&FreeSans9pt7b, 1, CX, HEADER_CY, peak, COL_DIM);
+        drawCentered(&FreeSans9pt7b, 1, CX, HEADER_CY, peak,
+                     (screen.aiActive && screen.aiHeat > 0) ? COL_GOAL : COL_DIM);
+        if (screen.aiActive)
+        {
+            /* Band progress: three pips for the climb streak, two red pips once a miss
+             * streak is running. */
+            const bool faults = screen.aiFaultStreak > 0;
+            const int slots = faults ? 2 : 3;
+            const int filled = faults ? screen.aiFaultStreak : screen.aiSuccessStreak;
+            const uint16_t on = faults ? COL_WARN : COL_ZONE;
+            for (int i = 0; i < slots; i++)
+            {
+                const int16_t x = CX + 54 + i * 13;
+                if (i < filled)
+                {
+                    _gfx->fillCircle(x, HEADER_CY, 4, on);
+                }
+                else
+                {
+                    _gfx->drawCircle(x, HEADER_CY, 4, COL_DIM);
+                }
+            }
+        }
     }
 }
 
@@ -553,7 +631,12 @@ void TrainerDisplay::drawUnit(const TrainerScreen &screen)
     char breakText[16];
     const char *text;
     uint16_t ink = COL_DIM;
-    if (screen.repBreakS > 0)
+    if (screen.aiActive)
+    {
+        text = "TIME LEFT";
+        ink = screen.aiWarning ? COL_WARN : COL_DIM;
+    }
+    else if (screen.repBreakS > 0)
     {
         snprintf(breakText, sizeof(breakText), "BREAK %u", (unsigned)screen.repBreakS);
         text = breakText;
@@ -585,7 +668,28 @@ void TrainerDisplay::drawUnit(const TrainerScreen &screen)
 void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
 {
     char buffer[40];
-    if (screen.repMode)
+    if (screen.aiActive)
+    {
+        const bool holding = screen.holdNeeded > 0.0f && screen.holdProgress > 0.0f && !screen.holdComplete;
+        if (screen.aiGraceKind == 1 && screen.aiGraceS >= 0.0f)
+        {
+            snprintf(buffer, sizeof(buffer), "RETURN TO GREEN %.1fS", (double)screen.aiGraceS);
+        }
+        else if (screen.aiGraceKind == 2 && screen.aiGraceS >= 0.0f)
+        {
+            snprintf(buffer, sizeof(buffer), "START HOLD IN %.1fS", (double)screen.aiGraceS);
+        }
+        else if (holding)
+        {
+            const float left = screen.holdNeeded * (1.0f - screen.holdProgress);
+            snprintf(buffer, sizeof(buffer), "HOLD %.1fS LEFT", (double)left);
+        }
+        else
+        {
+            snprintf(buffer, sizeof(buffer), "HOLD IN ZONE  %.1fS", (double)screen.aiHoldS);
+        }
+    }
+    else if (screen.repMode)
     {
         /* Rep mode: the count takes the line, because the count is the game. The level goes
          * on the line as well, or a climb through the levels after each set would be
@@ -613,7 +717,11 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
     if (_lastLevelLine != buffer)
     {
         uint16_t color = COL_TEXT;
-        if (screen.repMode && screen.repTarget > 0 && screen.repCount >= screen.repTarget)
+        if (screen.aiActive)
+        {
+            color = screen.aiGraceKind != 0 ? COL_WARN : COL_ZONE;
+        }
+        else if (screen.repMode && screen.repTarget > 0 && screen.repCount >= screen.repTarget)
         {
             color = COL_DONE; /* the set is done */
         }
@@ -671,16 +779,28 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
      * (the hold countdown, the rest countdown), so the live depth has its home here, and the
      * session clock it used to carry has given it up: Basti asked for exactly that swap. */
     char buffer[56];
-    if (screen.repBreakS > 0)
+    if (!screen.sessionActive)
+    {
+        snprintf(buffer, sizeof(buffer), "open menu to start");
+    }
+    else if (screen.aiActive)
+    {
+        if (screen.aiDeadlineS >= 0.0f)
+        {
+            snprintf(buffer, sizeof(buffer), "MISS = SHOCK %u%% %uMS",
+                     (unsigned)screen.aiNextIntensity, (unsigned)screen.aiNextDurationMs);
+        }
+        else
+        {
+            snprintf(buffer, sizeof(buffer), "AI choosing the next goal");
+        }
+    }
+    else if (screen.repBreakS > 0)
     {
         /* A rest is counting down above, so the depth comes first here, with the rep it belongs
          * to. The rest counter itself is on the unit line, so it is not repeated. */
         snprintf(buffer, sizeof(buffer), "%d mm  rep %u/%u", (int)lroundf(screen.depthMm),
                  (unsigned)screen.repCount, (unsigned)screen.repTarget);
-    }
-    else if (!screen.sessionActive)
-    {
-        snprintf(buffer, sizeof(buffer), "open menu to start");
     }
     else if (screen.holdComplete)
     {
@@ -704,12 +824,26 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
 
     if (_lastSessionLine != buffer)
     {
-        uint16_t color = screen.repBreakS > 0 ? COL_GOAL : (screen.holdComplete ? COL_ZONE : COL_DIM);
-        const int16_t halfHeight = (int16_t)pgm_read_byte(&FreeSans9pt7b.yAdvance) / 2 + 3;
+        uint16_t color = COL_DIM;
+        const GFXfont *font = &FreeSans9pt7b;
+        if (screen.aiActive)
+        {
+            color = screen.aiWarning ? COL_WARN : COL_GOAL;
+            font = &FreeSansBold12pt7b;
+        }
+        else if (screen.repBreakS > 0)
+        {
+            color = COL_GOAL;
+        }
+        else if (screen.holdComplete)
+        {
+            color = COL_ZONE;
+        }
+        const int16_t halfHeight = (int16_t)pgm_read_byte(&font->yAdvance) / 2 + 3;
         eraseBox(CX, SESSION_CY, _lastSessionWidth / 2 + 6, halfHeight);
         _lastSessionLine = buffer;
-        _lastSessionWidth = textWidth(&FreeSans9pt7b, buffer, 1);
-        drawCentered(&FreeSans9pt7b, 1, CX, SESSION_CY, buffer, color);
+        _lastSessionWidth = textWidth(font, buffer, 1);
+        drawCentered(font, 1, CX, SESSION_CY, buffer, color);
     }
 }
 
@@ -1417,9 +1551,14 @@ void TrainerDisplay::renderLocked(const TrainerScreen &screen)
     }
 
     drawGauge(screen.gauge, screen.inZone && screen.sessionActive);
-    drawTicks(trainer::gaugeFraction(screen.goalMm, screen.maxDepthMm),
-              trainer::gaugeFraction(screen.goalLimitMm, screen.maxDepthMm),
-              screen.peakGauge);
+    const float goalGauge = trainer::gaugeFraction(screen.goalMm, screen.maxDepthMm);
+    const float limitGauge = trainer::gaugeFraction(screen.goalLimitMm, screen.maxDepthMm);
+    drawTicks(goalGauge, limitGauge, screen.peakGauge);
+    if (screen.aiActive && goalGauge > 0.0f && limitGauge > goalGauge)
+    {
+        fillArcRadii(_gfx, CX, CY, 220, 212, GAUGE_START + GAUGE_SWEEP * goalGauge,
+                     GAUGE_START + GAUGE_SWEEP * limitGauge, COL_ZONE);
+    }
     drawReadout(screen);
     drawUnit(screen);
     drawLevelLine(screen);

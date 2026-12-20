@@ -57,6 +57,7 @@
 			: 0
 	);
 	let playingReps = $derived(Number(settings.play_mode) === 1);
+	let playingAI = $derived(Number(settings.play_mode) === 2);
 
 	function chooseLevel(level: number) {
 		command({ goal_level: level });
@@ -166,6 +167,15 @@
 	let displayDepthText = $derived(
 		trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1)
 	);
+
+	function aiMood(heat: number) {
+		if (heat <= 0) return 'calm';
+		if (heat === 1) return 'annoyed';
+		if (heat === 2) return 'stern';
+		if (heat === 3) return 'angry';
+		if (heat === 4) return 'cruel';
+		return 'furious';
+	}
 
 	function formatSeconds(value: number) {
 		const total = Math.max(0, Math.round(value));
@@ -331,6 +341,12 @@
 		});
 	}
 
+	async function disableAllShocks() {
+		settings.shock_enabled = false;
+		await shockMonitor.stop();
+		await trainer.loadSettings();
+	}
+
 	async function runManualAction(kind: 'shock' | 'warning' | 'pleasure') {
 		if (manualActionsLocked) return;
 		if (kind === 'pleasure' && pleasureActionCollars.length === 0) return;
@@ -386,13 +402,23 @@
 		trainer.loadState();
 		trainer.loadSettings();
 		shockMonitor.load();
+		const shockTimer = setInterval(() => shockMonitor.load(), 1000);
 		const unsubscribe = trainer.subscribe();
 		return () => {
 			unsubscribe();
+			clearInterval(shockTimer);
 			if (cooldownTimer) clearTimeout(cooldownTimer);
 		};
 	});
 </script>
+
+{#if trainerState.session_active && shock.enabled}
+<div class="mx-auto mb-4 w-full max-w-5xl">
+	<button type="button" class="btn btn-error min-h-16 w-full text-lg" onclick={disableAllShocks}>
+		DISABLE ALL SHOCKS
+	</button>
+</div>
+{/if}
 
 {#if trainerState.session_active}
 <SettingsCard collapsible={false}>
@@ -558,6 +584,32 @@
 				</div>
 			{/if}
 
+			{#if trainerState.play_mode === 2}
+				<div class="rounded-box bg-base-100 flex flex-col gap-1 p-4 text-sm">
+					<div class="flex flex-wrap items-baseline justify-between gap-2">
+						<strong>AI director</strong>
+						<span class="opacity-75">cruelty {trainerState.ai_cruelty}/5</span>
+					</div>
+					<div class="tabular-nums">
+						Goal {trainerState.goal_level > 0 ? 'level ' + trainerState.goal_level : 'starting'} ·
+						hold {trainerState.ai_hold_s.toFixed(1)} s ·
+						{trainerState.ai_deadline_s >= 0
+							? trainerState.ai_deadline_s.toFixed(1) + ' s left'
+							: 'waiting for a reading'}
+					</div>
+					<div class="opacity-80" class:text-warning={trainerState.ai_warning}>
+						{trainerState.ai_warning ? 'warning · ' : ''}miss = shock
+						{trainerState.ai_pending_intensity}% {trainerState.ai_pending_duration_ms} ms · AI is
+						{aiMood(trainerState.ai_heat)} · mistakes {trainerState.ai_mistakes}
+					</div>
+					{#if trainerState.ai_last_outcome}
+						<div class="opacity-80">last: {trainerState.ai_last_outcome}</div>
+					{/if}
+					{#if trainerState.ai_history}
+						<div class="opacity-60 break-words">{trainerState.ai_history}</div>
+					{/if}
+				</div>
+			{/if}
 
 			<div>
 				<div class="label">
@@ -694,50 +746,64 @@
 				<div class="fieldset">
 					<span class="label">Choose how to count progress.</span>
 					<ModeChoices
-						mode={playingReps ? 1 : 0}
+						mode={playingAI ? 2 : playingReps ? 1 : 0}
 						holdSeconds={Number(settings.hold_seconds)}
 						repsTarget={Number(settings.reps_target)}
 						onselect={selectMode}
 					/>
 				</div>
 				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => showStep(1)}>
-					Choose level <NextIcon class="h-5 w-5" />
+					{playingAI ? 'AI setup' : 'Choose level'} <NextIcon class="h-5 w-5" />
 				</button>
 			{:else if step === 1}
-				<div class="fieldset">
-					<span class="label">{playingReps ? 'Reps' : 'Hold'} · Where should the game start?</span>
-					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-						{#if !playingReps}
-							<button
-								type="button"
-								class="choice-tile"
-								class:choice-tile-active={goalLevel === 0}
-								aria-pressed={goalLevel === 0}
-								onclick={() => chooseLevel(0)}
-							>
-								<span class="flex w-full items-center justify-between text-base font-bold">Free play{#if goalLevel === 0}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
-								<span class="text-sm opacity-70">No goal band</span>
-							</button>
-						{/if}
-						{#each levelNumbers() as level (level)}
-							<button
-								type="button"
-								class="choice-tile"
-								class:choice-tile-active={goalLevel === level}
-								aria-pressed={goalLevel === level}
-								onclick={() => chooseLevel(level)}
-							>
-								<span class="flex w-full items-center justify-between text-base font-bold">Level {level}{#if goalLevel === level}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
-								<span class="text-sm opacity-70">
-									{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)} mm
-								</span>
-							</button>
-						{/each}
+				{#if playingAI}
+					<div class="fieldset">
+						<span class="label">AI director · Ready for any level</span>
+						<div class="rounded-box bg-base-100 p-4 text-sm opacity-80">
+							The director chooses each level, hold time and deadline from this session's timings.
+							Cruelty is <strong>{Number(settings.ai_cruelty)}/5</strong>, holds run 2–{Number(
+								settings.ai_hold_max_s
+							).toFixed(0)} s, and deadlines keep at least 4 s of reaction time. Targets, heat and
+							history appear on the live screen while it runs.
+							<a class="link ml-1" href="/game?section=ai">Change AI settings</a>
+						</div>
 					</div>
-					{#if playingReps}
-						<p class="label">Reps need a target level. Free play is available in Hold mode.</p>
-					{/if}
-				</div>
+				{:else}
+					<div class="fieldset">
+						<span class="label">{playingReps ? 'Reps' : 'Hold'} · Where should the game start?</span>
+						<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+							{#if !playingReps}
+								<button
+									type="button"
+									class="choice-tile"
+									class:choice-tile-active={goalLevel === 0}
+									aria-pressed={goalLevel === 0}
+									onclick={() => chooseLevel(0)}
+								>
+									<span class="flex w-full items-center justify-between text-base font-bold">Free play{#if goalLevel === 0}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
+									<span class="text-sm opacity-70">No goal band</span>
+								</button>
+							{/if}
+							{#each levelNumbers() as level (level)}
+								<button
+									type="button"
+									class="choice-tile"
+									class:choice-tile-active={goalLevel === level}
+									aria-pressed={goalLevel === level}
+									onclick={() => chooseLevel(level)}
+								>
+									<span class="flex w-full items-center justify-between text-base font-bold">Level {level}{#if goalLevel === level}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
+									<span class="text-sm opacity-70">
+										{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)} mm
+									</span>
+								</button>
+							{/each}
+						</div>
+						{#if playingReps}
+							<p class="label">Reps need a target level. Free play is available in Hold mode.</p>
+						{/if}
+					</div>
+				{/if}
 				<div class="flex gap-3">
 					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => showStep(0)}>
 						<BackIcon class="h-5 w-5" /> Back
@@ -831,30 +897,44 @@
 					<div class="flex items-start justify-between gap-3 py-2">
 						<span class="opacity-70">Mode</span>
 						<span class="text-right font-bold">
-							{playingReps ? 'Reps' : 'Hold'}
+							{playingAI ? 'AI director' : playingReps ? 'Reps' : 'Hold'}
 						</span>
 					</div>
 					<div class="flex items-start justify-between gap-3 py-2">
-						<span class="opacity-70">Starting level</span>
+						<span class="opacity-70">{playingAI ? 'Goal' : 'Starting level'}</span>
 						<span class="text-right font-bold">
-							{goalLevel === 0
-								? 'Free play'
-								: `Level ${goalLevel} · ${levelValue(goalLevel, 'mm').toFixed(0)}–${levelValue(goalLevel, 'max_mm').toFixed(0)} mm`}
+							{#if playingAI}
+								Set by the AI director
+							{:else if goalLevel === 0}
+								Free play
+							{:else}
+								Level {goalLevel} · {levelValue(goalLevel, 'mm').toFixed(0)}–{levelValue(goalLevel, 'max_mm').toFixed(0)} mm
+							{/if}
 						</span>
 					</div>
 					<div class="flex items-start justify-between gap-3 py-2">
 						<span class="opacity-70">Pace</span>
 						<span class="text-right font-bold">
-							Hold {Number(settings.hold_seconds).toFixed(1)} s
-							{#if playingReps}
-								· {Number(settings.reps_target) > 0 ? settings.reps_target + ' reps per set' : 'Count up'}
+							{#if playingAI}
+								Hold 2–{Number(settings.ai_hold_max_s).toFixed(0)} s · deadline set per goal
+							{:else}
+								Hold {Number(settings.hold_seconds).toFixed(1)} s
+								{#if playingReps}
+									· {Number(settings.reps_target) > 0 ? settings.reps_target + ' reps per set' : 'Count up'}
+								{/if}
 							{/if}
 						</span>
 					</div>
 					<div class="flex items-start justify-between gap-3 py-2">
 						<span class="opacity-70">Progression</span>
 						<span class="text-right font-bold">
-							{settings.auto_advance ? (settings.level_count_down ? 'Count down' : 'Climb') : 'Manual'}
+							{playingAI
+								? `AI director · cruelty ${Number(settings.ai_cruelty)}/5`
+								: settings.auto_advance
+									? settings.level_count_down
+										? 'Count down'
+										: 'Climb'
+									: 'Manual'}
 						</span>
 					</div>
 					<div class="flex items-start justify-between gap-3 py-2">

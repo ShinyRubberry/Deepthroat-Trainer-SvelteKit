@@ -57,6 +57,21 @@ commits; the terms below are load-bearing, not decoration.
 | **learn** | Reading a paired collar's remote ID and channel by listening for one press of its handheld remote. Needs a receiver module on the RX pin. |
 | **pair** | Teaching a collar to answer the trainer's transmitter ID instead of its original remote, using the collar's own pairing sequence and a pairing signal. Replaces the collar's previous remote. |
 
+## The AI director
+
+| Term | Meaning |
+| --- | --- |
+| **AI director** | The on-device heuristic that owns the goal, deadline, warnings and consequences while AI mode is active. It reads only the current session's timings and outcomes, with bounded randomness, and resets on every Start. |
+| **AI mode** | A play mode alongside Hold and Reps in which the AI director sets the goals instead of the user or auto-advance. |
+| **cruelty** | The one 1–5 dial that scales the AI director's pressure: warning time, deadline tightness, adaptation target, and the size of its shocks and rewards. The stored shock caps stay the hard ceiling. |
+| **AI goal** | One level band, hold duration and deadline set by the AI director. It is bounded by the feasibility floors: hold at least 2 s, deadline at least hold + 4 s, and deadline no lower than the player's demonstrated time minus a bounded margin. |
+| **deadline** | The time limit of an AI goal. Expiry is always a mistake. |
+| **fault** | A chargeable failure during an AI goal: timeout always, and beyond the grace windows leaving the band mid-hold or failing to start, only when the AI director chooses to charge it. |
+| **grace** | The window of brief excursions or slow starts that never count as a fault. |
+| **warning** | A notice shown before a deadline or fault fires; it states the pending consequence. It never vibrates. |
+| **heat** | The AI director's escalation state: the current shock severity step, one step higher per charged fault, capped by the shock caps. Whether a completed goal cools or resets it is the AI director's decision, scaled by cruelty with a small random chance. |
+| **reward** | The vibrate command plus praise notice for an on-time goal; vibrate size scales with the time margin and stays inside the shock caps. |
+
 ## The network
 
 | Term | Meaning |
