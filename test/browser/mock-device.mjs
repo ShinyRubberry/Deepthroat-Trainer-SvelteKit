@@ -346,6 +346,35 @@ export async function startMockDevice({ port = 0, repo = REPO } = {}) {
 				return res.end('{"error":"Unauthorized"}');
 			}
 			if (pathname === '/rest/verifyAuthorization' && req.method === 'GET') return json(200, { username: 'admin' });
+			if (pathname === '/rest/wifiStatus' && req.method === 'GET')
+				return json(200, {
+					status: 3,
+					local_ip: '192.168.2.208',
+					mac_address: '7C:E8:B1:E0:11:74',
+					rssi: -67,
+					ssid: 'BenchNet',
+					bssid: '00:11:22:33:44:55',
+					channel: 6,
+					subnet_mask: '255.255.255.0',
+					gateway_ip: '192.168.2.1',
+					dns_ip_1: '192.168.2.1'
+				});
+			if (pathname === '/rest/wifiSettings' && req.method === 'GET')
+				return json(200, { hostname: 'DTT-Trainer', connection_mode: 1, wifi_networks: [] });
+			if (pathname === '/rest/apStatus' && req.method === 'GET')
+				return json(200, { status: 0, ip_address: '192.168.4.1', mac_address: '7C:E8:B1:E0:11:75', station_num: 0 });
+			if (pathname === '/rest/apSettings' && req.method === 'GET')
+				return json(200, {
+					provision_mode: 0,
+					ssid: 'DTT-Trainer-1174',
+					password: 'password',
+					channel: 1,
+					ssid_hidden: false,
+					max_clients: 4,
+					local_ip: '192.168.4.1',
+					gateway_ip: '192.168.4.1',
+					subnet_mask: '255.255.255.0'
+				});
 			if (pathname === '/rest/trainerState' && req.method === 'GET') return json(200, state);
 			if (pathname === '/rest/trainerState' && req.method === 'POST') {
 				let patch = {};

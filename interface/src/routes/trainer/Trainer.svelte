@@ -1,14 +1,25 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { trainer, type TrainerCommand, type TrainerSettings } from '$lib/trainer/client.svelte';
+	import {
+		buildPreset,
+		decodePreset,
+		encodePreset,
+		presetSettingsPatch,
+		presetSummary
+	} from '$lib/trainer/presets';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ModeChoices from '$lib/components/ModeChoices.svelte';
+	import PacingSettings from '$lib/components/PacingSettings.svelte';
 	import Target from '~icons/tabler/target-arrow';
 	import Play from '~icons/tabler/player-play';
 	import Stop from '~icons/tabler/player-stop';
 	import Flag from '~icons/tabler/flag';
+	import Sliders from '~icons/tabler/adjustments-horizontal';
 	import Crosshair from '~icons/tabler/crosshair';
-	import Sensor from '~icons/tabler/radar-2';
-	import Device from '~icons/tabler/device-desktop-analytics';
+	import BackIcon from '~icons/tabler/arrow-left';
+	import Check from '~icons/tabler/check';
+	import NextIcon from '~icons/tabler/arrow-right';
 
 	const trainerState = trainer.state;
 	const settings = trainer.settings;
@@ -22,10 +33,8 @@
 	}
 
 	const UNIT_NAMES = ['mm', 'cm', 'in'];
+	const PRESET_SLOTS = 4;
 
-	/* The level list lives in the Game page; here it is only used to offer the goals that
-	 * exist. The array index signature on the settings type is what allows level3_mm and the
-	 * rest to be read without naming all ten. */
 	function levelNumbers(): number[] {
 		const count = Math.max(1, Math.min(10, Number(settings.level_count) || 1));
 		return Array.from({ length: count }, (_, i) => i + 1);
@@ -33,6 +42,97 @@
 
 	function levelValue(level: number, which: 'mm' | 'max_mm'): number {
 		return Number(settings[`level${level}_${which}`] ?? 0);
+	}
+
+	let goalLevel = $derived(
+		trainerState.goal_level >= 1 && trainerState.goal_level <= levelNumbers().length
+			? trainerState.goal_level
+			: 0
+	);
+	let playingReps = $derived(Number(settings.play_mode) === 1);
+
+	function chooseLevel(level: number) {
+		command({ goal_level: level });
+	}
+
+	function firstWalkLevel(): number {
+		const levels = levelNumbers();
+		return settings.level_count_down ? levels[levels.length - 1] : levels[0];
+	}
+
+	function selectMode(mode: number) {
+		saveSettings({ play_mode: mode });
+		/* Free play is Hold-only; Reps always needs a level band. */
+		if (mode === 1 && goalLevel === 0) {
+			chooseLevel(firstWalkLevel());
+		}
+	}
+
+	/* --------------------------------------------------------------- presets ---
+	 * A preset is the whole game recipe, stored on the device in two settings
+	 * fields (name + compact JSON). One tap restores settings and starting level. */
+	let savingPreset = $state(false);
+	let presetNameField = $state('');
+	let step = $state(0);
+	let stepNav = $state<HTMLDivElement>();
+
+	async function showStep(index: number) {
+		step = index;
+		savingPreset = false;
+		if (index >= 1 && playingReps && goalLevel === 0) {
+			chooseLevel(firstWalkLevel());
+		}
+		await tick();
+		stepNav?.querySelector<HTMLButtonElement>('[aria-current]')?.focus();
+	}
+
+	function presetCount(): number {
+		return Math.max(0, Math.min(PRESET_SLOTS, Number(settings.game_preset_count) || 0));
+	}
+
+	function presetName(slot: number): string {
+		return String(settings[`game_preset${slot + 1}_name`] ?? '') || `Preset ${slot + 1}`;
+	}
+
+	function presetData(slot: number) {
+		return decodePreset(String(settings[`game_preset${slot + 1}_data`] ?? ''));
+	}
+
+	function presetSummaryAt(slot: number): string {
+		const preset = presetData(slot);
+		return preset ? presetSummary(preset) : '';
+	}
+
+	function savePreset() {
+		const slot = presetCount() < PRESET_SLOTS ? presetCount() : PRESET_SLOTS - 1;
+		const name = presetNameField.trim().slice(0, 19) || `Preset ${slot + 1}`;
+		const patch: Record<string, string | number> = {
+			[`game_preset${slot + 1}_name`]: name,
+			[`game_preset${slot + 1}_data`]: encodePreset(buildPreset(settings, trainerState))
+		};
+		if (presetCount() < PRESET_SLOTS) patch.game_preset_count = slot + 1;
+		saveSettings(patch as Partial<TrainerSettings>);
+		presetNameField = '';
+		savingPreset = false;
+	}
+
+	async function loadPreset(slot: number) {
+		const preset = presetData(slot);
+		if (!preset) return;
+		await saveSettings(presetSettingsPatch(preset));
+		const goal =
+			preset.m === 1 && preset.gl === 0
+				? preset.d
+					? Math.max(1, Math.min(10, preset.lc))
+					: 1
+				: preset.gl;
+		await command({ goal_level: goal });
+		showStep(2);
+	}
+
+	function stopGame() {
+		command({ session_stop: true });
+		step = 0;
 	}
 
 	/* The ring: 270 degrees of a circle, drawn with a dash pattern. */
@@ -67,90 +167,6 @@
 		return minutes + ':' + String(seconds).padStart(2, '0');
 	}
 
-	/* ---------------------------------------------------------------------- sound ---
-	 * Confirms through the phone's own speaker. No hardware on the trainer, no pin to find:
-	 * the phone is already connected, so it is already the speaker. A browser will not make a
-	 * sound until the page has been touched once, which is why this is a switch the operator
-	 * turns on rather than something that starts by itself.
-	 *
-	 * Speech comes from the phone as well, so the trainer can name a level or read its own
-	 * notice without a voice module or a sound file on the board. */
-	let soundOn = $state(false);
-	let audio: AudioContext | null = null;
-	let spoken = '';
-
-	function tone(freq: number, ms: number, gain = 0.12) {
-		if (!soundOn || !audio) return;
-		const osc = audio.createOscillator();
-		const vol = audio.createGain();
-		osc.type = 'sine';
-		osc.frequency.value = freq;
-		vol.gain.value = gain;
-		osc.connect(vol).connect(audio.destination);
-		osc.start();
-		osc.stop(audio.currentTime + ms / 1000);
-	}
-
-	function chirp(freqs: number[]) {
-		freqs.forEach((freq, index) => {
-			setTimeout(() => tone(freq, 140), index * 150);
-		});
-	}
-
-	function say(text: string) {
-		if (!soundOn || !text || text === spoken) return;
-		if (!('speechSynthesis' in window)) return;
-		spoken = text;
-		const line = new SpeechSynthesisUtterance(text);
-		line.rate = 1.05;
-		window.speechSynthesis.cancel();
-		window.speechSynthesis.speak(line);
-	}
-
-	async function toggleSound() {
-		soundOn = !soundOn;
-		if (soundOn) {
-			audio ??= new AudioContext();
-			await audio.resume();
-			spoken = '';
-			tone(660, 120);
-			say('sound on');
-		} else if ('speechSynthesis' in window) {
-			window.speechSynthesis.cancel();
-		}
-	}
-
-	/* The edges worth hearing: a session starting and stopping, a rep counted, a level
-	 * reached, and leaving the band while a session runs. */
-	let lastRep = -1;
-	let wasActive = false;
-	let wasInZone = true;
-	let lastLevel = '';
-	$effect(() => {
-		if (!soundOn) {
-			lastRep = trainerState.rep_count;
-			wasActive = trainerState.session_active;
-			wasInZone = trainerState.in_zone;
-			lastLevel = trainerState.level_name;
-			return;
-		}
-		if (trainerState.session_active && !wasActive) {
-			chirp([660, 880]);
-			spoken = '';
-		}
-		if (trainerState.rep_count > lastRep) tone(880, 80);
-		if (trainerState.level_name !== lastLevel) say(trainerState.level_name);
-		if (trainerState.session_active && !trainerState.in_zone && wasInZone) tone(280, 200);
-		if (!trainerState.session_active && wasActive) {
-			chirp([880, 660, 440]);
-			say(trainerState.notice);
-		}
-		lastRep = trainerState.rep_count;
-		wasActive = trainerState.session_active;
-		wasInZone = trainerState.in_zone;
-		lastLevel = trainerState.level_name;
-	});
-
 	onMount(() => {
 		trainer.loadState();
 		trainer.loadSettings();
@@ -158,17 +174,20 @@
 	});
 </script>
 
+{#if trainerState.session_active}
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Target class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Target class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Trainer</span>
+		<span>Live session</span>
 	{/snippet}
 
-	<div class="flex w-full flex-col items-center gap-6 md:flex-row md:items-start">
+	<div class="live-grid">
+		<div class="live-gauge-wrap">
 		<!-- The same ring the panel draws: 270 degrees, peak and goal marked. -->
-		<svg viewBox="0 0 220 220" class="h-auto w-full max-w-64 shrink-0">
+		<svg viewBox="0 0 220 220" class="live-gauge" role="img" aria-label="Live depth gauge">
+			<circle cx="110" cy="110" r="74" fill="#0c1519" stroke="currentColor" stroke-opacity="0.1" />
 			<g transform="rotate(135 110 110)">
 				<circle
 					cx="110"
@@ -186,7 +205,7 @@
 					cy="110"
 					r={RING_RADIUS}
 					fill="none"
-					stroke={trainerState.in_zone ? 'var(--color-success)' : 'var(--color-info)'}
+					stroke={trainerState.in_zone ? 'var(--color-success)' : 'var(--color-primary)'}
 					stroke-width="16"
 					stroke-linecap="round"
 					stroke-dasharray="{ringValue} {RING_CIRCUMFERENCE}"
@@ -238,8 +257,47 @@
 			</text>
 		</svg>
 
-		<div class="w-full space-y-4">
-			<div class="stats stats-vertical stats-stack shadow">
+		<div class="live-stop">
+			<div class="live-stop-label">Game running · {trainerState.level_name}</div>
+			<button type="button" class="btn btn-error min-h-16 w-full text-lg" onclick={stopGame}>
+				<Stop class="h-6 w-6" /><span>Stop game</span>
+			</button>
+		</div>
+		</div>
+
+		<div class="w-full space-y-3">
+			{#if trainerState.notice}
+				<div role="status" class="alert alert-info report-banner shadow">{trainerState.notice}</div>
+			{/if}
+			{#if !trainerState.sensor_present}
+				<div class="alert alert-error py-3 shadow">
+					No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
+				</div>
+			{/if}
+
+
+			<div>
+				<div class="label">
+					Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(0)} and
+					{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(0)} %
+				</div>
+				<progress aria-label="Hold progress"
+					class="progress progress-primary w-full"
+					value={trainerState.hold_progress * 100}
+					max="100"
+				></progress>
+				<div class="label">
+					{trainerState.hold_complete
+						? 'Hold complete'
+						: trainerState.in_zone
+							? trainerState.hold_seconds_held.toFixed(1) + ' s in the goal'
+							: trainerState.goal_level > 0
+								? 'Reach the goal, and stay under its upper limit'
+								: 'Free play'}
+				</div>
+			</div>
+
+			<div class="stats stats-vertical stats-stack">
 				<div class="stat">
 					<div class="stat-title">Distance</div>
 					<div class="stat-value text-2xl">
@@ -261,27 +319,9 @@
 					<div class="stat-desc">session holds: {trainerState.session_holds}</div>
 				</div>
 				<div class="stat">
-					<div class="stat-title">{trainerState.session_active ? 'Session' : 'Last session'}</div>
-					<div class="stat-value text-2xl">
-						{formatSeconds(
-							trainerState.session_active
-								? trainerState.session_seconds
-								: trainerState.last_session_seconds
-						)}
-					</div>
-					<div class="stat-desc">
-						avg {(trainerState.session_active
-							? trainerState.session_avg_mm
-							: trainerState.last_session_avg_mm
-						).toFixed(0)} mm &middot; peak
-						{(trainerState.session_active
-							? trainerState.peak_mm
-							: trainerState.last_session_peak_mm
-						).toFixed(0)} mm
-					</div>
-					<div class="stat-desc">
-						{trainerState.session_active ? 'live' : trainerState.last_session_holds + ' holds'}
-					</div>
+					<div class="stat-title">Session</div>
+					<div class="stat-value text-2xl">{formatSeconds(trainerState.session_seconds)}</div>
+					<div class="stat-desc">live · avg {trainerState.session_avg_mm.toFixed(0)} mm</div>
 				</div>
 				<div class="stat">
 					<div class="stat-title">Reps</div>
@@ -303,219 +343,227 @@
 				</div>
 			</div>
 
-			<div class="mt-2 flex flex-wrap items-center gap-2">
-				<button class="btn btn-sm {soundOn ? 'btn-success' : 'btn-ghost'}" onclick={toggleSound}>
-					{soundOn ? 'SOUND ON' : 'SOUND OFF'}
+			<div class="live-tools">
+				<button type="button" class="btn btn-sm" onclick={() => command({ reset_peak: true })}>
+					<Flag class="h-4 w-4" /> Reset peak
 				</button>
-				<span class="label">
-					Confirms come from this phone's speaker: a tick per rep, a chime at the start and end of a
-					set, a low tone when you leave the band, and the level name spoken.
-				</span>
+				<span class="label">Clears the deepest depth reached in this game. The game keeps running.</span>
+			</div>
+		</div>
+	</div>
+</SettingsCard>
+
+{/if}
+
+{#if !trainerState.session_active}
+<SettingsCard collapsible={false}>
+	{#snippet icon()}
+		<Play class="mr-2 h-6 w-6 shrink-0" />
+	{/snippet}
+	{#snippet title()}
+		<span>Start a game</span>
+	{/snippet}
+
+	{#if trainerState.notice}
+		<div role="status" class="alert alert-info report-banner shadow">{trainerState.notice}</div>
+	{/if}
+	{#if !trainerState.sensor_present}
+		<div class="alert alert-error py-3 shadow">
+			No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
+		</div>
+	{/if}
+
+	<div class="setup-grid">
+		{#if trainerState.sensor_present}
+			<div class="sensor-panel">
+					<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+						<strong class="text-success">Sensor ready</strong>
+						<span class="tabular-nums">{trainerState.depth_mm.toFixed(0)} mm depth</span>
+					</div>
+					<details>
+						<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+							<Crosshair class="h-4 w-4" aria-hidden="true" /> Calibrate sensor
+						</summary>
+						<div class="flex flex-col items-start gap-2 pb-2 text-sm">
+							<span class="tabular-nums">
+								{trainerState.range_mm >= 0 ? trainerState.range_mm.toFixed(0) + ' mm range' : '-- range'}
+							</span>
+							<p class="opacity-75">Makes the current position depth 0 mm. Level bands stay unchanged.</p>
+							<button type="button" class="btn" onclick={() => command({ zero: true })}>
+								Set zero here
+							</button>
+						</div>
+					</details>
+			</div>
+		{/if}
+
+		<div class="setup-steps flex min-w-0 flex-col gap-4">
+			<div bind:this={stepNav} class="step-row" role="group" aria-label="Game setup steps">
+				{#each ['Mode', 'Level', 'Review'] as label, index (label)}
+					<button type="button" aria-current={index === step ? 'step' : undefined}
+						onclick={() => showStep(index)}>
+						{index + 1}. {label}
+					</button>
+				{/each}
 			</div>
 
-			{#if trainerState.notice}
-				<div class="alert alert-info py-2 shadow">{trainerState.notice}</div>
-			{/if}
-			{#if !trainerState.sensor_present}
-				<div class="alert alert-error py-2 shadow">
-					No distance sensor on the I2C bus (SDA 47, SCL 48, address 0x29). Check the wiring.
+			{#if step === 0}
+				<div class="fieldset">
+					<span class="label">Choose how to count progress.</span>
+					<ModeChoices
+						mode={playingReps ? 1 : 0}
+						holdSeconds={Number(settings.hold_seconds)}
+						repsTarget={Number(settings.reps_target)}
+						onselect={selectMode}
+					/>
 				</div>
-			{/if}
-
-			<div class="flex flex-wrap gap-2">
+				<button type="button" class="btn btn-primary min-h-16 w-full text-lg" onclick={() => showStep(1)}>
+					Choose level <NextIcon class="h-5 w-5" />
+				</button>
+			{:else if step === 1}
+				<div class="fieldset">
+					<span class="label">{playingReps ? 'Reps' : 'Hold'} · Where should the game start?</span>
+					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+						{#if !playingReps}
+							<button
+								type="button"
+								class="choice-tile"
+								class:choice-tile-active={goalLevel === 0}
+								aria-pressed={goalLevel === 0}
+								onclick={() => chooseLevel(0)}
+							>
+								<span class="flex w-full items-center justify-between text-base font-bold">Free play{#if goalLevel === 0}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
+								<span class="text-sm opacity-70">No goal band</span>
+							</button>
+						{/if}
+						{#each levelNumbers() as level (level)}
+							<button
+								type="button"
+								class="choice-tile"
+								class:choice-tile-active={goalLevel === level}
+								aria-pressed={goalLevel === level}
+								onclick={() => chooseLevel(level)}
+							>
+								<span class="flex w-full items-center justify-between text-base font-bold">Level {level}{#if goalLevel === level}<Check class="h-5 w-5 shrink-0" aria-hidden="true" />{/if}</span>
+								<span class="text-sm opacity-70">
+									{levelValue(level, 'mm').toFixed(0)}–{levelValue(level, 'max_mm').toFixed(0)} mm
+								</span>
+							</button>
+						{/each}
+					</div>
+					{#if playingReps}
+						<p class="label">Reps need a target level. Free play is available in Hold mode.</p>
+					{/if}
+				</div>
+				<div class="flex gap-3">
+					<button type="button" class="btn btn-ghost min-h-16 flex-1" onclick={() => showStep(0)}>
+						<BackIcon class="h-5 w-5" /> Back
+					</button>
+					<button type="button" class="btn btn-primary min-h-16 flex-1" onclick={() => showStep(2)}>
+						Review <NextIcon class="h-5 w-5" />
+					</button>
+				</div>
+			{:else}
+				<div class="rounded-box bg-base-100 flex flex-col divide-y divide-base-300 p-4">
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Mode</span>
+						<span class="text-right font-bold">
+							{playingReps ? 'Reps' : 'Hold'}
+						</span>
+					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Starting level</span>
+						<span class="text-right font-bold">
+							{goalLevel === 0
+								? 'Free play'
+								: `Level ${goalLevel} · ${levelValue(goalLevel, 'mm').toFixed(0)}–${levelValue(goalLevel, 'max_mm').toFixed(0)} mm`}
+						</span>
+					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Pace</span>
+						<span class="text-right font-bold">
+							Hold {Number(settings.hold_seconds).toFixed(1)} s
+							{#if playingReps}
+								· {Number(settings.reps_target) > 0 ? settings.reps_target + ' reps per set' : 'Count up'}
+							{/if}
+						</span>
+					</div>
+					<div class="flex items-start justify-between gap-3 py-2">
+						<span class="opacity-70">Progression</span>
+						<span class="text-right font-bold">
+							{settings.auto_advance ? (settings.level_count_down ? 'Count down' : 'Climb') : 'Manual'}
+						</span>
+					</div>
+				</div>
+				{#if !trainerState.sensor_present}
+					<p class="text-error">Connect the sensor to start.</p>
+				{/if}
 				<button
-					class="btn btn-primary inline-flex items-center"
-					disabled={trainerState.session_active}
+					type="button"
+					class="btn btn-primary min-h-20 w-full text-xl"
+					disabled={!trainerState.sensor_present}
 					onclick={() => command({ session_start: true })}
 				>
-					<Play class="mr-2 h-5 w-5" /><span>Start session</span>
+					<Play class="h-7 w-7" /><span>Start game</span>
 				</button>
-				<button
-					class="btn btn-error inline-flex items-center"
-					disabled={!trainerState.session_active}
-					onclick={() => command({ session_stop: true })}
-				>
-					<Stop class="mr-2 h-5 w-5" /><span>Stop session</span>
-				</button>
-				<button class="btn inline-flex items-center" onclick={() => command({ zero: true })}>
-					<Crosshair class="mr-2 h-5 w-5" /><span>Zero here</span>
-				</button>
-				<button class="btn inline-flex items-center" onclick={() => command({ reset_peak: true })}>
-					<Flag class="mr-2 h-5 w-5" /><span>Clear peak</span>
-				</button>
-			</div>
-
-			<div class="divider">Goal</div>
-
-			<div class="flex flex-wrap items-end gap-3">
-				<div class="fieldset">
-					<label class="label" for="goal">Level to hold</label>
-					<select
-						id="goal"
-						class="select select-primary"
-						value={trainerState.goal_level}
-						onchange={(event) => command({ goal_level: Number(event.currentTarget.value) })}
+				<div class="flex gap-3">
+					<button type="button" class="btn btn-ghost min-h-14 flex-1" onclick={() => showStep(1)}>
+						<BackIcon class="h-5 w-5" /> Back
+					</button>
+					<button
+						type="button"
+						class="btn btn-ghost min-h-14 flex-1"
+						onclick={() => (savingPreset = !savingPreset)}
 					>
-						<option value={0}>Free play</option>
-						{#each levelNumbers() as level (level)}
-							<option value={level}>
-								Level {level} ({levelValue(level, 'mm').toFixed(0)}-{levelValue(
-									level,
-									'max_mm'
-								).toFixed(0)} mm)
-							</option>
-						{/each}
-					</select>
+						{savingPreset ? 'Cancel' : 'Save this setup as preset'}
+					</button>
 				</div>
-				<div class="grow">
-					<div class="label">
-						Hold {trainerState.hold_seconds_needed.toFixed(1)} s between {trainerState.goal_mm.toFixed(
-							0
-						)} and
-						{trainerState.goal_limit_mm.toFixed(0)} mm: {(trainerState.hold_progress * 100).toFixed(
-							0
-						)} %
+				{#if savingPreset}
+					{#if presetCount() === PRESET_SLOTS}
+						<p class="text-warning">All slots are full. Saving replaces “{presetName(PRESET_SLOTS - 1)}”.</p>
+					{/if}
+					<div class="flex flex-col gap-2 sm:flex-row">
+						<input
+							id="presetName"
+							aria-label="Preset name"
+							class="input input-bordered w-full"
+							maxlength="19"
+							placeholder="Preset name, e.g. Warm-up"
+							bind:value={presetNameField}
+						/>
+						<button class="btn" onclick={savePreset}>
+							{presetCount() === PRESET_SLOTS ? 'Replace preset' : 'Save preset'}
+						</button>
 					</div>
-					<progress
-						class="progress progress-primary w-full"
-						value={trainerState.hold_progress * 100}
-						max="100"
-					></progress>
-					<div class="label">
-						{trainerState.hold_complete
-							? 'Hold complete'
-							: trainerState.in_zone
-								? trainerState.hold_seconds_held.toFixed(1) + ' s in the goal'
-								: trainerState.goal_level > 0
-									? 'Reach the goal, and stay under its upper limit'
-									: 'Pick a level, or leave it on free play'}
-					</div>
-				</div>
-			</div>
+				{/if}
+			{/if}
 		</div>
+
+		{#if presetCount() > 0}
+			<div class="flex min-w-0 flex-col gap-2">
+				<span class="label">Apply a saved setup</span>
+				{#each Array(presetCount()) as _, slot (slot)}
+					<button type="button" class="choice-tile" onclick={() => loadPreset(slot)}>
+						<span class="text-base font-bold">{presetName(slot)}</span>
+						<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
 </SettingsCard>
+{/if}
 
 <SettingsCard collapsible={true} open={false}>
 	{#snippet icon()}
-		<Device class="mr-2 h-6 w-6 shrink-0 self-end" />
+		<Sliders class="mr-2 h-6 w-6 shrink-0" />
 	{/snippet}
 	{#snippet title()}
-		<span>Display</span>
+		<span>Pacing settings</span>
 	{/snippet}
 
-	<div class="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
-		<div class="fieldset">
-			<label class="label" for="brightness">Brightness ({settings.display_brightness} %)</label>
-			<input
-				id="brightness"
-				type="range"
-				class="range range-primary"
-				min="1"
-				max="100"
-				step="1"
-				bind:value={settings.display_brightness}
-				onchange={() => saveSettings({ display_brightness: settings.display_brightness })}
-			/>
-			<div class="label">
-				Panel: {trainerState.display_present ? 'present' : 'not found'}, {trainerState.display_frames}
-				frames drawn
-			</div>
-		</div>
-
-		<div class="fieldset">
-			<label class="label" for="dim">Idle brightness ({settings.dim_brightness} %)</label>
-			<input
-				id="dim"
-				type="range"
-				class="range range-secondary"
-				min="0"
-				max="100"
-				step="1"
-				bind:value={settings.dim_brightness}
-				onchange={() => saveSettings({ dim_brightness: settings.dim_brightness })}
-			/>
-		</div>
-
-		<div class="fieldset">
-			<label class="label" for="timeout">
-				Dim after ({settings.display_timeout_s === 0 ? 'never' : settings.display_timeout_s + ' s'})
-			</label>
-			<input
-				id="timeout"
-				type="range"
-				class="range range-secondary"
-				min="0"
-				max="600"
-				step="10"
-				bind:value={settings.display_timeout_s}
-				onchange={() => saveSettings({ display_timeout_s: settings.display_timeout_s })}
-			/>
-			<div class="label">0 keeps the panel at full brightness. It never dims during a session.</div>
-		</div>
-
-		<div class="fieldset">
-			<label class="label cursor-pointer justify-start" for="displayon">
-				<input
-					id="displayon"
-					type="checkbox"
-					class="toggle toggle-primary mr-3"
-					bind:checked={trainerState.display_on}
-					onchange={() => command({ display_on: trainerState.display_on })}
-				/>
-				<span class="text-base">Panel on</span>
-			</label>
-			<div class="label">
-				Touch: {trainerState.touch_present ? 'present' : 'not found'}, {trainerState.touch_presses} presses.
-				A tap on the gauge starts or stops a session, the burger button opens the menu; swipe right goes back.
-			</div>
-		</div>
+	<div class="label">
+		Set hold duration, reps per set and rest between reps.
 	</div>
-</SettingsCard>
-
-<SettingsCard collapsible={true} open={false}>
-	{#snippet icon()}
-		<Sensor class="mr-2 h-6 w-6 shrink-0 self-end" />
-	{/snippet}
-	{#snippet title()}
-		<span>Sensor and board</span>
-	{/snippet}
-
-	<div class="stats stats-vertical shadow sm:stats-horizontal">
-		<div class="stat">
-			<div class="stat-title">Sensor</div>
-			<div class="stat-value text-xl">{trainerState.sensor_model}</div>
-			<div class="stat-desc">
-				model id 0x{trainerState.sensor_model_id.toString(16).toUpperCase()}
-			</div>
-			<div class="stat-desc">{trainerState.sensor_mode}</div>
-		</div>
-		<div class="stat">
-			<div class="stat-title">Samples</div>
-			<div class="stat-value text-xl">{trainerState.sensor_good}</div>
-			<div class="stat-desc">{trainerState.sensor_bad} rejected</div>
-			<div class="stat-desc">{trainerState.sensor_status_text}</div>
-		</div>
-		<div class="stat">
-			<div class="stat-title">Raw depth</div>
-			<div class="stat-value text-xl">
-				{trainerState.depth_raw_mm >= 0 ? trainerState.depth_raw_mm.toFixed(0) + ' mm' : '--'}
-			</div>
-			<div class="stat-desc">filtered {trainerState.depth_mm.toFixed(1)} mm</div>
-			<div class="stat-desc">reference {trainerState.reference_mm.toFixed(0)} mm</div>
-		</div>
-		<div class="stat">
-			<div class="stat-title">Battery</div>
-			<div class="stat-value text-xl">
-				{trainerState.battery_known ? trainerState.battery_v.toFixed(2) + ' V' : '--'}
-			</div>
-			<div class="stat-desc">meaningless while USB is connected</div>
-		</div>
-	</div>
-
-	<div class="mt-4 text-sm opacity-70">
-		The sensor sits on the same I2C bus as the touch controller and the display expander: SDA
-		GPIO47, SCL GPIO48, address 0x29, 3.3 V. A second device on that bus at 0x29 is not possible
-		without moving the touch controller.
-	</div>
+	<PacingSettings />
 </SettingsCard>

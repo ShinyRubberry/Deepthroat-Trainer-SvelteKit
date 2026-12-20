@@ -168,6 +168,15 @@ export interface TrainerSettings {
 	ladder_preset4_base: number;
 	ladder_preset4_width: number;
 	ladder_preset4_levels: number;
+	game_preset_count: number;
+	game_preset1_name: string;
+	game_preset1_data: string;
+	game_preset2_name: string;
+	game_preset2_data: string;
+	game_preset3_name: string;
+	game_preset3_data: string;
+	game_preset4_name: string;
+	game_preset4_data: string;
 	/* Dynamic level and preset keys are read by name. */
 	[key: string]: number | boolean | string;
 }
@@ -325,5 +334,14 @@ export const trainerSettingsDefaults: TrainerSettings = {
 	ladder_preset4_name: '',
 	ladder_preset4_base: 0,
 	ladder_preset4_width: 50,
-	ladder_preset4_levels: 2
+	ladder_preset4_levels: 2,
+	game_preset_count: 0,
+	game_preset1_name: '',
+	game_preset1_data: '',
+	game_preset2_name: '',
+	game_preset2_data: '',
+	game_preset3_name: '',
+	game_preset3_data: '',
+	game_preset4_name: '',
+	game_preset4_data: ''
 };

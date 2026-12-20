@@ -134,13 +134,6 @@ static trainer::TrainingConfig buildTrainingConfig()
     return config;
 }
 
-static void publishSettings(const TrainerSettings &value)
-{
-    settingsBuffers[settingsWriteIndex] = value;
-    settingsActive = &settingsBuffers[settingsWriteIndex];
-    settingsWriteIndex = (settingsWriteIndex == 0) ? 1 : 0;
-}
-
 static uint32_t lastSessionAtEpoch = 0;
 
 static float depthMm = 0.0f;
@@ -294,12 +287,17 @@ static void setMenuNotice(const char *text)
 
 static void refreshSettings(bool invalidateDisplay)
 {
-    TrainerSettings loaded;
-    trainerSettingsService.read([&loaded](TrainerSettings &value)
-                                { loaded = value; });
+    /* Read straight into the spare buffer: TrainerSettings now carries the preset
+     * strings (several kilobytes), so a local copy here would overflow the httpd
+     * task stack when a settings update runs from a browser request. */
+    const uint8_t previousUnits = cfg().units;
+    TrainerSettings &next = settingsBuffers[settingsWriteIndex];
+    trainerSettingsService.read([&next](TrainerSettings &value)
+                                { next = value; });
+    settingsActive = &next;
+    settingsWriteIndex = (settingsWriteIndex == 0) ? 1 : 0;
 
-    const bool unitsChanged = (loaded.units != cfg().units);
-    publishSettings(loaded);
+    const bool unitsChanged = (next.units != previousUnits);
 
     display.setBrightness(cfg().display_brightness);
 

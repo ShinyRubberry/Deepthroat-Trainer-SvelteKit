@@ -92,11 +92,15 @@
 		}
 	}
 
+	let connectionLost = false;
 	const handleOpen = () => {
+		if (!connectionLost) return;
+		connectionLost = false;
 		notifications.success('Connection to device established', 5000);
 	};
 
 	const handleClose = () => {
+		connectionLost = true;
 		notifications.error('Connection to device lost', 5000);
 		telemetry.setRSSI({ rssi: 0, ssid: '' });
 	};
@@ -139,7 +143,6 @@
 		telemetry.setEthernet(data);
 	};
 
-	let menuOpen = $state(false);
 </script>
 
 <svelte:head>
@@ -149,24 +152,13 @@
 {#if page.data.features.security && $user.bearer_token === ''}
 	<Login signIn={initSocket} />
 {:else}
-	<div class="drawer lg:drawer-open">
-		<input id="main-menu" type="checkbox" class="drawer-toggle" bind:checked={menuOpen} />
-		<div class="drawer-content flex flex-col">
-			<!-- Status bar content here -->
+	<a class="skip-link" href="#main-content">Skip to content</a>
+	<div class="app-shell">
+		<main id="main-content" tabindex="-1" class="flex min-w-0 flex-col">
 			<Statusbar />
-
-			<!-- Main page content here -->
 			{@render children?.()}
-		</div>
-		<!-- Side Navigation -->
-		<div class="drawer-side z-30 shadow-lg">
-			<label for="main-menu" class="drawer-overlay"></label>
-			<Menu
-				closeMenu={() => {
-					menuOpen = false;
-				}}
-			/>
-		</div>
+		</main>
+		<Menu />
 	</div>
 {/if}
 

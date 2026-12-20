@@ -45,6 +45,7 @@ def integer_constant(path: Path, name: str) -> int:
 def dynamic_settings_keys() -> set[str]:
     levels = integer_constant(MATH, "kMaxLevels")
     presets = integer_constant(SETTINGS, "kLadderPresets")
+    game_presets = integer_constant(SETTINGS, "kGamePresets")
     keys = set()
     for i in range(1, levels + 1):
         keys.add(f"level{i}_mm")
@@ -54,6 +55,9 @@ def dynamic_settings_keys() -> set[str]:
         keys.add(f"ladder_preset{i}_base")
         keys.add(f"ladder_preset{i}_width")
         keys.add(f"ladder_preset{i}_levels")
+    for i in range(1, game_presets + 1):
+        keys.add(f"game_preset{i}_name")
+        keys.add(f"game_preset{i}_data")
     return keys
 
 

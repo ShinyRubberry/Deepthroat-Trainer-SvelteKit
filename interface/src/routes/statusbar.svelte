@@ -6,7 +6,6 @@
 	import { user } from '$lib/stores/user';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import WiFiOff from '~icons/tabler/wifi-off';
-	import Hamburger from '~icons/tabler/menu-2';
 	import Power from '~icons/tabler/power';
 	import Cancel from '~icons/tabler/x';
 	import RssiIndicator from '$lib/components/RSSIIndicator.svelte';
@@ -14,6 +13,36 @@
 	import UpdateIndicator from '$lib/components/UpdateIndicator.svelte';
 	import PlugConnected from '~icons/tabler/plug-connected';
 	import PlugConnectedX from '~icons/tabler/plug-connected-x';
+
+	type sectionTab = { title: string; href: string };
+
+	/* Subpages of a section are tabs under the page title. Hidden when a section has
+	 * only one available tab, so the bar does not repeat the title. */
+	let sectionTabs = $derived.by((): sectionTab[] => {
+		const path = page.url.pathname;
+		const features = page.data.features;
+		let tabs: sectionTab[] = [];
+		if (path.startsWith('/wifi')) {
+			tabs = [
+				{ title: 'Station', href: '/wifi/sta' },
+				{ title: 'Access Point', href: '/wifi/ap' }
+			];
+		} else if (path.startsWith('/connections')) {
+			if (features.mqtt) tabs.push({ title: 'MQTT', href: '/connections/mqtt' });
+			if (features.ntp) tabs.push({ title: 'NTP', href: '/connections/ntp' });
+		} else if (path.startsWith('/system')) {
+			tabs.push({ title: 'Status', href: '/system/status' });
+			if (features.analytics) tabs.push({ title: 'Metrics', href: '/system/metrics' });
+			if (features.coredump) tabs.push({ title: 'Core Dump', href: '/system/coredump' });
+			if (
+				(features.ota || features.upload_firmware || features.download_firmware) &&
+				(!features.security || $user.admin)
+			) {
+				tabs.push({ title: 'Update', href: '/system/update' });
+			}
+		}
+		return tabs;
+	});
 
 	async function postSleep() {
 		const response = await fetch('/rest/sleep', {
@@ -40,13 +69,10 @@
 	}
 </script>
 
-<div class="navbar bg-base-300 sticky top-0 z-10 h-12 min-h-fit drop-shadow-lg lg:h-16">
+<div class="bg-base-300 sticky top-0 z-10 drop-shadow-lg">
+	<div class="navbar h-14 min-h-fit lg:h-16">
 	<div class="flex-1 flex items-center justify-left">
-		<!-- Page Hamburger Icon here -->
-		<label for="main-menu" class="btn btn-ghost btn-circle btn-sm drawer-button lg:hidden"
-			><Hamburger class="h-6 w-auto" /></label
-		>
-		<span class="inline-block px-2 text-xl font-bold lg:text-2xl">{page.data.title}</span>
+		<h1 class="px-2 text-xl font-bold lg:text-2xl">{page.data.title}</h1>
 	</div>
 	<div class="indicator flex-none">
 		<UpdateIndicator />
@@ -83,9 +109,24 @@
 
 	{#if page.data.features.sleep}
 		<div class="flex-none">
-			<button class="btn btn-square btn-ghost h-9 w-10" onclick={confirmSleep}>
-				<Power class="text-error h-9 w-9" />
+			<button class="btn btn-square btn-ghost h-12 w-12" aria-label="Power down" onclick={confirmSleep}>
+				<Power class="text-error h-8 w-8" />
 			</button>
 		</div>
+	{/if}
+	</div>
+	{#if sectionTabs.length > 1}
+		<nav class="section-tabs bg-base-300" aria-label="Section">
+			{#each sectionTabs as tab (tab.href)}
+				<a
+					href={tab.href}
+					class="section-tab"
+					class:section-tab-active={page.url.pathname === tab.href}
+					aria-current={page.url.pathname === tab.href ? 'page' : undefined}
+				>
+					{tab.title}
+				</a>
+			{/each}
+		</nav>
 	{/if}
 </div>

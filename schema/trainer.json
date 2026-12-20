@@ -647,6 +647,42 @@
     "ladder_preset4_levels": {
       "type": "number",
       "default": 2
+    },
+    "game_preset_count": {
+      "type": "number",
+      "default": 0
+    },
+    "game_preset1_name": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset1_data": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset2_name": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset2_data": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset3_name": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset3_data": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset4_name": {
+      "type": "string",
+      "default": ""
+    },
+    "game_preset4_data": {
+      "type": "string",
+      "default": ""
     }
   }
 }

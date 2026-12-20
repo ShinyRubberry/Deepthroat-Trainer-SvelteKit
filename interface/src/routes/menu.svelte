@@ -2,258 +2,56 @@
 	import logo from '$lib/assets/logo.png';
 	import Github from '~icons/tabler/brand-github';
 	import Discord from '~icons/tabler/brand-discord';
-	import Users from '~icons/tabler/users';
 	import Settings from '~icons/tabler/settings';
-	import Health from '~icons/tabler/stethoscope';
-	import Update from '~icons/tabler/refresh-alert';
-	import WiFi from '~icons/tabler/wifi';
-	import Router from '~icons/tabler/router';
-	import AP from '~icons/tabler/access-point';
-	import Remote from '~icons/tabler/network';
 	import Avatar from '~icons/tabler/user-circle';
 	import Logout from '~icons/tabler/logout';
-	import Copyright from '~icons/tabler/copyright';
-	import MQTT from '~icons/tabler/topology-star-3';
-	import NTP from '~icons/tabler/clock-check';
-	import Metrics from '~icons/tabler/report-analytics';
-	import Bug from '~icons/tabler/bug';
-	import PlugConnected from '~icons/tabler/plug-connected';
-	import Engine from '~icons/tabler/target-arrow';
-	import Ruler from '~icons/tabler/ruler-measure';
+	import Engine from '~icons/tabler/player-play';
 	import Ladder from '~icons/tabler/list-numbers';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 
-	let { closeMenu } = $props();
-
-	const github = { href: 'https://github.com/' + page.data.github, active: true };
-
-	const discord = { href: 'https://discord.gg/MTn9mVUG5n', active: true };
-
-	type menuItem = {
-		title: string;
-		icon: typeof Engine;
-		href?: string;
-		feature: boolean;
-		active?: boolean;
-		submenu?: subMenuItem[];
-	};
-
-	type subMenuItem = {
-		title: string;
-		icon: typeof Engine;
-		href: string;
-		feature: boolean;
-		active?: boolean;
-	};
-
-	let menuItems = $state([
-		{
-			title: 'Trainer',
-			icon: Engine,
-			href: '/trainer',
-			feature: true
-		},
-		{
-			title: 'Game',
-			icon: Ladder,
-			href: '/game',
-			feature: true
-		},
-		{
-			title: 'Setup',
-			icon: Ruler,
-			href: '/setup',
-			feature: true
-		},
-		{
-			title: 'Connections',
-			icon: Remote,
-			feature: page.data.features.mqtt || page.data.features.ntp,
-			submenu: [
-				{
-					title: 'MQTT',
-					icon: MQTT,
-					href: '/connections/mqtt',
-					feature: page.data.features.mqtt
-				},
-				{
-					title: 'NTP',
-					icon: NTP,
-					href: '/connections/ntp',
-					feature: page.data.features.ntp
-				}
-			]
-		},
-		{
-			title: 'WiFi',
-			icon: WiFi,
-			feature: true,
-			submenu: [
-				{
-					title: 'WiFi Station',
-					icon: Router,
-					href: '/wifi/sta',
-					feature: true
-				},
-				{
-					title: 'Access Point',
-					icon: AP,
-					href: '/wifi/ap',
-					feature: true
-				}
-			]
-		},
-		{
-			title: 'Ethernet',
-			icon: PlugConnected,
-			href: '/ethernet',
-			feature: page.data.features.ethernet
-		},
-		{
-			title: 'Users',
-			icon: Users,
-			href: '/user',
-			feature: page.data.features.security && $user.admin
-		},
-		{
-			title: 'System',
-			icon: Settings,
-			feature: true,
-			submenu: [
-				{
-					title: 'System Status',
-					icon: Health,
-					href: '/system/status',
-					feature: true
-				},
-				{
-					title: 'System Metrics',
-					icon: Metrics,
-					href: '/system/metrics',
-					feature: page.data.features.analytics
-				},
-				{
-					title: 'Core Dump',
-					icon: Bug,
-					href: '/system/coredump',
-					feature: page.data.features.coredump
-				},
-				{
-					title: 'Firmware Update',
-					icon: Update,
-					href: '/system/update',
-					feature:
-						(page.data.features.ota ||
-							page.data.features.upload_firmware ||
-							page.data.features.download_firmware) &&
-						(!page.data.features.security || $user.admin)
-				}
-			]
-		}
-	] as menuItem[]);
-
-	function setActiveMenuItem(targetTitle: string) {
-		menuItems.forEach((item) => {
-			item.active = item.title === targetTitle;
-			item.submenu?.forEach((subItem) => {
-				subItem.active = subItem.title === targetTitle;
-			});
-		});
-		closeMenu();
-	}
-
-	$effect(() => {
-		setActiveMenuItem(page.data.title);
-	});
+	const areas = [
+		{ title: 'Play', icon: Engine, href: '/trainer' },
+		{ title: 'Game settings', icon: Ladder, href: '/game' },
+		{ title: 'Settings', icon: Settings, href: '/settings' }
+	];
+	let active = $derived(
+		areas.find((area) => page.url.pathname === area.href || page.url.pathname.startsWith(area.href + '/'))
+			?.href ?? '/settings'
+	);
 </script>
 
-<div class="bg-base-200 text-base-content flex h-full w-80 flex-col p-4">
-	<!-- Sidebar content here -->
-	<a
-		href="/"
-		class="rounded-box mb-4 flex items-center hover:scale-[1.02] active:scale-[0.98]"
-		onclick={() => setActiveMenuItem('')}
-	>
-		<img src={logo} alt="Logo" class="max-h-12 max-w-12 h-auto w-auto object-contain" />
-		<h1 class="px-4 text-2xl font-bold">{page.data.appName}</h1>
+<aside class="app-menu">
+	<a href="/" class="mb-6 hidden items-center gap-3 text-xl font-bold lg:flex">
+		<img src={logo} alt="" class="h-9 w-9 object-contain opacity-75" />
+		{page.data.appName}
 	</a>
-	<ul class="menu w-full rounded-box menu-vertical flex-nowrap overflow-y-auto">
-		{#each menuItems as menuItem, i (menuItem.title)}
-			{#if menuItem.feature}
-				<li>
-					{#if menuItem.submenu}
-						<details open={menuItem.submenu.some((subItem) => subItem.active)}>
-							<summary class="text-lg font-bold">
-								<menuItem.icon class="h-6 w-6" />
-								{menuItem.title}
-							</summary>
-							<ul>
-								{#each menuItem.submenu as subMenuItem}
-									{#if subMenuItem.feature}
-										<li class="hover-bordered">
-											<a
-												href={subMenuItem.href}
-												class:bg-base-100={subMenuItem.active}
-												class="text-ml font-bold"
-												onclick={() => {
-													setActiveMenuItem(subMenuItem.title);
-												}}><subMenuItem.icon class="h-5 w-5" />{subMenuItem.title}</a
-											>
-										</li>
-									{/if}
-								{/each}
-							</ul>
-						</details>
-					{:else}
-						<a
-							href={menuItem.href}
-							class:bg-base-100={menuItem.active}
-							class="text-lg font-bold"
-							onclick={() => {
-								setActiveMenuItem(menuItem.title);
-							}}><menuItem.icon class="h-6 w-6" />{menuItem.title}</a
-						>
-					{/if}
-				</li>
-			{/if}
+	<nav class="primary-nav" aria-label="Main">
+		{#each areas as area (area.href)}
+			<a href={area.href} aria-current={area.href === active ? 'page' : undefined}>
+				<area.icon class="h-5 w-5 shrink-0" aria-hidden="true" />
+				{area.title}
+			</a>
 		{/each}
-	</ul>
-
-	<div class="flex-col"></div>
-	<div class="grow"></div>
-
-	{#if page.data.features.security}
-		<div class="flex items-center">
-			<Avatar class="h-8 w-8" />
-			<span class="grow px-4 text-xl font-bold">{$user.username}</span>
-			<!-- svelte-ignore a11y_click_events_have_key_events -->
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div
-				class="btn btn-ghost"
-				onclick={() => {
-					user.invalidate();
-				}}
-			>
-				<Logout class="h-8 w-8 rotate-180" />
+	</nav>
+	<div class="mt-auto px-4 lg:block lg:px-0" class:hidden={page.url.pathname !== '/settings'}>
+		{#if page.data.features.security}
+			<div class="app-menu-account flex items-center gap-3">
+				<Avatar class="h-6 w-6" aria-hidden="true" />
+				<span class="grow truncate">{$user.username}</span>
+				<button type="button" class="btn btn-ghost" onclick={() => user.invalidate()}>
+					<Logout class="h-5 w-5 rotate-180" /> Log out
+				</button>
 			</div>
-		</div>
-	{/if}
-
-	<div class="divider my-0"></div>
-	<div class="flex items-center">
-		{#if github.active}
-			<a href={github.href} class="btn btn-ghost" target="_blank" rel="noopener noreferrer"
-				><Github class="h-5 w-5" /></a
-			>
 		{/if}
-		{#if discord.active}
-			<a href={discord.href} class="btn btn-ghost" target="_blank" rel="noopener noreferrer"
-				><Discord class="h-5 w-5" /></a
-			>
-		{/if}
-		<div class="inline-flex grow items-center justify-end text-sm">
-			<Copyright class="h-4 w-4" /><span class="px-2">{page.data.copyright}</span>
+		<div class="flex flex-wrap items-center border-t border-base-300 py-2">
+			<a href={'https://github.com/' + page.data.github} aria-label="GitHub" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">
+				<Github class="h-5 w-5" />
+			</a>
+			<a href="https://discord.gg/MTn9mVUG5n" aria-label="Discord" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">
+				<Discord class="h-5 w-5" />
+			</a>
+			<span class="ml-auto text-sm opacity-75">© {page.data.copyright}</span>
 		</div>
 	</div>
-</div>
+</aside>
