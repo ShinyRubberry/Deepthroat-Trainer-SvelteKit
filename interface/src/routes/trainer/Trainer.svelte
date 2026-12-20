@@ -332,6 +332,12 @@
 		});
 	}
 
+	async function disableAllShocks() {
+		settings.shock_enabled = false;
+		await shockMonitor.stop();
+		await trainer.loadSettings();
+	}
+
 	async function runManualAction(kind: 'shock' | 'warning' | 'pleasure') {
 		if (manualActionsLocked) return;
 		if (kind === 'pleasure' && pleasureActionCollars.length === 0) return;
@@ -394,6 +400,12 @@
 		};
 	});
 </script>
+
+<div class="mx-auto mb-4 w-full max-w-5xl">
+	<button type="button" class="btn btn-error min-h-16 w-full text-lg" onclick={disableAllShocks}>
+		DISABLE ALL SHOCKS
+	</button>
+</div>
 
 {#if trainerState.session_active}
 <SettingsCard collapsible={false}>
