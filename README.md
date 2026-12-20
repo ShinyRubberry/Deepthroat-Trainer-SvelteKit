@@ -381,7 +381,13 @@ game is running:
   starting level and the Pain & Pleasure assignment). Four slots; the fifth save
   overwrites slot 4.
 * **Game running:** the wizard is replaced by the live ring and stats plus the
-  running game summary and one large **Stop game** button.
+  running game summary and one large **Stop game** button. A top action strip
+  offers single-tap **Shock**, **Warning** (beep to Pain/Both collars, no level)
+  and **Pleasure** (vibrate to Pleasure/Both collars, always the global maximum),
+  plus the current **punishment level** with fast −10/−5/+5/+10 buttons.
+  Shock uses the punishment level, Warning beeps at 0 % and Pleasure uses
+  `shock_max_intensity`; all are clamped by the global caps. Buttons briefly
+  lock for `shock_min_gap_ms` after a command.
 * The sensor-ready row stays above the wizard: **Set zero here** while idle,
   **Reset peak** while a game runs. A link jumps to **Game settings** for the
   advanced parts.
@@ -539,14 +545,19 @@ settings are the control surface:
 | `shock_max_intensity` | `30` | percent cap; no request can go above it |
 | `shock_max_duration_ms` | `2000` | cap on one command |
 | `shock_min_gap_ms` | `500` | quiet time before the next command is accepted |
+| `shock_manual_intensity` | `-1` | last live-session intensity; `-1` falls back to `shock_max_intensity` and is clamped to it |
 
 The old `shock_id` and `shock_channel` remain only to seed the first collar
 (disabled, unverified) from an existing configuration.
 
 `POST /rest/shock/fire` takes `{"collar": N, ...}` for a test sound or
 `{"role": "pain" | "pleasure", ...}` (with optional `"collars": [N, ...]`) for
-every verified collar assigned that role in the game setup; role fires choose
-shock for pain and vibrate for pleasure. Applying a saved preset restores its
+every verified collar assigned that role in the game setup. An explicit `type`
+(`shock`, `vibrate`, `sound`) selects the command, while omitting it keeps the
+default pain→shock, pleasure→vibrate. The live action strip uses pain+sound for
+Warning, pain+shock at the current punishment level for Shock, pleasure+vibrate
+at the global maximum for Pleasure, and persists the punishment level in
+`shock_manual_intensity`. Applying a saved preset restores its
 role map; presets without roles start all collars off. A game mode calls `trainerShock.fire(targets, count, cmd, percent,
 ms, why)` from `main.cpp`. Both paths return the same refusals: 409 when off, 429
 inside the gap, 503 when the radio is not ready or the queue is full. Multiple

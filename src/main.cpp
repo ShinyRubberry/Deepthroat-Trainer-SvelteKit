@@ -2253,6 +2253,7 @@ void setup()
             }
 
             shock::Cmd cmd = shock::Cmd::Shock;
+            const bool hasType = !doc["type"].isNull();
             if (!shock::cmdFromName(doc["type"] | "shock", cmd))
             {
                 return request->reply(400, "text/plain", "type is shock, vibrate, sound or stop");
@@ -2292,12 +2293,12 @@ void setup()
                 if (shock::iequals(roleName, "pain"))
                 {
                     wantedRole = 1;
-                    cmd = shock::Cmd::Shock;
+                    if (!hasType) cmd = shock::Cmd::Shock;
                 }
                 else if (shock::iequals(roleName, "pleasure"))
                 {
                     wantedRole = 2;
-                    cmd = shock::Cmd::Vibrate;
+                    if (!hasType) cmd = shock::Cmd::Vibrate;
                 }
                 else
                 {

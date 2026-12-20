@@ -52,6 +52,8 @@ commits; the terms below are load-bearing, not decoration.
 | **channel** | Which receiver a command addresses on a remote's ID: CH1, CH2 or CH3. |
 | **role** | The part a verified collar plays in the current game setup: `pain` (shock), `pleasure` (vibrate) or `both`. Owned by the game setup, not the collar configuration; an unassigned collar is `off` and never targeted by role requests. |
 | **verified** | A collar that has answered a Test sound. Only verified collars are targeted by role requests. |
+| **manual action** | A single-tap command issued from the live session strip: Shock (Pain/Both shock at the current punishment level), Warning (Pain/Both beep, no level), or Pleasure (Pleasure/Both vibrate at the global maximum). |
+| **punishment level** | The persisted intensity for Shock, adjusted in the live strip with −10 / −5 / +5 / +10 steps and always clamped to the global intensity cap. Pleasure does not use it. |
 | **learn** | Reading a paired collar's remote ID and channel by listening for one press of its handheld remote. Needs a receiver module on the RX pin. |
 | **pair** | Teaching a collar to answer the trainer's transmitter ID instead of its original remote, using the collar's own pairing sequence and a pairing signal. Replaces the collar's previous remote. |
 

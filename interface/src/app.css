@@ -750,7 +750,7 @@ label.label.cursor-pointer {
 	--btn-fg: #f2e8e2;
 }
 
-.trainer-theme .btn:not(.btn-primary):not(.btn-error):not(.btn-success):not(.btn-secondary):not(.btn-ghost):not(.btn-outline):not(.btn-link):not(.role-choice) {
+.trainer-theme .btn:not(.btn-primary):not(.btn-error):not(.btn-success):not(.btn-secondary):not(.btn-ghost):not(.btn-outline):not(.btn-link):not(.role-choice):not(.live-action) {
 	border: 1px solid var(--dtt-line);
 	background: var(--dtt-surface-3);
 	color: var(--dtt-ink);
@@ -1803,6 +1803,156 @@ label.label.cursor-pointer {
 }
 
 /* Play: one live cockpit while a game runs, compact setup while idle. */
+
+.trainer-theme .live-action-strip {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.85rem;
+	margin-bottom: 1rem;
+	padding: 0.9rem;
+	border: 1px solid var(--dtt-line);
+	border-radius: 0.85rem;
+	background: #100b0d;
+}
+
+.trainer-theme .live-action-buttons {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0.5rem;
+}
+
+.trainer-theme .btn.live-action {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.1rem;
+	min-height: 3.5rem;
+	padding-inline: 0.45rem;
+	color: var(--dtt-ink);
+	line-height: 1.15;
+}
+
+.trainer-theme .live-action-name {
+	font-size: 0.95rem;
+	font-weight: 700;
+}
+
+.trainer-theme .live-action-sub {
+	color: var(--dtt-muted);
+	font-size: 0.7rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.trainer-theme .btn.live-action-shock {
+	border: 1px solid rgba(239, 91, 104, 0.38);
+	background: rgba(239, 91, 104, 0.09);
+}
+
+.trainer-theme .btn.live-action-warning {
+	border: 1px solid rgba(214, 161, 95, 0.38);
+	background: rgba(214, 161, 95, 0.09);
+}
+
+.trainer-theme .btn.live-action-pleasure {
+	border: 1px solid rgba(133, 183, 150, 0.38);
+	background: rgba(133, 183, 150, 0.09);
+}
+
+.trainer-theme .btn.live-action:hover:not(:disabled) {
+	border-color: var(--dtt-line-strong);
+	background: var(--dtt-surface-3);
+}
+
+.trainer-theme .btn.live-action:disabled {
+	border-color: var(--dtt-line);
+	background: var(--dtt-surface-2);
+	color: var(--dtt-dim);
+	opacity: 0.7;
+}
+
+.trainer-theme .btn.live-action:disabled .live-action-sub {
+	color: var(--dtt-dim);
+}
+
+.trainer-theme .live-punish {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+}
+
+.trainer-theme .live-punish-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.75rem;
+}
+
+.trainer-theme .live-punish-label {
+	color: var(--dtt-muted);
+	font-size: 0.76rem;
+	font-weight: 600;
+}
+
+.trainer-theme .live-punish-value {
+	color: var(--dtt-ink);
+	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
+	font-size: 1.25rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+}
+
+.trainer-theme .live-punish-steps {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 0.4rem;
+}
+
+.trainer-theme .btn.live-punish-step {
+	border: 1px solid var(--dtt-line-strong);
+	background: var(--dtt-surface-2);
+	color: var(--dtt-ink);
+	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
+	font-size: 0.9rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.trainer-theme .btn.live-punish-step:hover:not(:disabled) {
+	border-color: var(--dtt-cyan);
+	color: var(--dtt-cyan);
+}
+
+.trainer-theme .btn.live-punish-step:disabled {
+	border-color: var(--dtt-line);
+	background: var(--dtt-surface-2);
+	color: var(--dtt-dim);
+	opacity: 0.55;
+}
+
+.trainer-theme .live-action-hint {
+	margin: 0;
+}
+
+.trainer-theme .live-action-hint a {
+	color: var(--dtt-cyan);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+@media (min-width: 720px) {
+	.trainer-theme .live-action-strip {
+		grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+		align-items: end;
+	}
+
+	.trainer-theme .live-action-hint {
+		grid-column: 1 / -1;
+	}
+}
+
 .trainer-theme .live-stop {
 	display: flex;
 	flex-direction: column;

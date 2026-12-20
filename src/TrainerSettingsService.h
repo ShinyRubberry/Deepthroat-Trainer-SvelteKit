@@ -124,6 +124,7 @@ public:
     uint8_t shock_max_intensity = 30;   /* percent */
     uint16_t shock_max_duration_ms = 2000;
     uint16_t shock_min_gap_ms = 500;
+    int16_t shock_manual_intensity = -1; /* last live-session intensity, -1 = use the cap */
 
     /* The collars: label, transmitter ID in on-air byte order, channel CH1..CH3 (0..2),
      * role (0 disabled, 1 pain, 2 pleasure, 3 both) and whether a test shot answered. */
@@ -218,6 +219,7 @@ public:
         root["shock_max_duration_ms"] = settings.shock_max_duration_ms;
         root["shock_min_gap_ms"] = settings.shock_min_gap_ms;
         root["shock_rx_pin"] = settings.shock_rx_pin;
+        root["shock_manual_intensity"] = settings.shock_manual_intensity;
         root["shock_collar_count"] = settings.shock_collar_count;
         char shockKey[40];
         for (int i = 0; i < kMaxShockCollars; ++i)
@@ -402,6 +404,8 @@ public:
         shockMaxDuration = constrain(shockMaxDuration, 50, 5000);
         int shockMinGap = root["shock_min_gap_ms"] | (int)settings.shock_min_gap_ms;
         shockMinGap = constrain(shockMinGap, 0, 10000);
+        int shockManualIntensity = root["shock_manual_intensity"] | (int)settings.shock_manual_intensity;
+        shockManualIntensity = constrain(shockManualIntensity, -1, 100);
 
         /* The collars. A file from before collars existed keeps its old single receiver as
          * collar 1 (disabled and unverified) and the model resets to CaiXianlin. */
@@ -606,7 +610,8 @@ public:
             shockRxPin == (int)settings.shock_rx_pin &&
             shockMaxIntensity == (int)settings.shock_max_intensity &&
             shockMaxDuration == (int)settings.shock_max_duration_ms &&
-            shockMinGap == (int)settings.shock_min_gap_ms && !collarsChanged && !gameRolesChanged &&
+            shockMinGap == (int)settings.shock_min_gap_ms &&
+            shockManualIntensity == (int)settings.shock_manual_intensity && !collarsChanged && !gameRolesChanged &&
             strcmp(praise, settings.praise) == 0)
         {
             return StateUpdateResult::UNCHANGED;
@@ -641,6 +646,7 @@ public:
         settings.shock_max_intensity = (uint8_t)shockMaxIntensity;
         settings.shock_max_duration_ms = (uint16_t)shockMaxDuration;
         settings.shock_min_gap_ms = (uint16_t)shockMinGap;
+        settings.shock_manual_intensity = (int16_t)shockManualIntensity;
         settings.shock_rx_pin = (uint8_t)shockRxPin;
         settings.shock_collar_count = (uint8_t)collarCount;
         for (int i = 0; i < kMaxShockCollars; ++i)
