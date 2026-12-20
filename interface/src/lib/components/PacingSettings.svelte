@@ -11,6 +11,15 @@
 </script>
 
 <div class="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+	{#if Number(settings.play_mode) === 2}
+		<div class="rounded-box bg-base-100 flex items-center p-4 md:col-span-2">
+			<div class="label">
+				In AI mode the director chooses each goal's hold time between 2 s and {Number(
+					settings.ai_hold_max_s
+				).toFixed(0)} s, plus the deadline. Speed, hold and cruelty live in Game settings → AI director.
+			</div>
+		</div>
+	{:else}
 	<NumberStepper
 		id="hold"
 		label="Hold time"
@@ -88,5 +97,6 @@
 				Reps to set a rep target, a rest between reps and how far out counts as a rest.
 			</div>
 		</div>
+	{/if}
 	{/if}
 </div>

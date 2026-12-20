@@ -15,6 +15,7 @@
 
 	const settings = trainer.settings;
 	let progression = $derived(page.url.searchParams.get('section') === 'progression');
+	let aiSection = $derived(page.url.searchParams.get('section') === 'ai');
 	const trainerState = trainer.state;
 
 	function command(patch: Partial<TrainerCommand>) {
@@ -114,11 +115,12 @@
 </script>
 
 <nav class="step-row mx-auto w-full max-w-5xl" aria-label="Game settings">
-	<a href="/game" aria-current={!progression ? 'page' : undefined}>Levels &amp; ladder</a>
+	<a href="/game" aria-current={!progression && !aiSection ? 'page' : undefined}>Levels &amp; ladder</a>
 	<a href="/game?section=progression" aria-current={progression ? 'page' : undefined}>Progression &amp; ending</a>
+	<a href="/game?section=ai" aria-current={aiSection ? 'page' : undefined}>AI director</a>
 </nav>
 
-{#if !progression}
+{#if !progression && !aiSection}
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
@@ -196,7 +198,7 @@
 		</div>
 	</div>
 </SettingsCard>
-{:else}
+{:else if progression}
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
 		<Sliders class="mr-2 h-6 w-6 shrink-0" />
@@ -288,6 +290,65 @@
 				<Sparkles class="mr-2 h-5 w-5" /> Preview the praise on the panel
 			</button>
 		</div>
+	</div>
+	<a class="btn btn-primary w-full" href="/trainer">Return to Play</a>
+</SettingsCard>
+{:else}
+<SettingsCard collapsible={false}>
+	{#snippet icon()}
+		<Sparkles class="mr-2 h-6 w-6 shrink-0" />
+	{/snippet}
+	{#snippet title()}
+		<span>The AI director</span>
+	{/snippet}
+
+	<p class="text-sm opacity-80">
+		In AI mode the director picks each goal from the level ladder: a level band, a hold time
+		and a deadline. It adapts from this session's timings, resets on every Start, and never
+		ends the run. Misses rise in heat and shocks get worse; hits cool the heat and earn a
+		vibrate plus praise.
+	</p>
+
+	<div class="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+		<NumberStepper
+			id="aicruelty"
+			label="Cruelty"
+			value={Number(settings.ai_cruelty)}
+			min={1}
+			max={5}
+			step={1}
+			onchange={(value) => saveSettings({ ai_cruelty: value })}
+		>
+			<div class="label">
+				1 is mostly doable and gentle; 5 aims near the edge of what you have shown this session,
+				with tighter deadlines, shorter warnings and a harder hold. Changes apply live, and lowering
+				takes effect at once.
+			</div>
+		</NumberStepper>
+
+		<NumberStepper
+			id="aiholdmax"
+			label="Longest AI hold"
+			value={Number(settings.ai_hold_max_s)}
+			min={2}
+			max={12}
+			step={1}
+			unit="s"
+			onchange={(value) => saveSettings({ ai_hold_max_s: value })}
+		>
+			<div class="label">
+				The top of the director's hold range. A goal never holds under 2 s and never gives less
+				than 4 s of reaction time on top of the hold, so deadlines stay doable.
+			</div>
+		</NumberStepper>
+	</div>
+
+	<div class="label mt-2">
+		Warnings are panel notices only, with the pending shock and mistake count. Shocks go to collars
+		assigned Pain in the Play wizard, rewards to Pleasure, and both are clamped by the caps in
+		<a class="link" href="/shock">Settings → Shock output</a>; with the output off the director still
+		runs and skips the radio action with a notice. Heat steps add 5 % and 100 ms per miss — smaller
+		steps read as symbolic rather than as a change.
 	</div>
 	<a class="btn btn-primary w-full" href="/trainer">Return to Play</a>
 </SettingsCard>

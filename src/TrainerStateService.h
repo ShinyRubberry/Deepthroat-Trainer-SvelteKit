@@ -118,6 +118,19 @@ public:
     uint16_t repTarget = 0; /* 0 = count up, N = count down from N */
     bool repArmed = true;   /* the depth is back at the start: the next rep counts */
 
+    /* AI director: live goal, countdown and what happened so far this session. */
+    bool aiActive = false;
+    float aiHoldS = 0.0f;
+    float aiDeadlineS = -1.0f;
+    int aiCruelty = 2;
+    int aiHeat = 0;
+    int aiMistakes = 0;
+    bool aiWarning = false;
+    uint8_t aiPendingIntensity = 0;
+    uint16_t aiPendingDurationMs = 0;
+    char aiLastOutcome[64] = "";
+    char aiHistory[160] = "";
+
     /* --- the session before this one --- */
     float lastSessionPeakMm = 0.0f;
     float lastSessionAvgMm = 0.0f;
@@ -215,6 +228,17 @@ public:
         root["rep_target"] = state.repTarget;
         root["rep_armed"] = state.repArmed;
         root["reps_left"] = (state.repTarget > state.repCount) ? (state.repTarget - state.repCount) : 0;
+        root["ai_active"] = state.aiActive;
+        root["ai_hold_s"] = state.aiHoldS;
+        root["ai_deadline_s"] = state.aiDeadlineS;
+        root["ai_cruelty"] = state.aiCruelty;
+        root["ai_heat"] = state.aiHeat;
+        root["ai_mistakes"] = state.aiMistakes;
+        root["ai_warning"] = state.aiWarning;
+        root["ai_pending_intensity"] = state.aiPendingIntensity;
+        root["ai_pending_duration_ms"] = state.aiPendingDurationMs;
+        root["ai_last_outcome"] = state.aiLastOutcome;
+        root["ai_history"] = state.aiHistory;
         root["last_session_peak_mm"] = state.lastSessionPeakMm;
         root["last_session_avg_mm"] = state.lastSessionAvgMm;
         root["last_session_seconds"] = state.lastSessionSeconds;

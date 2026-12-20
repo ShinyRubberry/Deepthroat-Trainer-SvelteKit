@@ -38,6 +38,17 @@ struct TrainerScreen
     uint16_t repCount = 0;
     uint16_t repTarget = 0; /* 0 = count up */
 
+    /* AI director: the panel carries the goal, countdown, heat and pending shock so
+     * the player does not need the web UI to know what is happening. */
+    bool aiActive = false;
+    bool aiWarning = false;
+    float aiDeadlineS = -1.0f;
+    float aiHoldS = 0.0f;
+    int aiHeat = 0;
+    int aiMistakes = 0;
+    uint8_t aiNextIntensity = 0;
+    uint16_t aiNextDurationMs = 0;
+
     /* A panel animation in flight: 0 none, 1 a rep counted, 2 the set is finished. The
      * start time is the device clock, so the display ends it by itself and the normal
      * layout returns - even if the client that asked for it is long gone. */

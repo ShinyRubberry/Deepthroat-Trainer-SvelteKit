@@ -526,8 +526,12 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
         drawCentered(&FreeSansBold24pt7b, READOUT_SCALE, CX, READOUT_CY, buffer, COL_TEXT);
     }
 
-    char peak[24];
-    if (screen.unit == 0)
+    char peak[32];
+    if (screen.aiActive)
+    {
+        snprintf(peak, sizeof(peak), "HEAT %d MIST %d", screen.aiHeat, screen.aiMistakes);
+    }
+    else if (screen.unit == 0)
     {
         snprintf(peak, sizeof(peak), "PEAK %d", (int)lroundf(screen.peakMm));
     }
@@ -541,7 +545,8 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
         eraseBox(CX, HEADER_CY, _lastPeakWidth / 2 + 6, halfHeight);
         _lastPeakLine = peak;
         _lastPeakWidth = textWidth(&FreeSans9pt7b, peak, 1);
-        drawCentered(&FreeSans9pt7b, 1, CX, HEADER_CY, peak, COL_DIM);
+        drawCentered(&FreeSans9pt7b, 1, CX, HEADER_CY, peak,
+                     (screen.aiActive && screen.aiHeat > 0) ? COL_GOAL : COL_DIM);
     }
 }
 
@@ -585,7 +590,13 @@ void TrainerDisplay::drawUnit(const TrainerScreen &screen)
 void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
 {
     char buffer[40];
-    if (screen.repMode)
+    if (screen.aiActive)
+    {
+        snprintf(buffer, sizeof(buffer), "L%d %d-%dMM %.1fS", screen.goalLevel,
+                 (int)lroundf(screen.goalMm), (int)lroundf(screen.goalLimitMm),
+                 (double)screen.aiHoldS);
+    }
+    else if (screen.repMode)
     {
         /* Rep mode: the count takes the line, because the count is the game. The level goes
          * on the line as well, or a climb through the levels after each set would be
@@ -671,16 +682,36 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
      * (the hold countdown, the rest countdown), so the live depth has its home here, and the
      * session clock it used to carry has given it up: Basti asked for exactly that swap. */
     char buffer[56];
-    if (screen.repBreakS > 0)
+    if (!screen.sessionActive)
+    {
+        snprintf(buffer, sizeof(buffer), "open menu to start");
+    }
+    else if (screen.aiActive)
+    {
+        if (screen.aiDeadlineS >= 0.0f)
+        {
+            if (screen.aiWarning)
+            {
+                snprintf(buffer, sizeof(buffer), "WARN %.1fS SHOCK %u%% %uMS", (double)screen.aiDeadlineS,
+                         (unsigned)screen.aiNextIntensity, (unsigned)screen.aiNextDurationMs);
+            }
+            else
+            {
+                snprintf(buffer, sizeof(buffer), "%.1fS LEFT SHOCK %u%% %uMS", (double)screen.aiDeadlineS,
+                         (unsigned)screen.aiNextIntensity, (unsigned)screen.aiNextDurationMs);
+            }
+        }
+        else
+        {
+            snprintf(buffer, sizeof(buffer), "AI choosing the next goal");
+        }
+    }
+    else if (screen.repBreakS > 0)
     {
         /* A rest is counting down above, so the depth comes first here, with the rep it belongs
          * to. The rest counter itself is on the unit line, so it is not repeated. */
         snprintf(buffer, sizeof(buffer), "%d mm  rep %u/%u", (int)lroundf(screen.depthMm),
                  (unsigned)screen.repCount, (unsigned)screen.repTarget);
-    }
-    else if (!screen.sessionActive)
-    {
-        snprintf(buffer, sizeof(buffer), "open menu to start");
     }
     else if (screen.holdComplete)
     {
@@ -704,7 +735,19 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
 
     if (_lastSessionLine != buffer)
     {
-        uint16_t color = screen.repBreakS > 0 ? COL_GOAL : (screen.holdComplete ? COL_ZONE : COL_DIM);
+        uint16_t color = COL_DIM;
+        if (screen.aiActive)
+        {
+            color = screen.aiWarning ? COL_WARN : COL_GOAL;
+        }
+        else if (screen.repBreakS > 0)
+        {
+            color = COL_GOAL;
+        }
+        else if (screen.holdComplete)
+        {
+            color = COL_ZONE;
+        }
         const int16_t halfHeight = (int16_t)pgm_read_byte(&FreeSans9pt7b.yAdvance) / 2 + 3;
         eraseBox(CX, SESSION_CY, _lastSessionWidth / 2 + 6, halfHeight);
         _lastSessionLine = buffer;
