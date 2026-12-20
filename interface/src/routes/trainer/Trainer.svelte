@@ -393,19 +393,23 @@
 		trainer.loadState();
 		trainer.loadSettings();
 		shockMonitor.load();
+		const shockTimer = setInterval(() => shockMonitor.load(), 1000);
 		const unsubscribe = trainer.subscribe();
 		return () => {
 			unsubscribe();
+			clearInterval(shockTimer);
 			if (cooldownTimer) clearTimeout(cooldownTimer);
 		};
 	});
 </script>
 
+{#if trainerState.session_active && shock.enabled}
 <div class="mx-auto mb-4 w-full max-w-5xl">
 	<button type="button" class="btn btn-error min-h-16 w-full text-lg" onclick={disableAllShocks}>
 		DISABLE ALL SHOCKS
 	</button>
 </div>
+{/if}
 
 {#if trainerState.session_active}
 <SettingsCard collapsible={false}>
