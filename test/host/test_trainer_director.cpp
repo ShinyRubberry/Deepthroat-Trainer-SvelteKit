@@ -241,6 +241,86 @@ int main()
     }
     expectTrue("gentle never charges an idle start", !softIdleCharged);
 
+    /* A fault beep comes before its shock, and correcting after the beep cancels it. */
+    bool sawWarning = false;
+    bool shockAfterBeep = false;
+    bool cancelWorks = false;
+    for (uint32_t seed = 1; seed <= 40 && !(shockAfterBeep && cancelWorks); seed++)
+    {
+        trainer::TrainerDirector beeped;
+        beeped.reset(0, seed);
+        cfg = config(5);
+        beeped.tick(input(0), cfg, out);
+        const uint32_t stopAt = (uint32_t)(out[0].deadlineSeconds * 1000.0f) - 2500;
+        uint32_t warnAt = 0;
+        for (uint32_t t = 100; t < stopAt; t += 100)
+        {
+            trainer::DirectorInput in = input(t);
+            in.inZone = t < 1000;
+            in.holdSecondsHeld = (t < 1000) ? 0.5f : 0.0f;
+            n = beeped.tick(in, cfg, out);
+            const int warning = findKind(out, n, trainer::DirectorActionKind::Warning);
+            if (warning >= 0 && std::strstr(out[warning].text, "left band") != nullptr)
+            {
+                sawWarning = true;
+                warnAt = t;
+                expectTrue("no shock on the beep tick", findKind(out, n, trainer::DirectorActionKind::Shock) < 0);
+                expectTrue("fault warning carries the pending shock", std::strstr(out[warning].text, "shock") != nullptr);
+                break;
+            }
+            if (findKind(out, n, trainer::DirectorActionKind::Shock) >= 0)
+            {
+                break;
+            }
+        }
+        if (warnAt == 0)
+        {
+            continue;
+        }
+
+        if (!shockAfterBeep)
+        {
+            trainer::DirectorInput stillOut = input(warnAt + 500);
+            n = beeped.tick(stillOut, cfg, out);
+            expectTrue("still inside the beep lead: no shock yet", findKind(out, n, trainer::DirectorActionKind::Shock) < 0);
+            n = beeped.tick(input(warnAt + 1600), cfg, out);
+            expectTrue("shock arrives after the beep lead", findKind(out, n, trainer::DirectorActionKind::Shock) >= 0);
+            expectInt("the charged fault counts one mistake", beeped.view().mistakes, 1);
+            shockAfterBeep = true;
+        }
+
+        if (!cancelWorks)
+        {
+            trainer::TrainerDirector saved;
+            saved.reset(0, seed);
+            cfg = config(5);
+            saved.tick(input(0), cfg, out);
+            for (uint32_t t = 100; t <= warnAt + 100; t += 100)
+            {
+                trainer::DirectorInput in = input(t);
+                in.inZone = t < 1000 || t >= warnAt + 100;
+                in.holdSecondsHeld = in.inZone ? 0.5f : 0.0f;
+                n = saved.tick(in, cfg, out);
+                if (t == warnAt)
+                {
+                    expectTrue("warning fires while out of band", findKind(out, n, trainer::DirectorActionKind::Warning) >= 0);
+                }
+            }
+            trainer::DirectorInput back = input(warnAt + 300);
+            back.inZone = true;
+            back.holdSecondsHeld = 0.5f;
+            n = saved.tick(back, cfg, out);
+            expectTrue("returning inside the beep lead cancels the shock", findKind(out, n, trainer::DirectorActionKind::Shock) < 0);
+            n = saved.tick(input(warnAt + 1700), cfg, out);
+            expectTrue("cancelled fault does not shock later", findKind(out, n, trainer::DirectorActionKind::Shock) < 0);
+            expectInt("cancelled fault counts no mistake", saved.view().mistakes, 0);
+            cancelWorks = true;
+        }
+    }
+    expectTrue("a non-timeout fault warns with a beep action first", sawWarning);
+    expectTrue("the shock follows the beep lead", shockAfterBeep);
+    expectTrue("returning after the beep cancels the fault", cancelWorks);
+
     std::printf("trainer director: %d checks", checks);
     if (failures == 0)
     {

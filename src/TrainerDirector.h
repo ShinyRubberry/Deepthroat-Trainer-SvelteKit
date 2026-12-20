@@ -26,6 +26,7 @@ constexpr float kDirectorMinHoldS = 2.0f;
 constexpr float kDirectorMinReactionS = 4.0f; /* deadline is never less than hold + this */
 constexpr float kDirectorLeaveGraceS = 2.0f;
 constexpr float kDirectorIdleGraceS = 8.0f;
+constexpr float kDirectorFaultBeepLeadS = 1.5f; /* beep lead before a non-timeout shock */
 constexpr int kDirectorMaxActions = 4;
 constexpr int kDirectorHistoryEntries = 4;
 
@@ -113,6 +114,9 @@ public:
         _idleTracking = false;
         _idleStartMs = 0;
         _idleEvaluated = false;
+        _faultPending = false;
+        _faultPendingLeft = false;
+        _faultPendingUntilMs = 0;
         _historyCount = 0;
         for (int i = 0; i < kMaxLevels; i++)
         {
@@ -187,14 +191,32 @@ public:
         }
 
         const char *fault = nullptr;
+        bool startFaultWarning = false;
+        bool faultWarningLeft = false;
         if (remaining <= 0.0f)
         {
+            _faultPending = false;
             fault = "timeout";
         }
         else if (!in.sampleValid)
         {
             /* No reading: the clock still runs for the deadline, but a gap in the sensor
              * is not the player leaving the band. */
+        }
+        else if (_faultPending)
+        {
+            if (in.inZone || in.holdSecondsHeld > 0.0f)
+            {
+                /* Back in time: the beep gave a chance to correct, no shock, no reset. */
+                _faultPending = false;
+                _outTracking = false;
+                _leftEvaluated = false;
+            }
+            else if ((int32_t)(in.nowMs - _faultPendingUntilMs) >= 0)
+            {
+                _faultPending = false;
+                fault = _faultPendingLeft ? "left band" : "not started";
+            }
         }
         else if (in.inZone || in.holdSecondsHeld > 0.0f)
         {
@@ -215,7 +237,8 @@ public:
                 _leftEvaluated = true;
                 if (cruelty >= 2 && roll() < leaveChargeChance(cruelty))
                 {
-                    fault = "left band";
+                    startFaultWarning = true;
+                    faultWarningLeft = true;
                 }
             }
         }
@@ -232,7 +255,8 @@ public:
                 _idleEvaluated = true;
                 if (cruelty >= 4 && roll() < idleChargeChance(cruelty))
                 {
-                    fault = "not started";
+                    startFaultWarning = true;
+                    faultWarningLeft = false;
                 }
             }
         }
@@ -240,6 +264,23 @@ public:
         if (fault != nullptr)
         {
             handleFault(in, cfg, cruelty, holdMax, levelCount, elapsed, fault, out, count);
+            syncView(in.nowMs, cfg);
+            return count;
+        }
+
+        if (startFaultWarning)
+        {
+            _faultPending = true;
+            _faultPendingLeft = faultWarningLeft;
+            _faultPendingUntilMs = in.nowMs + (uint32_t)(kDirectorFaultBeepLeadS * 1000.0f);
+            uint8_t intensity = 0;
+            uint16_t duration = 0;
+            shockFor(cruelty, _heat + 1, cfg, intensity, duration);
+            DirectorAction &action = append(out, count);
+            action.kind = DirectorActionKind::Warning;
+            snprintf(action.text, sizeof(action.text), "WARN: %s - shock %u%% %uMS in %.1fS",
+                     faultWarningLeft ? "left band" : "not started", (unsigned)intensity,
+                     (unsigned)duration, (double)kDirectorFaultBeepLeadS);
             syncView(in.nowMs, cfg);
             return count;
         }
@@ -450,6 +491,9 @@ private:
         _idleTracking = false;
         _idleStartMs = nowMs;
         _idleEvaluated = false;
+        _faultPending = false;
+        _faultPendingLeft = false;
+        _faultPendingUntilMs = 0;
 
         DirectorAction &action = append(out, count);
         action.kind = DirectorActionKind::Goal;
@@ -618,7 +662,7 @@ private:
         _view.holdSeconds = _hasGoal ? _goalHoldS : 0.0f;
         _view.heat = _heat;
         _view.mistakes = _mistakes;
-        _view.warning = false;
+        _view.warning = _faultPending;
         shockFor(_view.cruelty, _heat + 1, cfg, _view.pendingIntensity, _view.pendingDurationMs);
         if (_hasGoal)
         {
@@ -630,7 +674,8 @@ private:
             _view.deadlineRemainingS = fmaxf(_goalDeadlineS - elapsed, 0.0f);
             const float threshold =
                 fminf(warningLeadSeconds(_view.cruelty), fmaxf(1.0f, _goalDeadlineS * 0.5f));
-            _view.warning = _view.deadlineRemainingS > 0.0f && _view.deadlineRemainingS <= threshold;
+            _view.warning = _view.warning ||
+                            (_view.deadlineRemainingS > 0.0f && _view.deadlineRemainingS <= threshold);
         }
         else
         {
@@ -658,6 +703,9 @@ private:
     bool _idleTracking = false;
     uint32_t _idleStartMs = 0;
     bool _idleEvaluated = false;
+    bool _faultPending = false;
+    bool _faultPendingLeft = false;
+    uint32_t _faultPendingUntilMs = 0;
     char _history[kDirectorHistoryEntries][40] = {};
     int _historyCount = 0;
     DirectorView _view;

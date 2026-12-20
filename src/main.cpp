@@ -1117,9 +1117,23 @@ static void handleDirectorActions(const trainer::DirectorAction *actions, int co
         }
 
         case trainer::DirectorActionKind::Warning:
-            setNotice(action.text);
-            Serial.printf("[ai] %s\n", action.text);
+        {
+            /* Every warning beeps the Pain/Both collars before the shock can arrive. */
+            String why;
+            const int status = fireShockRole(1, shock::Cmd::Sound, 0, 300, why);
+            char text[128];
+            if (status == 0)
+            {
+                snprintf(text, sizeof(text), "%s", action.text);
+            }
+            else
+            {
+                snprintf(text, sizeof(text), "%s (beep skipped: %s)", action.text, why.c_str());
+            }
+            setNotice(text);
+            Serial.printf("[ai] %s\n", text);
             break;
+        }
 
         case trainer::DirectorActionKind::Shock:
         case trainer::DirectorActionKind::Reward:
