@@ -524,6 +524,10 @@
       "type": "number",
       "default": 500
     },
+    "shock_manual_intensity": {
+      "type": "number",
+      "default": -1
+    },
     "shock_rx_pin": {
       "type": "number",
       "default": 2

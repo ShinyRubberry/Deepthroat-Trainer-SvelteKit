@@ -137,6 +137,7 @@ export interface TrainerSettings {
 	shock_max_intensity: number;
 	shock_max_duration_ms: number;
 	shock_min_gap_ms: number;
+	shock_manual_intensity: number;
 	shock_rx_pin: number;
 	shock_collar_count: number;
 	game_shock_role_count: number;
@@ -379,6 +380,7 @@ export const trainerSettingsDefaults: TrainerSettings = {
 	shock_max_intensity: 30,
 	shock_max_duration_ms: 2000,
 	shock_min_gap_ms: 500,
+	shock_manual_intensity: -1,
 	shock_rx_pin: 2,
 	shock_collar_count: 0,
 	game_shock_role_count: 0,

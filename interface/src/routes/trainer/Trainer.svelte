@@ -277,6 +277,98 @@
 		shockMonitor.load();
 	}
 
+	const shockCap = $derived(Math.max(0, Math.min(100, Number(settings.shock_max_intensity) || 0)));
+	let punishmentLevel = $state<number | null>(null);
+	const manualIntensity = $derived.by(() => {
+		const base =
+			punishmentLevel !== null
+				? punishmentLevel
+				: Number(settings.shock_manual_intensity) < 0
+					? shockCap
+					: Number(settings.shock_manual_intensity);
+		return Math.max(0, Math.min(shockCap, base));
+	});
+	const painActionCollars = $derived(
+		verifiedCollars.filter((collar) => {
+			const role = roleFor(collar);
+			return role === 1 || role === 3;
+		})
+	);
+	const pleasureActionCollars = $derived(
+		verifiedCollars.filter((collar) => {
+			const role = roleFor(collar);
+			return role === 2 || role === 3;
+		})
+	);
+	let actionBusy = $state('');
+	let coolingDown = $state(false);
+	let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const manualActionsLocked = $derived(
+		!shock.enabled || !shock.ready || actionBusy !== '' || coolingDown
+	);
+	const shockActionDisabled = $derived(manualActionsLocked || painActionCollars.length === 0);
+	const pleasureActionDisabled = $derived(
+		manualActionsLocked || pleasureActionCollars.length === 0
+	);
+	const manualActionHint = $derived.by(() => {
+		if (!shock.enabled || !shock.ready) return '';
+		const missing: string[] = [];
+		if (painActionCollars.length === 0) missing.push('Pain');
+		if (pleasureActionCollars.length === 0) missing.push('Pleasure');
+		if (missing.length === 0) return '';
+		if (missing.length === 2) {
+			return 'No verified collars have a Pain or Pleasure role. Assign roles in Pain & Pleasure before starting.';
+		}
+		return `No verified collar has the ${missing[0]} role; assign it in Pain & Pleasure before starting.`;
+	});
+
+	function setManualIntensity(value: number) {
+		const clamped = Math.max(0, Math.min(shockCap, Math.round(value)));
+		punishmentLevel = clamped;
+		return saveSettings({ shock_manual_intensity: clamped }).then(() => {
+			if (punishmentLevel === clamped) punishmentLevel = null;
+		});
+	}
+
+	async function runManualAction(kind: 'shock' | 'warning' | 'pleasure') {
+		if (manualActionsLocked) return;
+		if (kind === 'pleasure' && pleasureActionCollars.length === 0) return;
+		if (kind !== 'pleasure' && painActionCollars.length === 0) return;
+		actionBusy = kind;
+		const payload =
+			kind === 'shock'
+				? { role: 'pain', type: 'shock', intensity: manualIntensity, duration_ms: 1000 }
+				: kind === 'warning'
+					? { role: 'pain', type: 'sound', intensity: 0, duration_ms: 300 }
+					: { role: 'pleasure', type: 'vibrate', intensity: shockCap, duration_ms: 1000 };
+		try {
+			const response = await fetch('/rest/shock/fire', {
+				method: 'POST',
+				headers: authHeader(),
+				body: JSON.stringify(payload)
+			});
+			const body = await response.json().catch(() => ({}));
+			if (response.ok) {
+				notifications.success(
+					kind === 'shock' ? 'Shock sent' : kind === 'warning' ? 'Warning beep sent' : 'Pleasure sent',
+					2000
+				);
+				coolingDown = true;
+				if (cooldownTimer) clearTimeout(cooldownTimer);
+				const gap = Math.max(0, Number(shock.min_gap_ms) || 0);
+				cooldownTimer = setTimeout(() => (coolingDown = false), gap + 50);
+				shockMonitor.load();
+			} else {
+				notifications.error(body.error ?? 'Refused (' + response.status + ')', 3000);
+			}
+		} catch (error) {
+			console.error('Manual action:', error);
+			notifications.error('The command did not get through', 3000);
+		}
+		actionBusy = '';
+	}
+
 	function setCollarRole(collar: GameCollar, role: number) {
 		const map = new Map(buildGameRoles(settings));
 		if (role === 0) map.delete(collar.key);
@@ -294,7 +386,11 @@
 		trainer.loadState();
 		trainer.loadSettings();
 		shockMonitor.load();
-		return trainer.subscribe();
+		const unsubscribe = trainer.subscribe();
+		return () => {
+			unsubscribe();
+			if (cooldownTimer) clearTimeout(cooldownTimer);
+		};
 	});
 </script>
 
@@ -306,6 +402,69 @@
 	{#snippet title()}
 		<span>Live session</span>
 	{/snippet}
+
+	<div class="live-action-strip" aria-label="Manual collar actions">
+		<div class="live-action-buttons" role="group" aria-label="Send a collar command">
+			<button
+				type="button"
+				class="btn live-action live-action-shock"
+				onclick={() => runManualAction('shock')}
+				disabled={shockActionDisabled}
+			>
+				<span class="live-action-name">Shock</span>
+				<span class="live-action-sub">{manualIntensity} %</span>
+			</button>
+			<button
+				type="button"
+				class="btn live-action live-action-warning"
+				onclick={() => runManualAction('warning')}
+				disabled={shockActionDisabled}
+			>
+				<span class="live-action-name">Warning</span>
+				<span class="live-action-sub">beep</span>
+			</button>
+			<button
+				type="button"
+				class="btn live-action live-action-pleasure"
+				onclick={() => runManualAction('pleasure')}
+				disabled={pleasureActionDisabled}
+			>
+				<span class="live-action-name">Pleasure</span>
+				<span class="live-action-sub">max {shockCap} %</span>
+			</button>
+		</div>
+		<div class="live-punish">
+			<div class="live-punish-head">
+				<span class="live-punish-label">Punishment level</span>
+				<output id="shockmanualintensity" class="live-punish-value">{manualIntensity} %</output>
+			</div>
+			<div class="live-punish-steps" role="group" aria-label="Adjust punishment level">
+				{#each [-10, -5, 5, 10] as delta (delta)}
+					<button
+						type="button"
+						class="btn btn-sm live-punish-step"
+						aria-label="{delta > 0 ? 'Raise' : 'Lower'} punishment level by {Math.abs(delta)} %"
+						disabled={!shock.enabled ||
+							!shock.ready ||
+							(delta > 0 && manualIntensity >= shockCap) ||
+							(delta < 0 && manualIntensity <= 0)}
+						onclick={() => setManualIntensity(manualIntensity + delta)}
+					>
+						{delta > 0 ? '+' : '−'}{Math.abs(delta)}
+					</button>
+				{/each}
+			</div>
+		</div>
+		{#if !shock.enabled}
+			<p class="label live-action-hint">
+				Shock output is off. Turn it on in <a href="/shock">Settings → Shock output</a>.
+			</p>
+		{:else if !shock.ready}
+			<p class="label live-action-hint">Shock radio not ready.</p>
+		{:else if manualActionHint}
+			<p class="label live-action-hint">{manualActionHint}</p>
+		{/if}
+	</div>
 
 	<div class="live-grid">
 		<div class="live-gauge-wrap">
