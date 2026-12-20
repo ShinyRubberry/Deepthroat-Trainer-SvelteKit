@@ -137,7 +137,7 @@ read from the schematic's own text layer (not from a picture of it):
 
 So the header offers three GPIOs, and one of them is not really spare: GP0 is the
 IO0 strap, tied to the BOOT button, so an output that pulls it at reset changes how
-the board boots. The transmitter data line goes to **GP2, pin 6**; the module is fed
+the board boots. The transmitter data line goes to **GP1, pin 5**; the module is fed
 from **pin 2 VSYS** (the cell) rather than pin 3, because an OOK module draws its peak
 current in bursts and a 3V3 LDO output droops there.
 
@@ -153,6 +153,11 @@ from OpenShock's firmware (CaiXianlin, Petrainer, Petrainer 998DR, Wellturn T330
 D80), and `src/TrainerShock.cpp` drives the line from one RMT channel at 1 MHz,
 which is how OpenShock does it and why the firmware needs no bit-banging loop.
 
+The collars targeted are Type 1 (CrashOverride85/collar), sent with the CaiXianlin
+encoder. A matching OOK receiver on GP2 (pin 6) or the pin in `shock_rx_pin` feeds
+an RMT RX channel and `src/TrainerShockDecode.h`, which reads a paired remote's
+transmitter ID and channel from one press.
+
 ## 8. Open items
 
 - ES8311 audio: not implemented. The earlier plan of WAV files from a TF card cannot
@@ -160,5 +165,7 @@ which is how OpenShock does it and why the firmware needs no bit-banging loop.
   the network, played through the ES8311.
 - The 433 MHz path is proven as an API, not as radio: no module was on the bench, so
   nothing has confirmed that a real receiver reacts to the frames.
-- The shocker model is unknown, so `shock_model` ships as a setting with `1`
-  (Petrainer) as the default; a wrong value is silently ignored by the receiver.
+- The collars are Type 1, driven with the CaiXianlin timings and byte order; the
+  model selector is disabled while the other families stay untested. The learn
+  receiver's pin is still a temporary `shock_rx_pin` setting until its wiring is
+  traced.

@@ -502,7 +502,7 @@
     },
     "shock_model": {
       "type": "number",
-      "default": 1
+      "default": 0
     },
     "shock_id": {
       "type": "number",
@@ -523,6 +523,306 @@
     "shock_min_gap_ms": {
       "type": "number",
       "default": 500
+    },
+    "shock_rx_pin": {
+      "type": "number",
+      "default": 2
+    },
+    "shock_collar_count": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role_count": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role1_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role1_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role2_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role2_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role3_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role3_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role4_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role4_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role5_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role5_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role6_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role6_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role7_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role7_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role8_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role8_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role9_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role9_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role10_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role10_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role11_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role11_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role12_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role12_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role13_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role13_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role14_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role14_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role15_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role15_role": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role16_key": {
+      "type": "number",
+      "default": 0
+    },
+    "game_shock_role16_role": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar1_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar1_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar1_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar1_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar1_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar2_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar2_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar2_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar2_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar2_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar3_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar3_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar3_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar3_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar3_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar4_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar4_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar4_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar4_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar4_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar5_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar5_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar5_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar5_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar5_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar6_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar6_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar6_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar6_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar6_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar7_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar7_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar7_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar7_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar7_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar8_label": {
+      "type": "string",
+      "default": ""
+    },
+    "shock_collar8_remote_id": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar8_pairable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shock_collar8_channel": {
+      "type": "number",
+      "default": 0
+    },
+    "shock_collar8_verified": {
+      "type": "boolean",
+      "default": false
     },
     "panel_centre_x": {
       "type": "number",

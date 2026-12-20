@@ -137,6 +137,81 @@ export interface TrainerSettings {
 	shock_max_intensity: number;
 	shock_max_duration_ms: number;
 	shock_min_gap_ms: number;
+	shock_rx_pin: number;
+	shock_collar_count: number;
+	game_shock_role_count: number;
+	game_shock_role1_key: number;
+	game_shock_role1_role: number;
+	game_shock_role2_key: number;
+	game_shock_role2_role: number;
+	game_shock_role3_key: number;
+	game_shock_role3_role: number;
+	game_shock_role4_key: number;
+	game_shock_role4_role: number;
+	game_shock_role5_key: number;
+	game_shock_role5_role: number;
+	game_shock_role6_key: number;
+	game_shock_role6_role: number;
+	game_shock_role7_key: number;
+	game_shock_role7_role: number;
+	game_shock_role8_key: number;
+	game_shock_role8_role: number;
+	game_shock_role9_key: number;
+	game_shock_role9_role: number;
+	game_shock_role10_key: number;
+	game_shock_role10_role: number;
+	game_shock_role11_key: number;
+	game_shock_role11_role: number;
+	game_shock_role12_key: number;
+	game_shock_role12_role: number;
+	game_shock_role13_key: number;
+	game_shock_role13_role: number;
+	game_shock_role14_key: number;
+	game_shock_role14_role: number;
+	game_shock_role15_key: number;
+	game_shock_role15_role: number;
+	game_shock_role16_key: number;
+	game_shock_role16_role: number;
+	shock_collar1_label: string;
+	shock_collar1_remote_id: number;
+	shock_collar1_pairable: boolean;
+	shock_collar1_channel: number;
+	shock_collar1_verified: boolean;
+	shock_collar2_label: string;
+	shock_collar2_remote_id: number;
+	shock_collar2_pairable: boolean;
+	shock_collar2_channel: number;
+	shock_collar2_verified: boolean;
+	shock_collar3_label: string;
+	shock_collar3_remote_id: number;
+	shock_collar3_pairable: boolean;
+	shock_collar3_channel: number;
+	shock_collar3_verified: boolean;
+	shock_collar4_label: string;
+	shock_collar4_remote_id: number;
+	shock_collar4_pairable: boolean;
+	shock_collar4_channel: number;
+	shock_collar4_verified: boolean;
+	shock_collar5_label: string;
+	shock_collar5_remote_id: number;
+	shock_collar5_pairable: boolean;
+	shock_collar5_channel: number;
+	shock_collar5_verified: boolean;
+	shock_collar6_label: string;
+	shock_collar6_remote_id: number;
+	shock_collar6_pairable: boolean;
+	shock_collar6_channel: number;
+	shock_collar6_verified: boolean;
+	shock_collar7_label: string;
+	shock_collar7_remote_id: number;
+	shock_collar7_pairable: boolean;
+	shock_collar7_channel: number;
+	shock_collar7_verified: boolean;
+	shock_collar8_label: string;
+	shock_collar8_remote_id: number;
+	shock_collar8_pairable: boolean;
+	shock_collar8_channel: number;
+	shock_collar8_verified: boolean;
 	panel_centre_x: number;
 	panel_centre_y: number;
 	colour_bg: string;
@@ -298,12 +373,87 @@ export const trainerSettingsDefaults: TrainerSettings = {
 	break_seconds: 0,
 	break_depth_mm: 8,
 	shock_enabled: false,
-	shock_model: 1,
+	shock_model: 0,
 	shock_id: 1,
 	shock_channel: 0,
 	shock_max_intensity: 30,
 	shock_max_duration_ms: 2000,
 	shock_min_gap_ms: 500,
+	shock_rx_pin: 2,
+	shock_collar_count: 0,
+	game_shock_role_count: 0,
+	game_shock_role1_key: 0,
+	game_shock_role1_role: 0,
+	game_shock_role2_key: 0,
+	game_shock_role2_role: 0,
+	game_shock_role3_key: 0,
+	game_shock_role3_role: 0,
+	game_shock_role4_key: 0,
+	game_shock_role4_role: 0,
+	game_shock_role5_key: 0,
+	game_shock_role5_role: 0,
+	game_shock_role6_key: 0,
+	game_shock_role6_role: 0,
+	game_shock_role7_key: 0,
+	game_shock_role7_role: 0,
+	game_shock_role8_key: 0,
+	game_shock_role8_role: 0,
+	game_shock_role9_key: 0,
+	game_shock_role9_role: 0,
+	game_shock_role10_key: 0,
+	game_shock_role10_role: 0,
+	game_shock_role11_key: 0,
+	game_shock_role11_role: 0,
+	game_shock_role12_key: 0,
+	game_shock_role12_role: 0,
+	game_shock_role13_key: 0,
+	game_shock_role13_role: 0,
+	game_shock_role14_key: 0,
+	game_shock_role14_role: 0,
+	game_shock_role15_key: 0,
+	game_shock_role15_role: 0,
+	game_shock_role16_key: 0,
+	game_shock_role16_role: 0,
+	shock_collar1_label: '',
+	shock_collar1_remote_id: 0,
+	shock_collar1_pairable: false,
+	shock_collar1_channel: 0,
+	shock_collar1_verified: false,
+	shock_collar2_label: '',
+	shock_collar2_remote_id: 0,
+	shock_collar2_pairable: false,
+	shock_collar2_channel: 0,
+	shock_collar2_verified: false,
+	shock_collar3_label: '',
+	shock_collar3_remote_id: 0,
+	shock_collar3_pairable: false,
+	shock_collar3_channel: 0,
+	shock_collar3_verified: false,
+	shock_collar4_label: '',
+	shock_collar4_remote_id: 0,
+	shock_collar4_pairable: false,
+	shock_collar4_channel: 0,
+	shock_collar4_verified: false,
+	shock_collar5_label: '',
+	shock_collar5_remote_id: 0,
+	shock_collar5_pairable: false,
+	shock_collar5_channel: 0,
+	shock_collar5_verified: false,
+	shock_collar6_label: '',
+	shock_collar6_remote_id: 0,
+	shock_collar6_pairable: false,
+	shock_collar6_channel: 0,
+	shock_collar6_verified: false,
+	shock_collar7_label: '',
+	shock_collar7_remote_id: 0,
+	shock_collar7_pairable: false,
+	shock_collar7_channel: 0,
+	shock_collar7_verified: false,
+	shock_collar8_label: '',
+	shock_collar8_remote_id: 0,
+	shock_collar8_pairable: false,
+	shock_collar8_channel: 0,
+	shock_collar8_verified: false,
 	panel_centre_x: 233,
 	panel_centre_y: 233,
 	colour_bg: '#000000',

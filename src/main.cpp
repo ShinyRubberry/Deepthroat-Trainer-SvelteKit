@@ -306,11 +306,10 @@ static void refreshSettings(bool invalidateDisplay)
     shock::Config shockConfig;
     shockConfig.enabled = cfg().shock_enabled;
     shockConfig.model = (shock::Model)cfg().shock_model;
-    shockConfig.id = cfg().shock_id;
-    shockConfig.channel = cfg().shock_channel;
     shockConfig.max_intensity = cfg().shock_max_intensity;
     shockConfig.max_duration_ms = cfg().shock_max_duration_ms;
     shockConfig.min_gap_ms = cfg().shock_min_gap_ms;
+    shockConfig.rx_pin = cfg().shock_rx_pin;
     trainerShock.applyConfig(shockConfig);
 
     /* The visible round window is not always centred on the panel, so the whole layout is
@@ -2169,13 +2168,79 @@ void setup()
     /* ------------------------------------------------------------ /rest/shock -------
      * The 433 MHz output. A game mode calls trainerShock.fire() directly; this is the same
      * door over HTTP, so a script, a phone or the party layer can drive it without a
-     * firmware change. The model, the receiver id and the caps live in the settings, so
-     * they are not part of a fire request. */
+     * firmware change. A fire names one collar (test shot) or a role (every verified
+     * collar with that role, plus the both collars); the caps live in the settings. */
     esp32sveltekit.getServer()->on("/rest/shock", HTTP_GET,
         esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
         {
             String body = trainerShock.statusJson();
             return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    esp32sveltekit.getServer()->on("/rest/shock/learn", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            JsonDocument doc;
+            if (deserializeJson(doc, request->body()) != DeserializationError::Ok)
+            {
+                return request->reply(400, "text/plain", "bad json");
+            }
+            if (doc["active"] | false)
+            {
+                trainerShock.startLearn(15000);
+            }
+            else
+            {
+                trainerShock.cancelLearn();
+            }
+            String body = trainerShock.statusJson();
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    /* Pairing signal for one stored collar: a 1 s vibrate burst at 1 % (clamped by the
+     * caps) so a collar in its pairing mode learns this transmitter ID. It does not mark
+     * the collar verified; a test shot still has to prove the collar answers. */
+    esp32sveltekit.getServer()->on("/rest/shock/pair", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            JsonDocument doc;
+            if (deserializeJson(doc, request->body()) != DeserializationError::Ok)
+            {
+                return request->reply(400, "text/plain", "bad json");
+            }
+            const int collarIndex = doc["collar"] | 0;
+            const TrainerSettings &settings = cfg();
+            if (collarIndex < 1 || collarIndex > settings.shock_collar_count)
+            {
+                return request->reply(400, "application/json", "{\"error\":\"unknown collar\"}");
+            }
+            if (!settings.shock_collar_pairable[collarIndex - 1])
+            {
+                return request->reply(409, "application/json", "{\"error\":\"this remote was copied; pairing is not available\"}");
+            }
+            const uint16_t remoteId = settings.shock_collar_remote_id[collarIndex - 1];
+            for (int i = 0; i < settings.shock_collar_count; ++i)
+            {
+                if (settings.shock_collar_remote_id[i] == remoteId && settings.shock_collar_verified[i])
+                {
+                    return request->reply(409, "application/json", "{\"error\":\"this remote is already paired\"}");
+                }
+            }
+            shock::Target target;
+            target.id = remoteId;
+            target.channel = settings.shock_collar_channel[collarIndex - 1];
+            String why;
+            const int status = trainerShock.fire(&target, 1, shock::Cmd::Vibrate, 1, 1000, why);
+            if (status != 0)
+            {
+                JsonDocument error;
+                error["error"] = why;
+                error["status"] = status;
+                String body;
+                serializeJson(error, body);
+                return request->reply(status, "application/json", body.c_str());
+            }
+            return request->reply(200, "application/json", "{\"queued\":true,\"count\":1}");
         }, AuthenticationPredicates::IS_ADMIN));
 
     esp32sveltekit.getServer()->on("/rest/shock/fire", HTTP_POST,
@@ -2192,14 +2257,109 @@ void setup()
             {
                 return request->reply(400, "text/plain", "type is shock, vibrate, sound or stop");
             }
+            if (cmd == shock::Cmd::Stop)
+            {
+                trainerShock.stopAll();
+                return request->reply(200, "application/json", "{\"queued\":true,\"count\":0}");
+            }
 
             int intensity = doc["intensity"] | 0;
             intensity = constrain(intensity, 0, 100);
             int durationMs = doc["duration_ms"] | 300;
             durationMs = constrain(durationMs, 0, (int)shock::kHardMaxDurationMs);
 
+            const TrainerSettings &settings = cfg();
+            shock::Target targets[shock::kMaxTargets];
+            size_t targetCount = 0;
+            int testCollar = 0;
+            const int collarIndex = doc["collar"] | 0;
+            const char *roleName = doc["role"] | "";
+
+            if (collarIndex > 0)
+            {
+                if (collarIndex > settings.shock_collar_count)
+                {
+                    return request->reply(400, "application/json", "{\"error\":\"unknown collar\"}");
+                }
+                targets[0].id = settings.shock_collar_remote_id[collarIndex - 1];
+                targets[0].channel = settings.shock_collar_channel[collarIndex - 1];
+                targetCount = 1;
+                testCollar = collarIndex;
+            }
+            else if (roleName[0] != '\0')
+            {
+                uint8_t wantedRole = 0;
+                if (shock::iequals(roleName, "pain"))
+                {
+                    wantedRole = 1;
+                    cmd = shock::Cmd::Shock;
+                }
+                else if (shock::iequals(roleName, "pleasure"))
+                {
+                    wantedRole = 2;
+                    cmd = shock::Cmd::Vibrate;
+                }
+                else
+                {
+                    return request->reply(400, "application/json", "{\"error\":\"role is pain or pleasure\"}");
+                }
+
+                const bool narrowed = doc["collars"].is<JsonArray>();
+                for (int i = 0; i < settings.shock_collar_count; ++i)
+                {
+                    const uint32_t roleKey =
+                        ((uint32_t)settings.shock_collar_remote_id[i] << 2) |
+                        (uint32_t)settings.shock_collar_channel[i];
+                    uint8_t role = 0;
+                    for (int r = 0; r < settings.game_shock_role_count; ++r)
+                    {
+                        if (settings.game_shock_role_key[r] == roleKey)
+                        {
+                            role = settings.game_shock_role_role[r];
+                            break;
+                        }
+                    }
+                    if (!settings.shock_collar_verified[i] || (role != wantedRole && role != 3))
+                    {
+                        continue;
+                    }
+                    if (narrowed)
+                    {
+                        bool listed = false;
+                        for (JsonVariant entry : doc["collars"].as<JsonArray>())
+                        {
+                            if ((entry | 0) == i + 1)
+                            {
+                                listed = true;
+                                break;
+                            }
+                        }
+                        if (!listed)
+                        {
+                            continue;
+                        }
+                    }
+                    if (targetCount >= shock::kMaxTargets)
+                    {
+                        return request->reply(400, "application/json", "{\"error\":\"too many collars\"}");
+                    }
+                    targets[targetCount].id = settings.shock_collar_remote_id[i];
+                    targets[targetCount].channel = settings.shock_collar_channel[i];
+                    ++targetCount;
+                }
+                if (targetCount == 0)
+                {
+                    return request->reply(400, "application/json", "{\"error\":\"no verified collar with that role\"}");
+                }
+            }
+            else
+            {
+                return request->reply(400, "application/json", "{\"error\":\"need collar or role\"}");
+            }
+
             String why;
-            const int status = trainerShock.fire(cmd, (uint8_t)intensity, (uint16_t)durationMs, why);
+            const int status =
+                trainerShock.fire(targets, targetCount, cmd, (uint8_t)intensity, (uint16_t)durationMs, why);
             if (status != 0)
             {
                 JsonDocument error;
@@ -2209,7 +2369,24 @@ void setup()
                 serializeJson(error, body);
                 return request->reply(status, "application/json", body.c_str());
             }
-            return request->reply(200, "application/json", "{\"queued\":true}");
+
+            if (testCollar > 0)
+            {
+                trainerSettingsService.update([testCollar](TrainerSettings &value)
+                {
+                    if (value.shock_collar_verified[testCollar - 1]) return StateUpdateResult::UNCHANGED;
+                    value.shock_collar_verified[testCollar - 1] = true;
+                    return StateUpdateResult::CHANGED;
+                }, "shock-test");
+                trainerSettingsService.persist();
+            }
+
+            JsonDocument reply;
+            reply["queued"] = true;
+            reply["count"] = (int)targetCount;
+            String body;
+            serializeJson(reply, body);
+            return request->reply(200, "application/json", body.c_str());
         }, AuthenticationPredicates::IS_ADMIN));
 
     esp32sveltekit.getServer()->on("/rest/shock/stop", HTTP_POST,

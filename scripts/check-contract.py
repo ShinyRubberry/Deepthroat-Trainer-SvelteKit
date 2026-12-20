@@ -46,6 +46,8 @@ def dynamic_settings_keys() -> set[str]:
     levels = integer_constant(MATH, "kMaxLevels")
     presets = integer_constant(SETTINGS, "kLadderPresets")
     game_presets = integer_constant(SETTINGS, "kGamePresets")
+    shock_collars = integer_constant(SETTINGS, "kMaxShockCollars")
+    game_roles = integer_constant(SETTINGS, "kMaxGameRoles")
     keys = set()
     for i in range(1, levels + 1):
         keys.add(f"level{i}_mm")
@@ -58,6 +60,15 @@ def dynamic_settings_keys() -> set[str]:
     for i in range(1, game_presets + 1):
         keys.add(f"game_preset{i}_name")
         keys.add(f"game_preset{i}_data")
+    for i in range(1, shock_collars + 1):
+        keys.add(f"shock_collar{i}_label")
+        keys.add(f"shock_collar{i}_remote_id")
+        keys.add(f"shock_collar{i}_pairable")
+        keys.add(f"shock_collar{i}_channel")
+        keys.add(f"shock_collar{i}_verified")
+    for i in range(1, game_roles + 1):
+        keys.add(f"game_shock_role{i}_key")
+        keys.add(f"game_shock_role{i}_role")
     return keys
 
 

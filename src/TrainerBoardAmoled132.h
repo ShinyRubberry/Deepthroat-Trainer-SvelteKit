@@ -118,11 +118,12 @@
  * elimination, not by a written statement; check against the glass before
  * trusting them with something that must not glitch.
  *
- * The 433 MHz transmitter data line goes to GP2 (pin 6). The module is powered
- * from pin 3 (VCC3V3) or pin 2 (VSYS): VSYS is the cell, so it holds the peak
- * current better and gives the module its full range. */
+ * The 433 MHz transmitter data line goes to GP1 (pin 5) on this board's wiring.
+ * The module is powered from pin 3 (VCC3V3) or pin 2 (VSYS): VSYS is the cell,
+ * so it holds the peak current better and gives the module its full range.
+ * GP2 (pin 6) is free for a receiver module later. */
 #define TRAINER_HEADER_GP0 0
 #define TRAINER_HEADER_GP1 1
 #define TRAINER_HEADER_GP2 2
-#define TRAINER_SHOCK_TX_PIN TRAINER_HEADER_GP2
+#define TRAINER_SHOCK_TX_PIN TRAINER_HEADER_GP1
 
