@@ -28,16 +28,16 @@
 	const MAX_LEVELS = 10;
 	const PRAISE_PICKS = ['GOOD GIRL', 'GOOD BOY', 'GOOD THING'];
 	const COLOURS = [
-		'#e23b4e',
-		'#f0526a',
-		'#d46a8a',
-		'#b05f86',
-		'#8f5f6a',
-		'#c79a6b',
-		'#e6b36a',
-		'#d9a05b',
-		'#b9816a',
-		'#9c6b7a'
+		'#b31832',
+		'#c92f49',
+		'#d94a63',
+		'#c76178',
+		'#a9516e',
+		'#8a4b62',
+		'#b36b64',
+		'#cb8a68',
+		'#d6a15f',
+		'#b7a06b'
 	];
 
 	/* The level list is edited here: how many levels the game has, and where each one sits on

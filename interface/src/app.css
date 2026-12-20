@@ -317,41 +317,46 @@ label.label.cursor-pointer {
 .trainer-theme {
 	color-scheme: dark;
 	caret-color: var(--dtt-cyan);
-	scrollbar-color: #5b3b42 transparent;
-	--dtt-bg: #0f0a0c;
-	--dtt-surface: #1a1114;
-	--dtt-surface-2: #24161a;
-	--dtt-surface-3: #2f1c21;
-	--dtt-line: rgba(244, 205, 205, 0.13);
-	--dtt-line-strong: rgba(244, 205, 205, 0.24);
-	--dtt-ink: #dfd4d3;
-	--dtt-muted: #c4a8aa;
-	--dtt-dim: #9c7e82;
-	--dtt-cyan: #d28a91;
-	--dtt-green: #8fbf8f;
-	--dtt-amber: #d7a36a;
-	--dtt-red: #ff6b7a;
+	scrollbar-color: #7a4d58 transparent;
+	--dtt-bg: #0c0809;
+	--dtt-surface: #151012;
+	--dtt-surface-2: #1d1417;
+	--dtt-surface-3: #281a1e;
+	--dtt-inset: #100b0d;
+	--dtt-active: #2b1c21;
+	--dtt-line: rgba(244, 225, 218, 0.13);
+	--dtt-line-strong: rgba(244, 225, 218, 0.28);
+	--dtt-ink: #f2e8e2;
+	--dtt-muted: #c8b3ad;
+	--dtt-dim: #9a827f;
+	--dtt-cyan: #d6a15f;
+	--dtt-cyan-ink: #1e1307;
+	--dtt-crimson: #b31832;
+	--dtt-crimson-ink: #fff4f0;
+	--dtt-green: #85b796;
+	--dtt-amber: #d6a15f;
+	--dtt-red: #ef5b68;
 
-	--color-base-100: #0f0a0c;
-	--color-base-200: #1a1114;
-	--color-base-300: #2f1c21;
-	--color-base-content: #dfd4d3;
-	--color-primary: var(--dtt-cyan);
-	--color-primary-content: #1a0508;
-	--color-secondary: #8f5f6a;
-	--color-secondary-content: #1a0a0d;
-	--color-accent: #d7a36a;
+	--color-base-100: #0c0809;
+	--color-base-200: #151012;
+	--color-base-300: #281a1e;
+	--color-base-content: #f2e8e2;
+	--color-primary: var(--dtt-crimson);
+	--color-primary-content: var(--dtt-crimson-ink);
+	--color-secondary: #6b3b47;
+	--color-secondary-content: #f2e8e2;
+	--color-accent: #d6a15f;
 	--color-accent-content: #1e1307;
-	--color-neutral: #2f1c21;
-	--color-neutral-content: #dfd4d3;
-	--color-info: #d8a4a4;
-	--color-info-content: #1a0508;
-	--color-success: #8fbf8f;
-	--color-success-content: #0c1a0c;
-	--color-warning: #d7a36a;
+	--color-neutral: #281a1e;
+	--color-neutral-content: #f2e8e2;
+	--color-info: #c79a9e;
+	--color-info-content: #1e0a0d;
+	--color-success: #85b796;
+	--color-success-content: #0c1a12;
+	--color-warning: #d6a15f;
 	--color-warning-content: #1e1307;
-	--color-error: #ff6b7a;
-	--color-error-content: #220508;
+	--color-error: #ef5b68;
+	--color-error-content: #240608;
 	--radius-box: 1rem;
 	--radius-field: 0.65rem;
 	--radius-selector: 0.55rem;
@@ -366,7 +371,7 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .navbar {
-	background: rgba(15, 10, 12, 0.92);
+	background: rgba(12, 8, 9, 0.92);
 	border-bottom: 1px solid var(--dtt-line);
 	box-shadow: none;
 	backdrop-filter: blur(12px);
@@ -384,7 +389,7 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme ::selection {
-	background: rgba(210, 138, 145, 0.35);
+	background: rgba(214, 161, 95, 0.35);
 	color: var(--dtt-ink);
 }
 
@@ -421,7 +426,7 @@ label.label.cursor-pointer {
 	grid-template-columns: 1fr 1.4fr 1fr;
 	gap: 0.25rem;
 	padding: 0.25rem 0.5rem calc(0.25rem + env(safe-area-inset-bottom));
-	background: #110a0d;
+	background: #100b0d;
 	border-top: 1px solid var(--dtt-line);
 }
 
@@ -451,7 +456,7 @@ label.label.cursor-pointer {
 
 .primary-nav a[aria-current] {
 	border-color: var(--dtt-line-strong);
-	background: #312025;
+	background: #2b1c21;
 	color: var(--dtt-ink);
 }
 
@@ -472,7 +477,7 @@ label.label.cursor-pointer {
 		width: 16rem;
 		padding: 1rem;
 		overflow-y: auto;
-		background: #110a0d;
+		background: #100b0d;
 		border-right: 1px solid var(--dtt-line);
 	}
 
@@ -522,15 +527,43 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .settings-card-head {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	padding: 1.2rem 1.4rem 0.75rem;
 	min-height: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
 	font-size: 1.05rem;
 	font-weight: 600;
 	letter-spacing: -0.01em;
+	text-align: center;
+}
+
+.trainer-theme .settings-card-head-collapsible {
+	padding-inline: 3.4rem;
+	cursor: pointer;
+	transition: background-color 0.15s ease;
+}
+
+.trainer-theme .settings-card-head-collapsible:hover {
+	background: var(--dtt-surface-2);
+}
+
+.trainer-theme .settings-card-head-collapsible > svg {
+	position: absolute;
+	inset-inline-end: 1.4rem;
+	top: 50%;
+	width: 1.4rem;
+	height: 1.4rem;
+	transform: translateY(-50%);
 }
 
 .trainer-theme .settings-card-title {
 	gap: 0.65rem;
+	justify-content: center;
 }
 
 .trainer-theme .settings-card-icon {
@@ -540,9 +573,9 @@ label.label.cursor-pointer {
 	justify-content: center;
 	width: 2.1rem;
 	height: 2.1rem;
-	border: 1px solid rgba(226, 59, 78, 0.18);
+	border: 1px solid rgba(214, 161, 95, 0.18);
 	border-radius: 0.6rem;
-	background: rgba(226, 59, 78, 0.09);
+	background: rgba(214, 161, 95, 0.09);
 	color: var(--dtt-cyan);
 }
 
@@ -591,21 +624,22 @@ label.label.cursor-pointer {
 .trainer-theme .input,
 .trainer-theme .select {
 	border-color: var(--dtt-line);
-	border-radius: 0.6rem;
-	background: #13090c;
+	border-radius: var(--radius-field);
+	background: #100b0d;
 	color: var(--dtt-ink);
 	font-size: 0.86rem;
 }
 
 .trainer-theme .select {
 	min-height: 2.5rem;
+	border-radius: var(--radius-field);
 }
 
 .trainer-theme .input:focus,
 .trainer-theme .select:focus,
 .trainer-theme .textarea:focus {
 	border-color: var(--dtt-cyan);
-	outline: 2px solid rgba(226, 59, 78, 0.35);
+	outline: 2px solid rgba(214, 161, 95, 0.35);
 	outline-offset: 1px;
 }
 
@@ -671,7 +705,7 @@ label.label.cursor-pointer {
 }
 
 .trainer-page input[type='range'].range:focus-visible::-webkit-slider-thumb {
-	box-shadow: 0 0 0 3px rgba(226, 59, 78, 0.3);
+	box-shadow: 0 0 0 3px rgba(214, 161, 95, 0.3);
 }
 
 .trainer-theme .btn {
@@ -687,18 +721,18 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .btn-primary {
-	--btn-color: #88434f;
-	--btn-fg: #fff1ef;
+	--btn-color: var(--dtt-crimson);
+	--btn-fg: var(--dtt-crimson-ink);
 }
 
 .trainer-theme .btn-error {
 	--btn-color: var(--dtt-red);
-	--btn-fg: #220508;
+	--btn-fg: #240608;
 }
 
 .trainer-theme .btn-secondary {
-	--btn-color: #8f5f6a;
-	--btn-fg: #1a0a0d;
+	--btn-color: #6b3b47;
+	--btn-fg: #f2e8e2;
 }
 
 .trainer-theme .btn:not(.btn-primary):not(.btn-error):not(.btn-success):not(.btn-secondary):not(.btn-ghost):not(.btn-outline):not(.btn-link) {
@@ -728,7 +762,7 @@ label.label.cursor-pointer {
 .trainer-theme .rounded-box.bg-base-100 {
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.75rem;
-	background: #140a0d;
+	background: #100b0d;
 }
 
 .trainer-theme .stats {
@@ -742,7 +776,7 @@ label.label.cursor-pointer {
 	padding: 0.8rem 0.9rem;
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.75rem;
-	background: #140a0d;
+	background: #100b0d;
 }
 
 .trainer-theme .stats .stat:not(:last-child) {
@@ -816,13 +850,13 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .alert-info {
-	border-color: rgba(226, 59, 78, 0.35);
-	background: rgba(226, 59, 78, 0.08);
+	border-color: rgba(214, 161, 95, 0.35);
+	background: rgba(214, 161, 95, 0.08);
 }
 
 .trainer-theme .alert-error {
-	border-color: rgba(255, 107, 122, 0.35);
-	background: rgba(255, 107, 122, 0.09);
+	border-color: rgba(239, 91, 104, 0.35);
+	background: rgba(239, 91, 104, 0.09);
 }
 
 .trainer-theme .divider {
@@ -904,7 +938,7 @@ label.label.cursor-pointer {
 	padding: 0.7rem 0.85rem;
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.75rem;
-	background: #140a0d;
+	background: #100b0d;
 }
 
 .trainer-theme .shock-panic {
@@ -913,16 +947,16 @@ label.label.cursor-pointer {
 	flex-wrap: wrap;
 	gap: 0.75rem;
 	padding: 0.85rem 0.95rem;
-	border: 1px solid rgba(255, 107, 122, 0.28);
+	border: 1px solid rgba(239, 91, 104, 0.28);
 	border-radius: 0.75rem;
-	background: rgba(255, 107, 122, 0.07);
+	background: rgba(239, 91, 104, 0.07);
 }
 
 .trainer-theme .live-reading {
 	padding: 0.6rem 0.75rem;
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.6rem;
-	background: #140a0d;
+	background: #100b0d;
 	color: var(--dtt-ink);
 	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
 	font-size: 0.75rem;
@@ -978,9 +1012,9 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .settings-link > span:first-child {
-	border: 1px solid rgba(226, 59, 78, 0.18);
+	border: 1px solid rgba(214, 161, 95, 0.18);
 	border-radius: 0.7rem;
-	background: rgba(226, 59, 78, 0.09);
+	background: rgba(214, 161, 95, 0.09);
 	color: var(--dtt-cyan);
 }
 
@@ -1003,7 +1037,11 @@ label.label.cursor-pointer {
 	display: grid;
 	grid-auto-flow: column;
 	grid-auto-columns: minmax(0, 1fr);
-	gap: 0.25rem;
+	gap: 0.35rem;
+	padding: 0.3rem;
+	border: 1px solid var(--dtt-line);
+	border-radius: 0.9rem;
+	background: var(--dtt-inset);
 }
 
 .step-row > * {
@@ -1011,30 +1049,37 @@ label.label.cursor-pointer {
 	align-items: center;
 	justify-content: center;
 	min-height: 2.75rem;
-	padding: 0.25rem;
-	border-bottom: 2px solid var(--dtt-line-strong);
+	padding: 0.25rem 0.5rem;
+	border: 1px solid transparent;
+	border-radius: 0.65rem;
 	color: var(--dtt-muted);
 	font-size: 0.875rem;
 	font-weight: 600;
 	text-align: center;
 	cursor: pointer;
+	transition:
+		background-color 0.15s ease,
+		border-color 0.15s ease,
+		color 0.15s ease;
 }
 
 .step-row > :hover {
+	border-color: var(--dtt-line);
 	background: var(--dtt-surface-2);
+	color: var(--dtt-ink);
 }
 
 .trainer-theme .section-tab-active,
 .step-row > [aria-current] {
-	border-color: var(--dtt-cyan);
-	background: #312025;
+	border-color: var(--dtt-line-strong);
+	background: var(--dtt-active);
 	color: var(--dtt-ink);
 }
 
 .trainer-theme .choice-tile {
 	border: 1px solid var(--dtt-line);
 	border-radius: 0.9rem;
-	background: #140a0d;
+	background: #100b0d;
 	color: var(--dtt-ink);
 }
 
@@ -1045,7 +1090,7 @@ label.label.cursor-pointer {
 
 .trainer-theme .choice-tile-active {
 	border-color: var(--dtt-cyan);
-	background: #312025;
+	background: #2b1c21;
 	box-shadow: none;
 }
 
@@ -1060,16 +1105,16 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .report-banner {
-	border: 1px solid rgba(226, 59, 78, 0.35);
+	border: 1px solid rgba(214, 161, 95, 0.35);
 	border-radius: 0.7rem;
-	background: rgba(226, 59, 78, 0.08);
+	background: rgba(214, 161, 95, 0.08);
 	color: var(--dtt-ink);
 }
 
 .trainer-theme .settings-card .rounded-box.bg-base-100,
 .trainer-theme .settings-card .rounded-box.bg-base-200 {
 	border: 1px solid var(--dtt-line);
-	background: #140a0d;
+	background: #100b0d;
 }
 
 .trainer-theme .number-stepper {
@@ -1078,8 +1123,8 @@ label.label.cursor-pointer {
 
 .trainer-theme .number-stepper input[type='number'] {
 	border: 1px solid var(--dtt-line-strong);
-	border-radius: 0.7rem;
-	background: #140a0d;
+	border-radius: var(--radius-field);
+	background: #100b0d;
 	color: var(--dtt-ink);
 	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
 	font-variant-numeric: tabular-nums;

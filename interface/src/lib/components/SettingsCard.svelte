@@ -34,7 +34,7 @@
 		{/if}
 		<button
 			type="button"
-			class="settings-card-head flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
+			class="settings-card-head settings-card-head-collapsible flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
 			aria-expanded={open}
 			onclick={() => {
 				open = !open;
@@ -71,7 +71,7 @@
 		{#if isDirty}
 			<div class="absolute left-0 top-0 h-full w-1.5 bg-red-300"></div>
 		{/if}
-		<div class="min-h-16 w-full p-4 text-xl font-medium">
+		<div class="settings-card-head min-h-16 w-full p-4 text-xl font-medium">
 			<span class="settings-card-title inline-flex items-center">
 				<span class="settings-card-icon">{@render icon?.()}</span>
 				{@render title?.()}
