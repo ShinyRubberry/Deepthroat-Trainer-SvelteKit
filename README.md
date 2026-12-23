@@ -181,6 +181,16 @@ name for `write_flash`. Expect `Hash of data verified.` and `Hard resetting via
 RTS pin...` (about 10 s). Opening the port resets the board once, so a test that
 must survive needs one connection that stays open (see HANDOVER).
 
+The checked way is `scripts/flash.py`: it reads the env's board JSON, asks the
+chip for its flash size and refuses a mismatch (8 MB is the 1.32, 16 MB the
+1.75), so the wrong merged image cannot land on a board. The firmware itself
+prints `[board] WRONG FIRMWARE` at boot if it ever happens.
+
+```sh
+pio run -e amoled-175
+~/.platformio/penv/bin/python scripts/flash.py -e amoled-175
+```
+
 To check the boot after flashing, read the port at 115200 for about 15 s and look
 for `DTT-Trainer 0.58.1 on amoled-132 ready`, `[trainer] display ok` and
 `WiFi Got IP`:

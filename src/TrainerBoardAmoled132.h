@@ -23,6 +23,10 @@
 
 #define TRAINER_BOARD_LABEL "amoled-132"
 
+/* The board's flash size: the merged image is board-specific, so the firmware
+ * warns when it finds itself on the other board (see setup()). */
+#define TRAINER_EXPECTED_FLASH_MB 8
+
 /* ------------------------------------------------------------------ panel --
  * CO5300 AMOLED, 466x466, QSPI, no backlight pin: brightness is a panel
  * register (0x51), not a PWM line. */
@@ -38,6 +42,10 @@
  * 90 degrees clockwise from upright, so the UI is drawn rotated 90 degrees
  * counter-clockwise (3) to read upright in the mount; touch is mapped back. */
 #define TRAINER_PANEL_ROTATION 3
+
+/* The controller's native orientation relative to the panel, in quarter turns:
+ * the CST820 reports in the panel's own orientation. */
+#define TRAINER_TOUCH_ROTATION_OFFSET 0
 
 /* QSPI: command and pixels share these four data lines. */
 #define TRAINER_QSPI_CS 10

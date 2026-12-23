@@ -1,7 +1,8 @@
 #pragma once
 
 /*
- *   CST820 capacitive touch on the AMOLED-1.32 board.
+ *   Capacitive touch on the Waveshare AMOLED boards: CST820 on the 1.32
+ *   (CST816 register map), CST9217 on the 1.75 (CST92xx command protocol).
  *
  *   The touch controller shares the I2C bus with the distance sensor and the
  *   IMU, and it must be polled from the same task as the sensor: the Arduino
@@ -94,6 +95,10 @@ public:
 private:
     bool readRegisters(uint8_t reg, uint8_t *buffer, size_t len);
     bool writeRegister(uint8_t reg, uint8_t value);
+#if defined(TRAINER_TOUCH_CST9217)
+    bool readCst9217Frame(uint8_t *buffer, size_t len);
+    void pollCst9217(uint32_t now);
+#endif
     bool probe();   /* reset the controller, then read its chip id and configure it */
     void configure(); /* the registers that make the controller usable by polling */
     void reset();

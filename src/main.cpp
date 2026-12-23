@@ -349,11 +349,17 @@ static void refreshSettings(bool invalidateDisplay)
 
 static float readBatteryVolts()
 {
+#if TRAINER_BAT_ADC_PIN >= 0
     /* 1:2 divider on the board, so the pin sees half the cell voltage.
      * While USB is connected the reading is the charging voltage and means
      * nothing; the UI says so. */
     const uint32_t millivolts = analogReadMilliVolts(TRAINER_BAT_ADC_PIN);
     return (float)millivolts * TRAINER_BAT_DIVIDER / 1000.0f;
+#else
+    /* No ADC divider on this board (the 1.75 reads the cell through its AXP2101,
+     * which this firmware does not query yet): the battery stays unknown. */
+    return 0.0f;
+#endif
 }
 
 /* ------------------------------------------------------------------ radio ---- */
@@ -633,7 +639,7 @@ static void i2cBusScan()
         }
         else if (address == TRAINER_TOUCH_ADDR)
         {
-            who = " CST820 (touch)";
+            who = " touch controller";
         }
         else if (address == 0x6A)
         {
@@ -901,7 +907,7 @@ static void buildSnapshot()
     in.playMode = cfg().play_mode;
     in.levelCount = cfg().level_count;
     in.sensorOk = sensor.present();
-    in.batteryKnown = true; /* readBatteryVolts() always returns a value; on USB it is the charging voltage */
+    in.batteryKnown = (TRAINER_BAT_ADC_PIN >= 0);
     in.batteryV = readBatteryVolts();
     in.menuOpen = menuIsOpen();
     in.menuPage = menuPage;
@@ -1337,8 +1343,10 @@ static void publishState()
         if (fabsf(state.calZeroMm - calibration.zeroMm()) >= 0.5f) { state.calZeroMm = calibration.zeroMm(); changed = true; }
         if (fabsf(state.calFullMm - calibration.fullMm()) >= 0.5f) { state.calFullMm = calibration.fullMm(); changed = true; }
         if (state.calStable != calibration.stable()) { state.calStable = calibration.stable(); changed = true; }
+#if TRAINER_BAT_ADC_PIN >= 0
         if (fabsf(state.batteryV - battery) >= 0.05f) { state.batteryV = battery; changed = true; }
         if (!state.batteryKnown) { state.batteryKnown = true; changed = true; }
+#endif
 
         /* settings mirror */
         if (state.units != cfg().units) { state.units = cfg().units; changed = true; }
@@ -1737,7 +1745,7 @@ static void handleTouch()
      * panel touch back into that logical frame before hit-testing. */
     float uiX = 0.0f;
     float uiY = 0.0f;
-    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, touch.x(), touch.y(), TRAINER_TFT_WIDTH, &uiX, &uiY);
+    trainer::menuRotateTouch(TRAINER_TOUCH_ROTATION, touch.x(), touch.y(), TRAINER_TFT_WIDTH, &uiX, &uiY);
     const float dx = uiX - (float)TRAINER_PANEL_CENTRE_X;
     const float dy = uiY - (float)TRAINER_PANEL_CENTRE_Y;
 
@@ -2182,6 +2190,17 @@ void setup()
     Serial.begin(SERIAL_BAUD_RATE);
     delay(200);
 
+    /* The merged image is board-specific. A build flashed onto the other board
+     * still boots but drives pins that are not there, so name it instead of
+     * leaving a dark panel and a dead touch as the only symptom. */
+    const uint32_t flashMb = ESP.getFlashChipSize() / (1024u * 1024u);
+    if (flashMb != TRAINER_EXPECTED_FLASH_MB)
+    {
+        Serial.printf("[board] WRONG FIRMWARE: this build is for %s (%u MB), the chip has %u MB\n",
+                      TRAINER_BOARD_LABEL, (unsigned)TRAINER_EXPECTED_FLASH_MB, (unsigned)flashMb);
+        Serial.println("[board] flash the matching env: pio run -e <env> -t upload");
+    }
+
     /* A touch controller that has gone to sleep does not answer, and that NACK is
      * expected traffic, not a fault. The core prints five lines for each one, which
      * would hide everything else on this port; this firmware reports the same
@@ -2192,10 +2211,15 @@ void setup()
 
     /* The power latch first: without it the board runs from USB while the panel, the
      * touch controller and every I2C part stay unpowered. The vendor demo's first act
-     * in setup() is the same line. */
+     * in setup() is the same line. Boards with a PMIC instead of a latch (the 1.75,
+     * whose AXP2101 owns the power path) define these as -1 and are left alone. */
+#if TRAINER_POWER_LATCH >= 0
     pinMode(TRAINER_POWER_LATCH, OUTPUT);
     digitalWrite(TRAINER_POWER_LATCH, HIGH);
+#endif
+#if TRAINER_POWER_KEY >= 0
     pinMode(TRAINER_POWER_KEY, INPUT_PULLUP);
+#endif
     delay(50);
 
     /* One bus carries the sensor, the touch controller and the IMU. */

@@ -2,18 +2,28 @@
 
 /*
  *   Board and build configuration for the DTT-Trainer on the Waveshare
- *   ESP32-S3-Touch-AMOLED-1.32.
+ *   ESP32-S3 round AMOLED boards.
  *
- *   Every pin, panel and power fact comes from TrainerBoardAmoled132.h, which is
- *   the vendor demo's own table; the LilyGo T-RGB and the earlier LCD-1.85 target
- *   are frozen on branch t-rgb-legacy (tag t-rgb-0.41.0): this tree builds one
- *   board.
+ *   Every pin, panel and power fact comes from the board header, and every
+ *   number in those headers is the vendor demo's own table:
+ *   TrainerBoardAmoled132.h or TrainerBoardAmoled175.h. The env decides which
+ *   one: amoled-132 (default) or amoled-175, which defines
+ *   TRAINER_BOARD_AMOLED_175. The LilyGo T-RGB and the earlier LCD-1.85 target
+ *   are frozen on branch t-rgb-legacy (tag t-rgb-0.41.0).
  *
  *   What this header carries is everything the board does not decide: the
  *   palette, the sample rates, the session and sensor behaviour, and the radio
  *   settings.
  */
+#if defined(TRAINER_BOARD_AMOLED_175)
+#include "TrainerBoardAmoled175.h"
+#else
 #include "TrainerBoardAmoled132.h"
+#endif
+
+/* Touch is mapped from panel space into UI space with the display rotation plus
+ * the board's controller offset: the two controllers do not share an origin. */
+#define TRAINER_TOUCH_ROTATION ((TRAINER_PANEL_ROTATION + TRAINER_TOUCH_ROTATION_OFFSET) & 3)
 
 /* Rep mode: the depth must come back to this before the next rep can count. "Fully
  * back to 0" in practice, with room for the sensor's own noise floor. */

@@ -1028,7 +1028,7 @@ float TrainerDisplay::touchDx(const TrainerScreen &screen) const
 {
     float uiX = 0.0f;
     float uiY = 0.0f;
-    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, screen.touchX, screen.touchY, TRAINER_TFT_WIDTH,
+    trainer::menuRotateTouch(TRAINER_TOUCH_ROTATION, screen.touchX, screen.touchY, TRAINER_TFT_WIDTH,
                              &uiX, &uiY);
     return uiX - (float)CX;
 }
@@ -1037,7 +1037,7 @@ float TrainerDisplay::touchDy(const TrainerScreen &screen) const
 {
     float uiX = 0.0f;
     float uiY = 0.0f;
-    trainer::menuRotateTouch(TRAINER_PANEL_ROTATION, screen.touchX, screen.touchY, TRAINER_TFT_WIDTH,
+    trainer::menuRotateTouch(TRAINER_TOUCH_ROTATION, screen.touchX, screen.touchY, TRAINER_TFT_WIDTH,
                              &uiX, &uiY);
     return uiY - (float)CY;
 }

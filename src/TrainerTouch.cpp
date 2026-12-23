@@ -99,16 +99,24 @@ bool TrainerTouch::begin(TwoWire &wire, uint8_t address)
 void TrainerTouch::reset()
 {
     /* The controller's reset is a plain GPIO on this board, so a probe retry can cold
-     * start the part instead of only re-reading it. Same timing as the vendor demo:
-     * high, 200 ms, low, 200 ms, high, 200 ms - the CST820 needs the settle time
-     * before its first I2C access. */
+     * start the part instead of only re-reading it. The CST820 needs the long vendor
+     * settle time (high, 200 ms, low, 200 ms, high, 200 ms) before its first I2C
+     * access; the CST9217 vendor driver holds reset low for 10 ms and releases it. */
     pinMode(TRAINER_TOUCH_RST, OUTPUT);
     digitalWrite(TRAINER_TOUCH_RST, HIGH);
+#if defined(TRAINER_TOUCH_CST9217)
+    delay(10);
+    digitalWrite(TRAINER_TOUCH_RST, LOW);
+    delay(10);
+    digitalWrite(TRAINER_TOUCH_RST, HIGH);
+    delay(60);
+#else
     delay(200);
     digitalWrite(TRAINER_TOUCH_RST, LOW);
     delay(200);
     digitalWrite(TRAINER_TOUCH_RST, HIGH);
     delay(200);
+#endif
 }
 
 /* A reset, a chip id read and the configuration. Used at start-up and as the last
@@ -118,6 +126,20 @@ bool TrainerTouch::probe()
 {
     reset();
 
+#if defined(TRAINER_TOUCH_CST9217)
+    /* The CST92xx has no simple chip-id register: its model lives in firmware
+     * attributes that the vendor driver parses over the same D000 command. A
+     * completed I2C read is the proof that the part is there and awake. */
+    uint8_t frame[15] = {0};
+    if (!readCst9217Frame(frame, sizeof(frame)))
+    {
+        _chipId = 0;
+        return false;
+    }
+    _chipId = 0x92;
+    configure();
+    return true;
+#else
     /* The chip id tells a real controller from a floating bus. 0x00 and 0xFF are
      * both "nothing answered", everything else is taken as a controller. */
     uint8_t id = 0;
@@ -134,6 +156,7 @@ bool TrainerTouch::probe()
     _chipId = id;
     configure();
     return true;
+#endif
 }
 
 /* Writes the interrupt control register only. The auto sleep register (0xFE) is
@@ -143,6 +166,12 @@ bool TrainerTouch::probe()
  * interrupt line instead. */
 void TrainerTouch::configure()
 {
+#if defined(TRAINER_TOUCH_CST9217)
+    /* No configuration write: the CST92xx reports points after reset, and the
+     * vendor driver only reads firmware attributes. The 0xFA register below
+     * belongs to the CST816 map and does not exist here. */
+    Serial.printf("[touch] chip id 0x%02X (CST92xx family), no configuration write\n", _chipId);
+#else
     writeRegister(REG_IRQ_CTL, IRQ_CTL_EN_MOTION);
 
     uint8_t control = 0;
@@ -152,6 +181,7 @@ void TrainerTouch::configure()
     _autoSleepDisabled = sleep;
     Serial.printf("[touch] chip id 0x%02X, IrqCtl 0x%02X, auto sleep 0x%02X (left as the driver found it)\n",
                   _chipId, control, sleep);
+#endif
 }
 
 /* One failed read means the controller does not answer, and on this chip family
@@ -239,6 +269,10 @@ void TrainerTouch::poll()
     }
 
     const uint32_t now = millis();
+#if defined(TRAINER_TOUCH_CST9217)
+    pollCst9217(now);
+    return;
+#endif
     _irqLevel = (digitalRead(TRAINER_TOUCH_IRQ) == LOW) ? 1 : 0;
     const bool irqSeen = _irqSeen;
     _irqSeen = false;
@@ -339,6 +373,145 @@ void TrainerTouch::poll()
     memset(_dump, 0, DUMP_LEN);
     memcpy(_dump, frame, FRAME_LEN);
 }
+
+#if defined(TRAINER_TOUCH_CST9217)
+
+/* One CST92xx point read: write the two-byte command 0xD000, read the point
+ * block, then write the command back with the ACK byte the controller expects.
+ * Layout (vendor TouchDrvCST92xx): [4] palm/gesture, [5] point count in the low
+ * 7 bits, [6] ACK (0xAB), then 5 bytes per finger:
+ *   data[0] finger id << 4 | event (0x06 = pressed)
+ *   x = data[1] << 4 | data[3] >> 4
+ *   y = data[2] << 4 | data[3] & 0x0F
+ */
+bool TrainerTouch::readCst9217Frame(uint8_t *buffer, size_t len)
+{
+    if (!_wire)
+    {
+        return false;
+    }
+    const uint8_t command[2] = {0xD0, 0x00};
+    _wire->beginTransmission(_address);
+    _wire->write(command, sizeof(command));
+    if (_wire->endTransmission(false) != 0)
+    {
+        return false;
+    }
+    if (_wire->requestFrom((int)_address, (int)len) != (int)len)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++)
+    {
+        buffer[i] = (uint8_t)_wire->read();
+    }
+
+    /* Acknowledge the read, or the controller does not serve the next one. */
+    _wire->beginTransmission(_address);
+    _wire->write(command, sizeof(command));
+    _wire->write((uint8_t)0xAB);
+    _wire->endTransmission(true);
+
+    return true;
+}
+
+void TrainerTouch::pollCst9217(uint32_t now)
+{
+    _irqLevel = (digitalRead(TRAINER_TOUCH_IRQ) == LOW) ? 1 : 0;
+    const bool irqSeen = _irqSeen;
+    _irqSeen = false;
+
+    const bool due = _asleep ? (irqSeen || _irqLevel != 0 || (int32_t)(now - _nextProbeMs) >= 0)
+                             : (irqSeen || (int32_t)(now - _lastReadMs) >= (int32_t)TRAINER_TOUCH_POLL_MS);
+    if (!due)
+    {
+        return;
+    }
+    _lastReadMs = now;
+
+    uint8_t frame[15] = {0};
+    const bool answered = readCst9217Frame(frame, sizeof(frame));
+    _reads++;
+
+    if (!answered)
+    {
+        _readFailures++;
+        _pressed = false;
+        if (++_failStreak < TRAINER_TOUCH_FAIL_LIMIT)
+        {
+            return;
+        }
+        _failStreak = 0;
+        if (!_asleep)
+        {
+            noteSleep();
+            return;
+        }
+        if (probe())
+        {
+            _asleep = false;
+            _present = true;
+            _wakeups++;
+            Serial.printf("[touch] awake again (chip id 0x%02X), %u wakeups\n", _chipId, (unsigned)_wakeups);
+        }
+        else
+        {
+            _nextProbeMs = millis() + TRAINER_TOUCH_ASLEEP_PROBE_MS;
+        }
+        return;
+    }
+
+    _failStreak = 0;
+    if (_asleep)
+    {
+        _asleep = false;
+        _present = true;
+        _wakeups++;
+        Serial.printf("[touch] answered (chip id 0x%02X), %u wakeups\n", _chipId, (unsigned)_wakeups);
+    }
+
+    /* Translate the reported point into the CST816-style block applyBlock()
+     * already classifies, so taps and swipes stay one code path. */
+    uint8_t block[6] = {0};
+    const bool ack = frame[6] == 0xAB;
+    const uint8_t points = ack ? (frame[5] & 0x7F) : 0;
+    if (points >= 1 && points <= 2)
+    {
+        const uint8_t *data = frame; /* first finger starts at byte 0 */
+        if ((data[0] & 0x0F) == 0x06)
+        {
+            const uint16_t x = (uint16_t)((data[1] << 4) | (data[3] >> 4));
+            const uint16_t y = (uint16_t)((data[2] << 4) | (data[3] & 0x0F));
+            block[1] = points;
+            block[2] = (uint8_t)(x >> 8);
+            block[3] = (uint8_t)(x & 0xFF);
+            block[4] = (uint8_t)(y >> 8);
+            block[5] = (uint8_t)(y & 0xFF);
+        }
+    }
+    for (size_t i = 0; i < sizeof(block); i++)
+    {
+        _lastBlock[i] = block[i];
+    }
+    applyBlock(now, block);
+
+    if (block[1] != 0)
+    {
+        memcpy(_touchFrame, frame, sizeof(_touchFrame));
+        _touchFrames++;
+    }
+
+    if (memcmp(frame, _dump, 13) != 0)
+    {
+        memset(_dumpChanged, 0, DUMP_LEN);
+        memcpy(_dumpChanged, frame, 13);
+        _dumpChanges++;
+    }
+    memset(_dump, 0, DUMP_LEN);
+    memcpy(_dump, frame, sizeof(frame));
+}
+
+#endif /* TRAINER_TOUCH_CST9217 */
 
 TrainerTouch::Event TrainerTouch::takeEvent()
 {
