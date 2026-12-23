@@ -1,8 +1,8 @@
 # DTT-Trainer
 
 A deepthroat trainer with a live depth readout, built on the Waveshare
-**ESP32-S3-Touch-AMOLED-1.32** round display board and a **VL53L4CD**
-time-of-flight sensor.
+**ESP32-S3-Touch-AMOLED-1.32** or **ESP32-S3-Touch-AMOLED-1.75** round
+display board and a **VL53L4CD** time-of-flight sensor.
 
 > The earlier LilyGo T-RGB board is retired. Its firmware is frozen on branch
 > `t-rgb-legacy` (tag `t-rgb-0.41.0`) and is not built from this tree any more.
@@ -44,22 +44,25 @@ the device in access point mode on the first start).
 
 | Part | Detail |
 | --- | --- |
-| Board | Waveshare ESP32-S3-Touch-AMOLED-1.32: ESP32-S3R8, 8 MB flash, 8 MB PSRAM, CO5300 466x466 AMOLED over QSPI at 80 MHz, CST820 touch, ES8311 audio codec, GPIO18 power latch, battery ADC, PWR and BOOT buttons (no reset button) |
-| Sensor | VL53L4CD time-of-flight distance sensor on the 12-pin header bus (0x29), 3.3 V |
+| Board (default, `amoled-175`) | Waveshare ESP32-S3-Touch-AMOLED-1.75: ESP32-S3R8, 16 MB flash, 8 MB OPI PSRAM, CO5300 466x466 AMOLED over QSPI, CST9217 touch, AXP2101 PMIC, TCA9554 expander, ES8311/ES7210 audio, PCF85063 RTC, QMI8658 IMU, microSD, PWR and BOOT buttons |
+| Board (`amoled-132`) | Waveshare ESP32-S3-Touch-AMOLED-1.32: ESP32-S3R8, 8 MB flash, 8 MB PSRAM, CO5300 466x466 AMOLED over QSPI at 80 MHz, CST820 touch, ES8311 audio codec, GPIO18 power latch, battery ADC, PWR and BOOT buttons (no reset button) |
+| Sensor | VL53L4CD time-of-flight distance sensor on the header I2C bus (0x29), 3.3 V |
 | Power | USB-C, or the on-board battery connector |
 | Optional | 3D printed bracket to hold the sensor at the reference plane (see [Roadmap](#roadmap)) |
 
-The board has no I/O expander, no TF card slot and no reset button: a reset is a
-power cycle, and audio comes from LittleFS in flash rather than from a card. Pins
-and panel init are in `src/TrainerBoardAmoled132.h`; `docs/hardware-amoled-132.md`
-records where each number came from.
+The 1.32 has no I/O expander, no TF card slot and no reset button: a reset is a
+power cycle, and audio comes from LittleFS in flash rather than from a card. The
+1.75 has the expander and the card slot, and an AXP2101 PMIC instead of the GPIO
+power latch. Pins and panel init are in `src/TrainerBoardAmoled132.h` and
+`src/TrainerBoardAmoled175.h`; `docs/hardware-amoled-132.md` records where each
+1.32 number came from, and the 1.75 numbers are from the vendor demo repository.
 
 ### Which sensor, exactly
 
 A **VL53L4CD**: 1 to 1300 mm, 18 degree field of view, I2C address 0x29 on the
-12-pin header bus. The board itself carries no ranging chip - its documentation
-lists the panel, the touch controller and the audio codec, and nothing else - so
-the 0x29 device is the external sensor.
+header I2C bus. The board itself carries no ranging chip - its documentation
+lists the panel, the touch controller and the other onboard parts, and nothing
+ranging - so the 0x29 device is the external sensor.
 
 Test the part with register `0x010F`, which reads `0xEBAA` on a VL53L4CD. Do not
 use register `0x000`: on this part that is `SOFT_RESET` and returns a device-info
@@ -71,8 +74,8 @@ shows both numbers, `range -1/1739 mm`: no usable range, 1739 mm measured.
 
 ## Wiring
 
-The sensor goes on the 12-pin header bus, which the touch controller (0x15) and
-the audio codec (0x18) also use:
+The sensor goes on the header I2C bus (12-pin on the 1.32, 8-pin on the 1.75),
+which the touch controller and the audio codec also use:
 
 | Sensor | Board | Note |
 | --- | --- | --- |
@@ -115,7 +118,8 @@ The first time, the board is programmed over USB from a browser. Nothing needs t
 be installed.
 
 1. Build the firmware, or take the merged image from a release:
-   `build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin`
+   `build/merged/DTT-Trainer_<env>_<version>_webflash.bin`
+   (`amoled-175` for the 1.75, `amoled-132` for the 1.32)
 2. Open <https://espressif.github.io/esptool-js/> (or any other ESP Web Tools
    page) in Chrome, Edge or Opera.
 3. Connect the board with a USB-C cable, press **Connect** and pick the serial
@@ -163,17 +167,17 @@ ArduinoOTA in this firmware.
 
 ### From this Mac (board on USB)
 
-Build, then flash the merged image with PlatformIO's own esptool. The board is
-`/dev/tty.usbmodem2101` on macOS; use the `tty.` device, not `cu.`: the `cu.`
-device fails with `termios.error: (1, 'Operation not permitted')` in the agent
-sandbox.
+Build, then flash the merged image with PlatformIO's own esptool. On macOS the
+board is a `/dev/tty.usbmodem*` device; use the `tty.` device, not `cu.`: the
+`cu.` device fails with `termios.error: (1, 'Operation not permitted')` in the
+agent sandbox.
 
 ```sh
-pio run -e amoled-132
+pio run -e amoled-175
 ls /dev/tty.usbmodem*        # pick the board's port
 ~/.platformio/penv/bin/python -m esptool --chip esp32s3 \
-    -p /dev/tty.usbmodem2101 -b 460800 write-flash 0x0 \
-    build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin
+    -p /dev/tty.usbmodem<NNN> -b 460800 write-flash 0x0 \
+    build/merged/DTT-Trainer_amoled-175_<version>_webflash.bin
 ```
 
 `~/.platformio/penv/bin/esptool` is the same tool; `write-flash` is esptool v5's
@@ -192,13 +196,13 @@ pio run -e amoled-175
 ```
 
 To check the boot after flashing, read the port at 115200 for about 15 s and look
-for `DTT-Trainer 0.58.1 on amoled-132 ready`, `[trainer] display ok` and
-`WiFi Got IP`:
+for `DTT-Trainer 0.58.1 on amoled-175 ready` (`on amoled-132` for the other
+board), `[trainer] display ok` and `WiFi Got IP`:
 
 ```sh
 /opt/homebrew/Cellar/platformio/6.2.0_1/libexec/bin/python - <<'PY'
 import serial, time
-s = serial.Serial('/dev/tty.usbmodem2101', 115200, timeout=0.2)
+s = serial.Serial('/dev/tty.usbmodem<NNN>', 115200, timeout=0.2)
 end = time.time() + 15
 while time.time() < end:
     data = s.read(8192)
@@ -214,7 +218,7 @@ If the board is attached to `daoloth` (`hastur@10.101.10.10`), build on `glaaki`
 and flash over `/dev/ttyACM0` (it has been ACM1 on other cables):
 
 ```sh
-scp build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin daoloth:/tmp/fw.bin
+scp build/merged/DTT-Trainer_<env>_<version>_webflash.bin daoloth:/tmp/fw.bin
 ssh daoloth '~/esptool-venv/bin/esptool --chip esp32s3 -p /dev/ttyACM0 \
     -b 460800 write_flash 0x0 /tmp/fw.bin'
 ```
@@ -227,7 +231,7 @@ The framework's HTTP update page (**System → Update**) and `scripts/ota-upload
 still work if a network flash is ever wanted:
 
 ```sh
-scripts/ota-upload.py --device <ip> build/release/DTT-Trainer_amoled-132_<version>.bin
+scripts/ota-upload.py --device <ip> build/release/DTT-Trainer_<env>_<version>.bin
 scripts/ota-upload.py --device <ip> --check      # login and report the running build only
 ```
 
@@ -312,9 +316,10 @@ the panel reads its picture out of PSRAM and a flash erase stops that memory.
 ## Build from source
 
 ```sh
-pio run -e amoled-132               # firmware + front end, ~90 s the first time
-pio run -e amoled-132 -t size       # flash and RAM budget
-pio run -e amoled-132 -t upload     # over USB
+pio run -e amoled-175               # firmware + front end, ~90 s the first time (default env)
+pio run -e amoled-132               # the same for the 1.32
+pio run -e amoled-175 -t size       # flash and RAM budget
+pio run -e amoled-175 -t upload     # over USB, with the board check
 pio device list             # serial ports
 ```
 
@@ -322,8 +327,8 @@ Artifacts of a successful build:
 
 | File | Use |
 | --- | --- |
-| `build/merged/DTT-Trainer_amoled-132_<version>_webflash.bin` | ESP Web Tools or `esptool write_flash 0x0`, the whole device in one file |
-| `build/release/DTT-Trainer_amoled-132_<version>.bin` (+ `.md5`) | the application alone, for an HTTP update |
+| `build/merged/DTT-Trainer_<env>_<version>_webflash.bin` | ESP Web Tools or `esptool write_flash 0x0`, the whole device in one file |
+| `build/release/DTT-Trainer_<env>_<version>.bin` (+ `.md5`) | the application alone, for an HTTP update |
 | `lib/framework/WWWData.h` | the gzipped front end, embedded in the binary |
 
 The front end is rebuilt by `scripts/build_interface.py` when a file under
@@ -673,7 +678,8 @@ because it is built on ESP32-SvelteKit, which is LGPL-3.0 (see `LICENSE`).
 | [GFX Library for Arduino](https://github.com/moononournation/Arduino_GFX) | MIT | the ST7701S RGB panel and the drawing primitives |
 | [Adafruit_VL6180X](https://github.com/adafruit/Adafruit_VL6180X) | MIT | sensor detection and the VL6180X tuning registers |
 | [Adafruit GFX](https://github.com/adafruit/Adafruit-GFX-Library) FreeSans fonts | BSD | the two fonts on the panel (`src/fonts/`, license next to them) |
-| [Waveshare ESP32-S3-Touch-AMOLED-1.32 demo](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.32) | vendor demo, see docs/hardware-amoled-132.md | the panel init sequence and the pin map this port is based on |
+| [Waveshare ESP32-S3-Touch-AMOLED-1.32 demo](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.32) | vendor demo, see docs/hardware-amoled-132.md | the panel init sequence and the pin map of the 1.32 port |
+| [Waveshare ESP32-S3-Touch-AMOLED-1.75 demo](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75) | vendor demo and hardware reference | the pin map, touch protocol and board facts of the 1.75 port |
 
 The trainer this project is named after is
 [Research and Desire's Open Source Deepthroat Trainer](https://www.researchanddesire.com/products/deepthroat-trainer),

@@ -90,8 +90,9 @@ def detect_flash_size_mb(command, port):
     result = subprocess.run(command + ["--chip", "esp32s3", "-p", port, "flash_id"],
                             capture_output=True, text=True)
     output = result.stdout + result.stderr
-    size = flash_size_mb(re.search(r"Detected flash size:.*", output).group(0)) \
-        if re.search(r"Detected flash size:.*", output) else None
+    # esptool v4 says "Detected flash size", some v5 builds just "Flash size"
+    match = re.search(r"(?:Detected flash size|Flash size):\s*(\d+)\s*MB", output, re.IGNORECASE)
+    size = int(match.group(1)) if match else None
     if size is None or result.returncode != 0:
         sys.exit("could not read the flash size from %s:\n%s" % (port, output.strip()))
     return size
