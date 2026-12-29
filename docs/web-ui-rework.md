@@ -32,7 +32,8 @@ technical details below the action they support.
   and progression. A preset applies the saved device settings and opens
   Review. Starting still requires an explicit tap. With no sensor, explain
   the blocked action beside Start. When all four slots are occupied, identify
-  the last preset before offering Replace preset.
+  the last preset before offering Replace preset. Each saved setup also offers a
+  delete button beside the apply target; deleting compacts the remaining slots.
 - **Live session.** Prioritize depth, goal and Stop. Keep Stop available
   immediately on entry. Starting a game switches the page to the top of the
   live session. Reset peak clears one measurement and leaves the session

@@ -379,7 +379,8 @@ game is running:
 * **Presets** &mdash; *Save this setup as preset* on the review step stores the
   whole game recipe on the device (style, pace, levels, progression, praise,
   starting level and the Pain & Pleasure assignment). Four slots; the fifth save
-  overwrites slot 4.
+  overwrites slot 4. Each saved setup has a delete button beside it that removes
+  it and closes the gap in the list.
 * **Game running:** the wizard is replaced by the live ring and stats plus the
   running game summary and one large **Stop game** button. A top action strip
   offers single-tap **Shock**, **Warning** (beep to Pain/Both collars, no level)

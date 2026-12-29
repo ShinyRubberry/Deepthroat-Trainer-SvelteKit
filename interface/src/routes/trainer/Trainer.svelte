@@ -11,6 +11,7 @@
 	import {
 		buildPreset,
 		decodePreset,
+		deletePresetPatch,
 		encodePreset,
 		presetSettingsPatch,
 		presetSummary
@@ -27,6 +28,7 @@
 	import BackIcon from '~icons/tabler/arrow-left';
 	import Check from '~icons/tabler/check';
 	import NextIcon from '~icons/tabler/arrow-right';
+	import Delete from '~icons/tabler/trash';
 
 	const trainerState = trainer.state;
 	const settings = trainer.settings;
@@ -129,6 +131,11 @@
 		saveSettings(patch as Partial<TrainerSettings>);
 		presetNameField = '';
 		savingPreset = false;
+	}
+
+	function deletePreset(slot: number) {
+		const patch = deletePresetPatch(settings, slot, PRESET_SLOTS);
+		if (Object.keys(patch).length > 0) saveSettings(patch);
 	}
 
 	async function loadPreset(slot: number) {
@@ -997,10 +1004,25 @@
 			<div class="flex min-w-0 flex-col gap-2">
 				<span class="label">Apply a saved setup</span>
 				{#each Array(presetCount()) as _, slot (slot)}
-					<button type="button" class="choice-tile" onclick={() => loadPreset(slot)}>
-						<span class="text-base font-bold">{presetName(slot)}</span>
-						<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
-					</button>
+					<div class="flex min-w-0 items-stretch gap-2">
+						<button
+							type="button"
+							class="choice-tile min-w-0 flex-1"
+							onclick={() => loadPreset(slot)}
+						>
+							<span class="text-base font-bold">{presetName(slot)}</span>
+							<span class="text-sm opacity-70">{presetSummaryAt(slot)}</span>
+						</button>
+						<button
+							type="button"
+							class="btn btn-ghost btn-square h-auto min-h-20 w-12 shrink-0 text-error"
+							aria-label="Delete preset {presetName(slot)}"
+							title="Delete preset"
+							onclick={() => deletePreset(slot)}
+						>
+							<Delete class="h-5 w-5" aria-hidden="true" />
+						</button>
+					</div>
 				{/each}
 			</div>
 		{/if}
