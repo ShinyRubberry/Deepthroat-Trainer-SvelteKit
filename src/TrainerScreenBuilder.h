@@ -44,6 +44,12 @@ struct ScreenInputs
     const char *wifiIp = "";
     int16_t wifiRssi = 0;
 
+    bool wifiSetup = false;
+    bool apSetupMode = false;
+    const char *apSsid = "";
+    const char *apPassword = "";
+    const char *apIp = "";
+
     uint8_t calStep = 0;
     float calRangeMm = -1.0f;
     float calZeroMm = -1.0f;
@@ -118,6 +124,11 @@ inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view
     snprintf(screen.wifiSsid, sizeof(screen.wifiSsid), "%s", in.wifiSsid != nullptr ? in.wifiSsid : "");
     snprintf(screen.wifiIp, sizeof(screen.wifiIp), "%s", in.wifiIp != nullptr ? in.wifiIp : "");
     screen.wifiRssi = in.wifiRssi;
+    screen.wifiSetup = in.wifiSetup;
+    screen.apSetupMode = in.apSetupMode;
+    snprintf(screen.apSsid, sizeof(screen.apSsid), "%s", in.apSsid != nullptr ? in.apSsid : "");
+    snprintf(screen.apPassword, sizeof(screen.apPassword), "%s", in.apPassword != nullptr ? in.apPassword : "");
+    snprintf(screen.apIp, sizeof(screen.apIp), "%s", in.apIp != nullptr ? in.apIp : "");
 
     /* The calibration guide, when it runs. It needs the same snapshot the other screens do. */
     screen.calStep = in.calStep;

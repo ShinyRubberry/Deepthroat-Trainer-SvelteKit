@@ -55,7 +55,8 @@ constexpr int kMenuPressSettingsWifi = 11;
 constexpr int kMenuPressSettingsCalibration = 12;
 constexpr int kMenuPressCalSetZero = 13;
 constexpr int kMenuPressCalFull = 14;
-constexpr int kMenuPressCount = 15;
+constexpr int kMenuPressWifiSetup = 15;
+constexpr int kMenuPressCount = 16;
 
 struct MenuRect
 {
@@ -152,6 +153,9 @@ constexpr MenuRect kSettingsCalibrationRect = {0.0f, 26.0f, 150.0f, 55.0f};
 constexpr MenuRect kCalibrateSetZeroRect = {0.0f, -100.0f, 150.0f, 55.0f};
 constexpr MenuRect kCalibrateFullRect = {0.0f, 26.0f, 150.0f, 55.0f};
 
+/* Wi-Fi page setup-mode toggle: compact secondary pill above the back nav button. */
+constexpr MenuRect kWifiSetupRect = {0.0f, 36.0f, 120.0f, 45.0f};
+
 /* Which control a finger at (dx, dy) is on, for the given page, or -1 for a miss.
  * Gaps and the rest of the glass are misses on purpose. */
 inline int menuHitAction(uint8_t page, float dx, float dy)
@@ -182,7 +186,11 @@ inline int menuHitAction(uint8_t page, float dx, float dy)
         if (menuNavHit(dx, dy)) return kMenuPressBack;
         return -1;
     case kPageWifi:
-        return menuNavHit(dx, dy) ? kMenuPressBack : -1;
+        if (menuNavHit(dx, dy)) return kMenuPressBack;
+        if (menuStadiumHit(kWifiSetupRect.cx, kWifiSetupRect.cy, kWifiSetupRect.halfW,
+                           kWifiSetupRect.halfH, dx, dy))
+            return kMenuPressWifiSetup;
+        return -1;
     case kPageCalibrate:
         if (menuRectHit(kCalibrateSetZeroRect, dx, dy)) return kMenuPressCalSetZero;
         if (menuRectHit(kCalibrateFullRect, dx, dy)) return kMenuPressCalFull;
@@ -218,7 +226,7 @@ inline bool menuActionAllowed(uint8_t page, int action)
         return action == kMenuPressSettingsWifi || action == kMenuPressSettingsCalibration ||
                action == kMenuPressBack;
     case kPageWifi:
-        return action == kMenuPressBack;
+        return action == kMenuPressBack || action == kMenuPressWifiSetup;
     case kPageCalibrate:
         return action == kMenuPressCalSetZero || action == kMenuPressCalFull ||
                action == kMenuPressBack;

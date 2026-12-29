@@ -49,5 +49,5 @@ g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_party_protocol test_
 g++ -std=c++17 -O1 -Wall -Wextra -o build/test_flash_safety test_flash_safety.cpp
 ./build/test_flash_safety
 
-# The browser's stop-shock helper (Node 24 runs the TypeScript directly).
-node --test stopShocks.test.mjs
+# The browser's helpers (Node 24 runs the TypeScript directly).
+node --test stopShocks.test.mjs deletePreset.test.mjs

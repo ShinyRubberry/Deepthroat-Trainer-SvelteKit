@@ -88,6 +88,11 @@ int main()
     in.wifiSsid = "TestNet";
     in.wifiIp = "10.0.0.2";
     in.wifiRssi = -60;
+    in.wifiSetup = true;
+    in.apSetupMode = true;
+    in.apSsid = "DTT-Trainer-1174";
+    in.apPassword = "dtt-trainer";
+    in.apIp = "192.168.4.1";
     in.calStep = kCalStepFull;
     in.calRangeMm = 30.0f;
     in.calZeroMm = 50.0f;
@@ -140,6 +145,11 @@ int main()
     expectText("wifi ssid copied", screen.wifiSsid, "TestNet");
     expectText("wifi ip copied", screen.wifiIp, "10.0.0.2");
     expectInt("wifi rssi copied", screen.wifiRssi, -60);
+    expectInt("wifi setup copied", screen.wifiSetup, 1);
+    expectInt("ap setup mode copied", screen.apSetupMode, 1);
+    expectText("ap ssid copied", screen.apSsid, "DTT-Trainer-1174");
+    expectText("ap password copied", screen.apPassword, "dtt-trainer");
+    expectText("ap ip copied", screen.apIp, "192.168.4.1");
     expectInt("calibration step copied", screen.calStep, kCalStepFull);
     expectNear("cal range copied", screen.calRangeMm, 30.0f);
     expectNear("cal zero copied", screen.calZeroMm, 50.0f);
@@ -160,12 +170,18 @@ int main()
     freePlay.wifiSsid = "this ssid is far too long for the snapshot buffer";
     freePlay.wifiIp = "this ip is far too long for the snapshot buffer";
     freePlay.fxText = "this praise text is too long";
+    freePlay.apSsid = "this hotspot name is far too long for the snapshot buffer";
+    freePlay.apPassword = "this hotspot password is far too long for the snapshot buffer padding";
+    freePlay.apIp = "this ap ip is far too long";
     const TrainerScreen idleScreen = buildScreen(freePlay, idle);
     expectInt("hold mode is not rep mode", idleScreen.repMode, 0);
     expectInt("level count falls back to one", idleScreen.levelCount, 1);
     expectInt("ssid truncated to buffer", (int)std::strlen(idleScreen.wifiSsid), 32);
     expectInt("ip truncated to buffer", (int)std::strlen(idleScreen.wifiIp), 15);
     expectInt("fx text truncated to buffer", (int)std::strlen(idleScreen.fxText), 23);
+    expectInt("ap ssid truncated to buffer", (int)std::strlen(idleScreen.apSsid), 32);
+    expectInt("ap password truncated to buffer", (int)std::strlen(idleScreen.apPassword), 64);
+    expectInt("ap ip truncated to buffer", (int)std::strlen(idleScreen.apIp), 15);
 
     if (failures != 0)
     {

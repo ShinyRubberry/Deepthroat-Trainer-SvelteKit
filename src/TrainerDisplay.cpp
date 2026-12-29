@@ -1203,35 +1203,120 @@ void TrainerDisplay::drawNoticeBanner(const TrainerScreen &screen, uint32_t nowM
     drawCentered(&FreeSans9pt7b, 1, CX, cy, screen.menuNotice, COL_WARN);
 }
 
+void TrainerDisplay::drawWifiSetupButton(const char *label, bool pressed)
+{
+    const int16_t cx = CX + (int16_t)trainer::kWifiSetupRect.cx;
+    const int16_t cy = CY + (int16_t)trainer::kWifiSetupRect.cy;
+    const int16_t halfW = (int16_t)trainer::kWifiSetupRect.halfW;
+    const int16_t halfH = (int16_t)trainer::kWifiSetupRect.halfH;
+    const uint16_t fill = pressed ? trainer::dimColour(COL_ACCENT, 30) : COL_TRACK;
+    _gfx->fillRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, fill);
+    if (pressed)
+    {
+        _gfx->drawRoundRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH, COL_ACCENT);
+    }
+    drawCentered(&FreeSansBold12pt7b, 1, cx, cy, label, pressed ? COL_TEXT : COL_ACCENT);
+}
+
 void TrainerDisplay::drawWifiPage(const TrainerScreen &screen, int pressedAction)
 {
     (void)pressedAction;
     drawNavIcon(false, touchOn(screen, trainer::kMenuPressBack));
 
-    const char *status = screen.wifiConnected ? "CONNECTED" : (screen.wifiAp ? "SETUP AP" : "NO WI-FI");
-    const uint16_t statusColor = screen.wifiConnected ? COL_ZONE : (screen.wifiAp ? COL_GOAL : COL_WARN);
-    drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 70, status, statusColor);
+    const bool setupAp = screen.apSetupMode;
+    const bool fallbackSetup = !screen.wifiConnected && screen.wifiAp;
+    /* The toggle is hidden only while the fallback setup hotspot is already showing;
+     * when connected it turns the setup hotspot on and off alongside the station. */
+    if (!fallbackSetup)
+    {
+        drawWifiSetupButton(setupAp ? "STOP SETUP" : "SETUP MODE",
+                            touchOn(screen, trainer::kMenuPressWifiSetup));
+    }
 
-    int16_t cy = CY - 32;
+    if (fallbackSetup)
+    {
+        /* No station connection: this is the same setup help as the start screen, kept
+         * reachable from the menu even after the start-screen notice was closed. */
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 115, "SETUP AP", COL_GOAL);
+        drawCentered(&FreeSans9pt7b, 1, CX, CY - 78, "HOTSPOT", COL_DIM);
+        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY - 52,
+                        screen.apSsid[0] != '\0' ? screen.apSsid : "--", 320, COL_TEXT);
+        drawCentered(&FreeSans9pt7b, 1, CX, CY - 18, "PASSWORD", COL_DIM);
+        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY + 8,
+                        screen.apPassword[0] != '\0' ? screen.apPassword : "--", 320, COL_TEXT);
+        char line[64];
+        snprintf(line, sizeof(line), "OPEN %s TO SET UP WI-FI",
+                 screen.apIp[0] != '\0' ? screen.apIp : "192.168.4.1");
+        drawCenteredFit(&FreeSans9pt7b, 1, CX, CY + 48, line, 320, COL_ACCENT);
+        return;
+    }
+
+    if (!screen.wifiConnected)
+    {
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 40, "NO WI-FI", COL_WARN);
+        return;
+    }
+
+    if (setupAp)
+    {
+        /* Setup mode is on while the station stays connected: show the hotspot details
+         * above the STOP SETUP button. */
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 160, "SETUP AP", COL_GOAL);
+        drawCentered(&FreeSans9pt7b, 1, CX, CY - 126, "HOTSPOT", COL_DIM);
+        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY - 102,
+                        screen.apSsid[0] != '\0' ? screen.apSsid : "--", 320, COL_TEXT);
+        drawCentered(&FreeSans9pt7b, 1, CX, CY - 72, "PASSWORD", COL_DIM);
+        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY - 49,
+                        screen.apPassword[0] != '\0' ? screen.apPassword : "--", 320, COL_TEXT);
+        char line[64];
+        snprintf(line, sizeof(line), "OPEN %s TO SET UP WI-FI",
+                 screen.apIp[0] != '\0' ? screen.apIp : "192.168.4.1");
+        drawCenteredFit(&FreeSans9pt7b, 1, CX, CY - 25, line, 320, COL_ACCENT);
+        return;
+    }
+
+    drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 140, "CONNECTED", COL_ZONE);
     if (screen.wifiSsid[0] != '\0')
     {
-        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, cy, screen.wifiSsid, 300, COL_TEXT);
-        cy += 26;
+        drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY - 104, screen.wifiSsid, 300, COL_TEXT);
     }
     if (screen.wifiIp[0] != '\0')
     {
-        drawCentered(&FreeSansBold24pt7b, 1, CX, CY + 8, screen.wifiIp, COL_TEXT);
+        drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 68, screen.wifiIp, COL_TEXT);
     }
-    if (screen.wifiConnected)
-    {
-        char line[40];
-        snprintf(line, sizeof(line), "%d dBm  %s", (int)screen.wifiRssi,
-                 trainer::wifiQualityName((int)screen.wifiRssi));
-        const uint16_t qualityColor = (trainer::wifiQualityLevel((int)screen.wifiRssi) == 0)
-                                          ? COL_ZONE
-                                          : ((trainer::wifiQualityLevel((int)screen.wifiRssi) == 1) ? COL_GOAL : COL_WARN);
-        drawCentered(&FreeSansBold12pt7b, 1, CX, CY + 52, line, qualityColor);
-    }
+    char line[40];
+    snprintf(line, sizeof(line), "%d dBm  %s", (int)screen.wifiRssi,
+             trainer::wifiQualityName((int)screen.wifiRssi));
+    const uint16_t qualityColor = (trainer::wifiQualityLevel((int)screen.wifiRssi) == 0)
+                                      ? COL_ZONE
+                                      : ((trainer::wifiQualityLevel((int)screen.wifiRssi) == 1) ? COL_GOAL : COL_WARN);
+    drawCentered(&FreeSansBold12pt7b, 1, CX, CY - 30, line, qualityColor);
+}
+
+/* The start screen's setup help: shown while the station is disconnected and the setup
+ * hotspot is up, so the name and password needed to finish setup are on the glass. The
+ * same bottom-centre X as the menu pages closes it back to the gauge. */
+void TrainerDisplay::drawWifiSetup(const TrainerScreen &screen)
+{
+    _gfx->fillScreen(COL_BG);
+    const bool pressed = screen.touchPressed && trainer::menuNavHit(touchDx(screen), touchDy(screen));
+    drawCentered(&FreeSansBold24pt7b, 1, CX, CY - 125, "NO INTERNET", COL_WARN);
+    drawCenteredFit(&FreeSans9pt7b, 1, CX, CY - 88, "JOIN HOTSPOT TO SET UP WI-FI", 320, COL_DIM);
+
+    drawCentered(&FreeSans9pt7b, 1, CX, CY - 54, "HOTSPOT", COL_DIM);
+    drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY - 28,
+                    screen.apSsid[0] != '\0' ? screen.apSsid : "--", 320, COL_TEXT);
+
+    drawCentered(&FreeSans9pt7b, 1, CX, CY + 8, "PASSWORD", COL_DIM);
+    drawCenteredFit(&FreeSansBold12pt7b, 1, CX, CY + 34,
+                    screen.apPassword[0] != '\0' ? screen.apPassword : "--", 320, COL_TEXT);
+
+    char openLine[64];
+    snprintf(openLine, sizeof(openLine), "OPEN %s TO SET UP WI-FI",
+             screen.apIp[0] != '\0' ? screen.apIp : "192.168.4.1");
+    drawCenteredFit(&FreeSans9pt7b, 1, CX, CY + 68, openLine, 320, COL_ACCENT);
+    drawCentered(&FreeSans9pt7b, 1, CX, CY + 92, "CLOSE", COL_DIM);
+    drawNavIcon(true, pressed);
 }
 
 void TrainerDisplay::drawMenuPage(const TrainerScreen &screen, uint32_t nowMs)
@@ -1526,11 +1611,20 @@ void TrainerDisplay::renderLocked(const TrainerScreen &screen)
         return;
     }
 
-    /* Any other menu page owns the panel while the menu is open. It is only ever open with
-     * no session running, so the two never fight over the glass. */
+    /* Any other menu page owns the panel while the menu is open. Starting a game closes
+     * the menu, but the menu can still be opened during a play to reach CANCEL. */
     if (screen.menuOpen)
     {
         drawMenuPage(screen, now);
+        _gfx->flush();
+        _frames++;
+        return;
+    }
+
+    /* The setup help owns the idle start screen while there is no station connection. */
+    if (screen.wifiSetup && !screen.sessionActive)
+    {
+        drawWifiSetup(screen);
         _gfx->flush();
         _frames++;
         return;

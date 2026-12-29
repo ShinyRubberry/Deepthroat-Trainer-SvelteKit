@@ -86,7 +86,8 @@ Coordinates are offsets from panel centre in px (dx, dy); sizes are width×heigh
 | Level | value | middle 156 wide | centre (0, 0) | `LEVEL` caption + value: `FREE` or `1..10` (number at Bold24 scale 2) |
 | Settings | WI-FI | 300×110 | centre (0, −100) | Bold24 `WI-FI` |
 | Settings | CALIBRATE | 300×110 | centre (0, +26) | Bold24 `CALIBRATE` (272 px in 300 px) |
-| Wi-Fi | lines | content inside | between top and bottom nav | live status/SSID/IP/signal |
+| Wi-Fi | SETUP MODE / STOP SETUP | 240×90 secondary pill | centre (0, +36) | toggles the setup hotspot when the fallback AP is not already up |
+| Wi-Fi | lines | content inside | above the pill, top to bottom | live status/SSID/IP/signal or setup hotspot details |
 | Calibrate | SET ZERO | 300×110 | centre (0, −100) | Bold24 `SET ZERO` (237 px) |
 | Calibrate | CALIBRATE (guide) | 300×110 | centre (0, +26) | Bold24 `CALIBRATE`, Bold12 caption `TWO POINTS` |
 | Guide | primary action | 300×110 stadium | centre (0, −131) | `CAPTURE` when stable (steps 0/1), `FINISH` at step 2 |
@@ -109,6 +110,8 @@ bottom X close icon.
   and display). Sessions start via the menu's PLAY -> START and stop via CANCEL.
 - Menu button tap toggles the menu, including while a session is active (the session
   keeps running behind the menu until cancelled; `CANCEL` on Home stops it).
+- Starting a game from any source (panel PLAY → START, web or console) closes the menu
+  or calibration guide and switches the panel to the gauge.
 - Gauge content is re-spaced upward to keep the game view clear of the button band
   (drawn button top dy +120). PEAK header stays at the top (dy −143); battery moves
   into the top row left of PEAK inside the ring (body left edge dx −90). Footer
@@ -118,6 +121,17 @@ bottom X close icon.
   on the footer. Existing session behaviour unchanged.
 - Notices show as a high-contrast banner for 2.5 s (same shared notice buffer).
 - Long-press anywhere no longer zeroes the scale.
+
+### No-internet setup screen
+
+- Shown on the idle start screen (gauge, menu closed, no session) while the station is
+  disconnected and the setup hotspot is up.
+- Shows `NO INTERNET`, the hotspot name and password from the AP settings, and the
+  address to open (`192.168.4.1`).
+- Bottom-centre X / `CLOSE` dismisses it back to the gauge for this disconnected
+  stretch. A later reconnect resets the dismissal, so the next disconnect shows it again.
+- Opening the menu or starting a session takes precedence; the setup help returns on
+  the gauge when the menu closes.
 
 ### Home (`menu_page = 1`)
 
@@ -161,16 +175,24 @@ bottom X close icon.
 
 ### Wi-Fi (`menu_page = 5`)
 
-- Opens from Settings `WI-FI`. Read-only reference page; no action buttons besides
-  `BACK` / swipe right → Settings.
+- Opens from Settings `WI-FI`.
+- `SETUP MODE` / `STOP SETUP` secondary pill above the back button when not on the
+  fallback AP (disconnected with AP up). Tapping it toggles the setup hotspot by
+  setting the AP provision mode to always (on) or when-disconnected (off). It leaves
+  the saved station networks and the current station connection alone.
 - Live lines, refreshed with the snapshot:
   - Status: `CONNECTED` or `SETUP AP` (Bold24 scale 1; both fit the disc width).
   - SSID: station SSID when connected; AP SSID when exposed by the stack in AP mode,
     otherwise omit the line. Truncate to fit the line, never overflow the circle.
-  - IP address: `WiFi.localIP()` when connected, `WiFi.softAPIP()` in AP mode.
+  - Setup AP up: the page shows the start-screen setup help — hotspot name, hotspot
+    password and the address to open. This works for both the disconnected fallback AP
+    and setup mode enabled alongside a station connection, and stays available after
+    the start-screen notice has been closed.
+  - IP address: `WiFi.localIP()` when connected, `WiFi.softAPIP()` for the setup AP.
   - Signal when connected: `<n> dBm` plus quality word — `GOOD` (≥ −60 dBm, zone
     colour), `FAIR` (−61..−75, goal colour), `WEAK` (≤ −76, warn colour). Omitted in
     AP mode.
+- `BACK` / swipe right → Settings.
 - Missing sensor is not repeated here; it is the gauge warning.
 
 ### Calibration choice (`menu_page = 6`)
@@ -232,7 +254,7 @@ Screen snapshot additions:
 Published state (`schema/trainer.json`, `TrainerStateService`, generated TS types):
 
 - `menu_open` (settable bool) and a new `menu_press` transient command with named
-  action IDs, clamp widened from −1..10 to −1..14. Presses only act on the current
+  action IDs, clamp widened from −1..10 to −1..15. Presses only act on the current
   page; unknown/not-on-page actions do nothing and are cleared like today.
 - New read-only `menu_page` number: 0 gauge/closed, 1 home, 2 play, 3 level,
   4 settings, 5 wifi, 6 calibration choice, 7 calibration guide.
@@ -259,6 +281,7 @@ Published state (`schema/trainer.json`, `TrainerStateService`, generated TS type
 | 12 | `SETTINGS_CALIBRATION` |
 | 13 | `CAL_SET_ZERO` |
 | 14 | `CAL_FULL` |
+| 15 | `WIFI_SETUP` |
 
 Old row meanings (1 LEVEL, 2 CALIBRATE) shift; the web UI does not use `menu_press`.
 Update `scripts/menu-check.py`, `test/browser/mock-device.mjs` (menu fields reset),

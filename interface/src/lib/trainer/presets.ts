@@ -139,3 +139,23 @@ export function presetSummary(preset: GamePreset): string {
 				: `hold ${preset.h.toFixed(1)} s`;
 	return `${mode} · ${level} · ${detail}${preset.a && preset.m !== 2 ? ' · climbs' : ''}`;
 }
+
+/* Remove one saved game preset and compact the slots above it, so the count and
+ * the slot list stay contiguous. */
+export function deletePresetPatch(
+	settings: TrainerSettings,
+	slot: number,
+	slots: number
+): Partial<TrainerSettings> {
+	const count = Math.max(0, Math.min(slots, Number(settings.game_preset_count) || 0));
+	if (slot < 0 || slot >= count) return {};
+	const patch: Record<string, string | number> = {};
+	for (let i = slot; i < count - 1; i++) {
+		patch[`game_preset${i + 1}_name`] = String(settings[`game_preset${i + 2}_name`] ?? '');
+		patch[`game_preset${i + 1}_data`] = String(settings[`game_preset${i + 2}_data`] ?? '');
+	}
+	patch[`game_preset${count}_name`] = '';
+	patch[`game_preset${count}_data`] = '';
+	patch.game_preset_count = count - 1;
+	return patch as Partial<TrainerSettings>;
+}

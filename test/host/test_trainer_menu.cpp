@@ -110,7 +110,7 @@ int main()
     /* ---- action ids ------------------------------------------------------- */
     expectInt("menu button keeps the old chip id", kMenuPressMenuButton, 10);
     expectInt("capture keeps the old capture id", kMenuPressCalCapture, 9);
-    expectInt("there are fifteen actions", kMenuPressCount, 15);
+    expectInt("there are sixteen actions", kMenuPressCount, 16);
 
     /* ---- inside the safe circle ------------------------------------------- */
     expectRectInside("home play", kHomePlayRect);
@@ -127,6 +127,7 @@ int main()
     expectRectInside("settings calibrate", kSettingsCalibrationRect);
     expectRectInside("calibrate set zero", kCalibrateSetZeroRect);
     expectRectInside("calibrate full", kCalibrateFullRect);
+    expectRectInside("wifi setup toggle", kWifiSetupRect);
     expectTrue("nav button drawn is 84x84",
                kMenuNavHalfW * 2.0f == 84.0f && kMenuNavHalfH * 2.0f == 84.0f);
     expectTrue("nav touch target is 110x110",
@@ -154,6 +155,7 @@ int main()
     expectRectSize("settings calibrate", kSettingsCalibrationRect, kMenuTargetPrimary, kMenuTargetPrimary);
     expectRectSize("calibrate set zero", kCalibrateSetZeroRect, kMenuTargetPrimary, kMenuTargetPrimary);
     expectRectSize("calibrate full", kCalibrateFullRect, kMenuTargetPrimary, kMenuTargetPrimary);
+    expectRectSize("wifi setup toggle", kWifiSetupRect, kMenuTargetSecondary, kMenuTargetSecondary);
 
     expectTrue("gauge menu button drawn is 84x84",
                kMenuButtonHalfW * 2.0f == 84.0f && kMenuButtonHalfH * 2.0f == 84.0f);
@@ -201,6 +203,9 @@ int main()
     expectTrue("calibrate rows gap is 16",
                (kCalibrateFullRect.cy - kCalibrateFullRect.halfH) -
                        (kCalibrateSetZeroRect.cy + kCalibrateSetZeroRect.halfH) >= kMenuTargetGap - 0.01f);
+    expectTrue("wifi setup toggle to back nav touch gap is 16",
+               (kMenuNavCy - kMenuNavTouchHalfH) -
+                       (kWifiSetupRect.cy + kWifiSetupRect.halfH) >= kMenuTargetGap - 0.01f);
 
     /* ---- hit testing per page ---------------------------------------------- */
     expectInt("gauge menu button is hit",
@@ -240,7 +245,8 @@ int main()
     expectInt("settings row gap is a miss", menuHitAction(kPageSettings, 0.0f, -37.0f), -1);
 
     expectInt("wifi back nav hit", menuHitAction(kPageWifi, kMenuNavCx, kMenuNavCy), kMenuPressBack);
-    expectInt("wifi has no other target", menuHitAction(kPageWifi, 0.0f, -20.0f), -1);
+    expectCenterHit(kPageWifi, kWifiSetupRect, kMenuPressWifiSetup, "wifi setup toggle hit");
+    expectInt("wifi gap above toggle is a miss", menuHitAction(kPageWifi, 0.0f, -30.0f), -1);
 
     expectCenterHit(kPageCalibrate, kCalibrateSetZeroRect, kMenuPressCalSetZero, "calibrate set zero hit");
     expectCenterHit(kPageCalibrate, kCalibrateFullRect, kMenuPressCalFull, "calibrate full hit");
@@ -258,8 +264,9 @@ int main()
     expectTrue("play refuses capture", !menuActionAllowed(kPagePlay, kMenuPressCalCapture));
     expectTrue("level allows minus", menuActionAllowed(kPageLevel, kMenuPressLevelMinus));
     expectTrue("level refuses plus on the wrong id", !menuActionAllowed(kPageLevel, kMenuPressPlayMode));
-    expectTrue("wifi allows only back", menuActionAllowed(kPageWifi, kMenuPressBack) &&
-                                            !menuActionAllowed(kPageWifi, kMenuPressSettingsWifi));
+    expectTrue("wifi allows back and setup", menuActionAllowed(kPageWifi, kMenuPressBack) &&
+                                                menuActionAllowed(kPageWifi, kMenuPressWifiSetup) &&
+                                                !menuActionAllowed(kPageWifi, kMenuPressSettingsWifi));
     expectTrue("cal guide allows capture and back",
                menuActionAllowed(kPageCalGuide, kMenuPressCalCapture) &&
                    menuActionAllowed(kPageCalGuide, kMenuPressBack));
