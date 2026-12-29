@@ -42,6 +42,16 @@ commits; the terms below are load-bearing, not decoration.
 | **CLOSE** | The X icon button that leaves the menu and returns to the gauge. |
 | **bench depth** | A depth injected over the serial console in place of the sensor, so a session can be driven with no board. |
 
+## Consequences and outputs
+
+| Term | Meaning |
+| --- | --- |
+| **consequence** | A semantic action requested of the trainer: `warn`, `punish`, `reward` or `stop`. The domain keeps the intensity and duration levels; an output maps them to what its device does. |
+| **output** | A delivery backend for consequences, such as the 433 MHz shock collars. An output owns its targets and its device-specific command mapping. |
+| **surface** | A software interface that triggers or observes consequences, such as REST, MQTT, WebSocket or the panel. |
+| **output target** | One addressable thing an output can deliver to, such as a verified collar. A target has at most one role in the current game setup. |
+| **role** | The part a target plays in the current game setup: pain, pleasure or both. Owned by the game setup, not device configuration; an unassigned target is off and never targeted by role requests. |
+
 ## The shock output
 
 | Term | Meaning |
@@ -50,7 +60,6 @@ commits; the terms below are load-bearing, not decoration.
 | **remote** | The handheld transmitter paired to a collar. The trainer clones it; only its 16-bit transmitter ID is copied. |
 | **transmitter ID** | The 16-bit ID of a handheld remote, carried in every frame it sends. A board remote gets a random transmitter ID from the board; a cloned remote uses the original remote's ID. |
 | **channel** | Which receiver a command addresses on a remote's ID: CH1, CH2 or CH3. |
-| **role** | The part a verified collar plays in the current game setup: `pain` (shock), `pleasure` (vibrate) or `both`. Owned by the game setup, not the collar configuration; an unassigned collar is `off` and never targeted by role requests. |
 | **verified** | A collar that has answered a Test sound. Only verified collars are targeted by role requests. |
 | **manual action** | A single-tap command issued from the live session strip: Shock (Pain/Both shock at the current punishment level), Warning (Pain/Both beep, no level), or Pleasure (Pleasure/Both vibrate at the global maximum). |
 | **punishment level** | The persisted intensity for Shock, adjusted in the live strip with −10 / −5 / +5 / +10 steps and always clamped to the global intensity cap. Pleasure does not use it. |

@@ -31,6 +31,9 @@ g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_crop test_crop.cpp
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_commands test_trainer_commands.cpp
 ./build/test_trainer_commands
 
+g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_consequence test_consequence.cpp
+./build/test_consequence
+
 # The firmware's JSON maps and the shared schema must agree.
 python3 ../../scripts/check-contract.py
 
