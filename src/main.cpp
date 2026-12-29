@@ -42,6 +42,8 @@
 #include "TrainerParty.h"
 #include "TrainerSensor.h"
 #include "TrainerShock.h"
+#include "TrainerShockOutput.h"
+#include "TrainerConsequence.h"
 #include "TrainerDirector.h"
 #include "TrainerSession.h"
 #include "TrainerCalibration.h"
@@ -85,6 +87,11 @@ TrainerStateService trainerStateService(&server, &esp32sveltekit);
 
 /* The 433 MHz shock output. Dormant until the settings enable it. */
 shock::TrainerShock trainerShock;
+
+/* The consequence domain and its first output. Surfaces and game modes call the
+ * service, never TrainerShock directly. */
+consequence::Service consequenceService;
+consequence::ShockOutput shockOutput(trainerShock);
 
 TrainerDisplay display;
 TrainerTouch touch;
@@ -334,6 +341,16 @@ static void refreshSettings(bool invalidateDisplay)
     shockConfig.min_gap_ms = cfg().shock_min_gap_ms;
     shockConfig.rx_pin = cfg().shock_rx_pin;
     trainerShock.applyConfig(shockConfig);
+
+    /* The generic envelope maps onto the existing shock settings until a second
+     * output has its own settings. The shock output keeps its own stricter caps. */
+    consequence::Config consequenceConfig;
+    consequenceConfig.enabled = cfg().shock_enabled;
+    consequenceConfig.maxIntensity = cfg().shock_max_intensity;
+    consequenceConfig.maxDurationMs = cfg().shock_max_duration_ms;
+    consequenceConfig.minGapMs = cfg().shock_min_gap_ms;
+    consequenceService.setConfig(consequenceConfig);
+    shockOutput.applySettings(cfg());
 
     /* The visible round window is not always centred on the panel, so the whole layout is
      * moved to match. setCentre decides for itself whether anything changed. Basti asked for the
@@ -1057,58 +1074,19 @@ static void handleSessionEvents(const trainer::SessionEvent *events, int count)
 
 /* --------------------------------------------------------- AI director ---- */
 
-/* Collect the verified collars assigned a role in the current game setup. role 1 is
- * Pain, 2 is Pleasure; a Both collar (3) answers either. Same rule the Shock output
- * HTTP door uses, so AI consequences go to exactly the collars the player assigned
- * in Play. */
-static size_t collectRoleTargets(uint8_t wantedRole, shock::Target *targets)
+static int fireConsequenceRole(consequence::Role role, consequence::Kind kind, uint8_t intensity,
+                               uint16_t durationMs, uint32_t nowMs, String &why)
 {
-    const TrainerSettings &settings = cfg();
-    size_t count = 0;
-    for (int i = 0; i < settings.shock_collar_count && count < shock::kMaxTargets; ++i)
-    {
-        if (!settings.shock_collar_verified[i])
-        {
-            continue;
-        }
-        const uint32_t roleKey = ((uint32_t)settings.shock_collar_remote_id[i] << 2) |
-                                 (uint32_t)settings.shock_collar_channel[i];
-        uint8_t role = 0;
-        for (int r = 0; r < settings.game_shock_role_count; ++r)
-        {
-            if (settings.game_shock_role_key[r] == roleKey)
-            {
-                role = settings.game_shock_role_role[r];
-                break;
-            }
-        }
-        if (role != wantedRole && role != 3)
-        {
-            continue;
-        }
-        targets[count].id = settings.shock_collar_remote_id[i];
-        targets[count].channel = settings.shock_collar_channel[i];
-        ++count;
-    }
-    return count;
-}
-
-static int fireShockRole(uint8_t role, shock::Cmd cmd, uint8_t intensity, uint16_t durationMs, String &why)
-{
-    shock::Target targets[shock::kMaxTargets];
-    const size_t count = collectRoleTargets(role, targets);
-    if (count == 0)
-    {
-        why = "no verified collar with that role";
-        return 400;
-    }
-    return trainerShock.fire(targets, count, cmd, intensity, durationMs, why);
+    const consequence::Outcome outcome =
+        consequenceService.fireRole(role, kind, intensity, durationMs, nowMs);
+    why = outcome.reason;
+    return outcome.status;
 }
 
 /* The director's actions, turned into the same edges the rest of the trainer uses:
- * a fresh session goal, a notice, a shock or reward over the 433 MHz output. The
- * radio never turns itself on here: when the output is off or refuses, the action
- * still happened in the goal/history and the notice says the radio was skipped. */
+ * a fresh session goal, a notice, a consequence over the consequence service. The
+ * output never turns itself on here: when it is off or refuses, the action still
+ * happened in the goal/history and the notice says the consequence was skipped. */
 static void handleDirectorActions(const trainer::DirectorAction *actions, int count, uint32_t nowMs)
 {
     for (int i = 0; i < count; ++i)
@@ -1128,9 +1106,10 @@ static void handleDirectorActions(const trainer::DirectorAction *actions, int co
 
         case trainer::DirectorActionKind::Warning:
         {
-            /* Every warning beeps the Pain/Both collars before the shock can arrive. */
+            /* Every warning beeps the Pain/Both targets before the shock can arrive. */
             String why;
-            const int status = fireShockRole(1, shock::Cmd::Sound, 0, 300, why);
+            const int status = fireConsequenceRole(consequence::Role::Pain,
+                                                   consequence::Kind::Warn, 0, 300, nowMs, why);
             char text[128];
             if (status == 0)
             {
@@ -1149,10 +1128,13 @@ static void handleDirectorActions(const trainer::DirectorAction *actions, int co
         case trainer::DirectorActionKind::Reward:
         {
             const bool reward = action.kind == trainer::DirectorActionKind::Reward;
-            const shock::Cmd cmd = reward ? shock::Cmd::Vibrate : shock::Cmd::Shock;
-            const uint8_t role = reward ? 2 : 1; /* Pleasure or Pain collar role */
+            const consequence::Kind kind =
+                reward ? consequence::Kind::Reward : consequence::Kind::Punish;
+            const consequence::Role role =
+                reward ? consequence::Role::Pleasure : consequence::Role::Pain;
             String why;
-            const int status = fireShockRole(role, cmd, action.intensity, action.durationMs, why);
+            const int status = fireConsequenceRole(role, kind, action.intensity,
+                                                   action.durationMs, nowMs, why);
             /* No full-panel "tap to start again" effect in AI mode: the run continues on
              * its own and the notice banner plus the collar reward are the feedback. */
             char text[128];
@@ -2238,6 +2220,7 @@ void setup()
     /* The 433 MHz output owns one header pin. It starts before the settings are loaded,
      * so it is enabled and configured by the first refreshSettings(). */
     trainerShock.begin(TRAINER_SHOCK_TX_PIN);
+    consequenceService.addOutput(&shockOutput);
 
     Serial.printf("[trainer] display %s, sensor %s (id 0x%04X) %s, touch %s\n",
                   display.present() ? "ok" : "MISSING",
@@ -2401,10 +2384,10 @@ void setup()
         }, AuthenticationPredicates::IS_ADMIN));
 
     /* ------------------------------------------------------------ /rest/shock -------
-     * The 433 MHz output. A game mode calls trainerShock.fire() directly; this is the same
-     * door over HTTP, so a script, a phone or the party layer can drive it without a
-     * firmware change. A fire names one collar (test shot) or a role (every verified
-     * collar with that role, plus the both collars); the caps live in the settings. */
+     * The compatibility surface for the 433 MHz output. It translates the old
+     * collar/role request into the consequence service; the shock output adapter
+     * handles collars, roles, frames and caps. A game mode never calls TrainerShock
+     * directly. */
     esp32sveltekit.getServer()->on("/rest/shock", HTTP_GET,
         esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
         {
@@ -2459,12 +2442,9 @@ void setup()
             {
                 return request->reply(409, "application/json", "{\"error\":\"this collar is already verified\"}");
             }
-            const uint16_t remoteId = settings.shock_collar_remote_id[collarIndex - 1];
-            shock::Target target;
-            target.id = remoteId;
-            target.channel = settings.shock_collar_channel[collarIndex - 1];
-            String why;
-            const int status = trainerShock.fire(&target, 1, shock::Cmd::Vibrate, 1, 1000, why);
+            const uint32_t key = shockOutput.targetKeyForCollar(collarIndex);
+            char why[64] = "";
+            const int status = shockOutput.pairSignal(key, why, sizeof(why));
             if (status != 0)
             {
                 JsonDocument error;
@@ -2492,23 +2472,39 @@ void setup()
             {
                 return request->reply(400, "text/plain", "type is shock, vibrate, sound or stop");
             }
-            if (cmd == shock::Cmd::Stop)
+            consequence::Kind kind = consequence::Kind::Punish;
+            switch (cmd)
             {
-                trainerShock.stopAll();
+            case shock::Cmd::Vibrate:
+                kind = consequence::Kind::Reward;
+                break;
+            case shock::Cmd::Sound:
+                kind = consequence::Kind::Warn;
+                break;
+            case shock::Cmd::Stop:
+                kind = consequence::Kind::Stop;
+                break;
+            case shock::Cmd::Shock:
+            default:
+                kind = consequence::Kind::Punish;
+                break;
+            }
+            if (kind == consequence::Kind::Stop)
+            {
+                consequenceService.stopAll(millis());
                 return request->reply(200, "application/json", "{\"queued\":true,\"count\":0}");
             }
 
             int intensity = doc["intensity"] | 0;
             intensity = constrain(intensity, 0, 100);
             int durationMs = doc["duration_ms"] | 300;
-            durationMs = constrain(durationMs, 0, (int)shock::kHardMaxDurationMs);
+            durationMs = constrain(durationMs, 0, (int)consequence::kHardMaxDurationMs);
 
             const TrainerSettings &settings = cfg();
-            shock::Target targets[shock::kMaxTargets];
-            size_t targetCount = 0;
             int testCollar = 0;
             const int collarIndex = doc["collar"] | 0;
             const char *roleName = doc["role"] | "";
+            consequence::Outcome outcome;
 
             if (collarIndex > 0)
             {
@@ -2516,50 +2512,50 @@ void setup()
                 {
                     return request->reply(400, "application/json", "{\"error\":\"unknown collar\"}");
                 }
-                targets[0].id = settings.shock_collar_remote_id[collarIndex - 1];
-                targets[0].channel = settings.shock_collar_channel[collarIndex - 1];
-                targetCount = 1;
+                const uint32_t key = shockOutput.targetKeyForCollar(collarIndex);
+                outcome = consequenceService.fireTargets("shock", &key, 1, kind,
+                                                           (uint8_t)intensity,
+                                                           (uint16_t)durationMs, millis());
                 testCollar = collarIndex;
             }
             else if (roleName[0] != '\0')
             {
-                uint8_t wantedRole = 0;
-                if (shock::iequals(roleName, "pain"))
-                {
-                    wantedRole = 1;
-                    if (!hasType) cmd = shock::Cmd::Shock;
-                }
-                else if (shock::iequals(roleName, "pleasure"))
-                {
-                    wantedRole = 2;
-                    if (!hasType) cmd = shock::Cmd::Vibrate;
-                }
-                else
+                consequence::Role role = consequence::Role::Off;
+                if (!consequence::roleFromName(roleName, role) ||
+                    (role != consequence::Role::Pain && role != consequence::Role::Pleasure))
                 {
                     return request->reply(400, "application/json", "{\"error\":\"role is pain or pleasure\"}");
                 }
-
-                const bool narrowed = doc["collars"].is<JsonArray>();
-                for (int i = 0; i < settings.shock_collar_count; ++i)
+                if (!hasType)
                 {
-                    const uint32_t roleKey =
-                        ((uint32_t)settings.shock_collar_remote_id[i] << 2) |
-                        (uint32_t)settings.shock_collar_channel[i];
-                    uint8_t role = 0;
-                    for (int r = 0; r < settings.game_shock_role_count; ++r)
+                    kind = role == consequence::Role::Pleasure ? consequence::Kind::Reward
+                                                               : consequence::Kind::Punish;
+                }
+
+                if (doc["collars"].is<JsonArray>())
+                {
+                    uint32_t targets[shock::kMaxTargets];
+                    size_t targetCount = 0;
+                    const uint8_t wantedRole = (uint8_t)role;
+                    for (int i = 0; i < settings.shock_collar_count; ++i)
                     {
-                        if (settings.game_shock_role_key[r] == roleKey)
+                        const uint32_t roleKey =
+                            ((uint32_t)settings.shock_collar_remote_id[i] << 2) |
+                            (uint32_t)settings.shock_collar_channel[i];
+                        uint8_t assigned = 0;
+                        for (int r = 0; r < settings.game_shock_role_count; ++r)
                         {
-                            role = settings.game_shock_role_role[r];
-                            break;
+                            if (settings.game_shock_role_key[r] == roleKey)
+                            {
+                                assigned = settings.game_shock_role_role[r];
+                                break;
+                            }
                         }
-                    }
-                    if (!settings.shock_collar_verified[i] || (role != wantedRole && role != 3))
-                    {
-                        continue;
-                    }
-                    if (narrowed)
-                    {
+                        if (!settings.shock_collar_verified[i] ||
+                            (assigned != wantedRole && assigned != 3))
+                        {
+                            continue;
+                        }
                         bool listed = false;
                         for (JsonVariant entry : doc["collars"].as<JsonArray>())
                         {
@@ -2573,18 +2569,24 @@ void setup()
                         {
                             continue;
                         }
+                        if (targetCount >= shock::kMaxTargets)
+                        {
+                            return request->reply(400, "application/json", "{\"error\":\"too many collars\"}");
+                        }
+                        targets[targetCount++] = roleKey;
                     }
-                    if (targetCount >= shock::kMaxTargets)
+                    if (targetCount == 0)
                     {
-                        return request->reply(400, "application/json", "{\"error\":\"too many collars\"}");
+                        return request->reply(400, "application/json", "{\"error\":\"no verified collar with that role\"}");
                     }
-                    targets[targetCount].id = settings.shock_collar_remote_id[i];
-                    targets[targetCount].channel = settings.shock_collar_channel[i];
-                    ++targetCount;
+                    outcome = consequenceService.fireTargets("shock", targets, targetCount, kind,
+                                                               (uint8_t)intensity,
+                                                               (uint16_t)durationMs, millis());
                 }
-                if (targetCount == 0)
+                else
                 {
-                    return request->reply(400, "application/json", "{\"error\":\"no verified collar with that role\"}");
+                    outcome = consequenceService.fireRole(role, kind, (uint8_t)intensity,
+                                                           (uint16_t)durationMs, millis());
                 }
             }
             else
@@ -2592,17 +2594,14 @@ void setup()
                 return request->reply(400, "application/json", "{\"error\":\"need collar or role\"}");
             }
 
-            String why;
-            const int status =
-                trainerShock.fire(targets, targetCount, cmd, (uint8_t)intensity, (uint16_t)durationMs, why);
-            if (status != 0)
+            if (outcome.status != 0)
             {
                 JsonDocument error;
-                error["error"] = why;
-                error["status"] = status;
+                error["error"] = outcome.reason;
+                error["status"] = outcome.status;
                 String body;
                 serializeJson(error, body);
-                return request->reply(status, "application/json", body.c_str());
+                return request->reply(outcome.status, "application/json", body.c_str());
             }
 
             if (testCollar > 0)
@@ -2618,7 +2617,7 @@ void setup()
 
             JsonDocument reply;
             reply["queued"] = true;
-            reply["count"] = (int)targetCount;
+            reply["count"] = outcome.targets;
             String body;
             serializeJson(reply, body);
             return request->reply(200, "application/json", body.c_str());
@@ -2633,9 +2632,123 @@ void setup()
                 settings.shock_enabled = false;
                 return StateUpdateResult::CHANGED;
             }, "shock-stop");
-            trainerShock.stopAll();
+            consequenceService.stopAll(millis());
             if (!trainerSettingsService.persist())
                 return request->reply(503, "text/plain", "stop requested, but disabled setting was not saved");
+            return request->reply(200, "application/json", "{\"stop_requested\":true}");
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    /* -------------------------------------------------------- /rest/consequence ----
+     * The generic surface: it speaks only consequences, outputs and targets. Future
+     * software surfaces and hardware outputs use the same service. */
+    esp32sveltekit.getServer()->on("/rest/consequence", HTTP_GET,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            JsonDocument doc;
+            const consequence::Config &config = consequenceService.config();
+            doc["enabled"] = config.enabled;
+            doc["max_intensity"] = config.maxIntensity;
+            doc["max_duration_ms"] = config.maxDurationMs;
+            doc["min_gap_ms"] = config.minGapMs;
+            JsonArray outputs = doc["outputs"].to<JsonArray>();
+            for (size_t i = 0; i < consequenceService.outputCount(); ++i)
+            {
+                const consequence::Output *output = consequenceService.outputAt(i);
+                if (output != nullptr)
+                {
+                    outputs.add(output->name());
+                }
+            }
+            String body;
+            serializeJson(doc, body);
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    esp32sveltekit.getServer()->on("/rest/consequence/fire", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            JsonDocument doc;
+            if (deserializeJson(doc, request->body()) != DeserializationError::Ok)
+            {
+                return request->reply(400, "text/plain", "bad json");
+            }
+            consequence::Kind kind = consequence::Kind::Punish;
+            if (!consequence::kindFromName(doc["kind"] | "punish", kind))
+            {
+                return request->reply(400, "text/plain", "kind is warn, punish, reward or stop");
+            }
+            if (kind == consequence::Kind::Stop)
+            {
+                consequenceService.stopAll(millis());
+                return request->reply(200, "application/json", "{\"queued\":true,\"count\":0}");
+            }
+
+            const int intensity = constrain((int)(doc["intensity"] | 0), 0, 100);
+            const int durationMs =
+                constrain((int)(doc["duration_ms"] | 300), 0, (int)consequence::kHardMaxDurationMs);
+
+            consequence::Outcome outcome;
+            const char *roleText = doc["role"] | "";
+            if (roleText[0] != '\0')
+            {
+                consequence::Role role = consequence::Role::Off;
+                if (!consequence::roleFromName(roleText, role) ||
+                    (role != consequence::Role::Pain && role != consequence::Role::Pleasure))
+                {
+                    return request->reply(400, "application/json", "{\"error\":\"role is pain or pleasure\"}");
+                }
+                outcome = consequenceService.fireRole(role, kind, (uint8_t)intensity,
+                                                       (uint16_t)durationMs, millis());
+            }
+            else
+            {
+                const char *outputName = doc["output"] | "shock";
+                uint32_t ids[consequence::kMaxTargets];
+                size_t count = 0;
+                if (doc["targets"].is<JsonArray>())
+                {
+                    for (JsonVariant entry : doc["targets"].as<JsonArray>())
+                    {
+                        if (count < consequence::kMaxTargets)
+                        {
+                            ids[count++] = (uint32_t)(entry | 0u);
+                        }
+                    }
+                }
+                else if (!doc["target"].isNull())
+                {
+                    ids[count++] = (uint32_t)(doc["target"] | 0u);
+                }
+                if (count == 0)
+                {
+                    return request->reply(400, "application/json", "{\"error\":\"need role or target\"}");
+                }
+                outcome = consequenceService.fireTargets(outputName, ids, count, kind,
+                                                          (uint8_t)intensity,
+                                                          (uint16_t)durationMs, millis());
+            }
+
+            if (outcome.status != 0)
+            {
+                JsonDocument error;
+                error["error"] = outcome.reason;
+                error["status"] = outcome.status;
+                String body;
+                serializeJson(error, body);
+                return request->reply(outcome.status, "application/json", body.c_str());
+            }
+            JsonDocument reply;
+            reply["queued"] = true;
+            reply["count"] = outcome.targets;
+            String body;
+            serializeJson(reply, body);
+            return request->reply(200, "application/json", body.c_str());
+        }, AuthenticationPredicates::IS_ADMIN));
+
+    esp32sveltekit.getServer()->on("/rest/consequence/stop", HTTP_POST,
+        esp32sveltekit.getSecurityManager()->wrapRequest([](PsychicRequest *request)
+        {
+            consequenceService.stopAll(millis());
             return request->reply(200, "application/json", "{\"stop_requested\":true}");
         }, AuthenticationPredicates::IS_ADMIN));
 
