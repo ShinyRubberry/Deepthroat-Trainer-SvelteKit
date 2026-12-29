@@ -461,8 +461,11 @@ automations can do it too. All endpoints need the JWT from
 | POST | `/rest/trainerSettings` | change configuration; one field is enough |
 | GET | `/rest/features` | firmware version, enabled features (no login) |
 | GET | `/rest/frame?x=&y=&w=&h=` | a crop of the panel as raw RGB565, 240x240 max (admin) |
+| GET | `/rest/consequence` | the consequence envelope and registered outputs (admin) |
+| POST | `/rest/consequence/fire` | `{"kind": "punish", "role": "pain", "intensity": 20, "duration_ms": 300}` or `{"kind": "punish", "output": "shock", "target": 4936, ...}` (admin) |
+| POST | `/rest/consequence/stop` | stop every output without disabling them (admin) |
 | GET | `/rest/shock` | the 433 MHz output: model, caps, pins, learn state, frame count, last refusal |
-| POST | `/rest/shock/fire` | `{"collar": 1, "type": "shock", "intensity": 40, "duration_ms": 300}` or `{"role": "pain", "intensity": 40, "duration_ms": 300}` (admin) |
+| POST | `/rest/shock/fire` | `{"collar": 1, "type": "shock", "intensity": 40, "duration_ms": 300}` or `{"role": "pain", "intensity": 40, "duration_ms": 300}` (admin, compatibility adapter) |
 | POST | `/rest/shock/stop` | drop the queue and send the zero-intensity terminator (admin) |
 | POST | `/rest/shock/pair` | `{"collar": 1}` sends that collar's ID for 1 s at 1 % vibrate to pair it; 409 when that collar is already verified (admin) |
 | POST | `/rest/shock/learn` | `{"active": true}` listens 15 s for a press on a paired remote; `false` cancels (kept for a receiver module; admin) |
@@ -558,11 +561,22 @@ default pain→shock, pleasure→vibrate. The live action strip uses pain+sound 
 Warning, pain+shock at the current punishment level for Shock, pleasure+vibrate
 at the global maximum for Pleasure, and persists the punishment level in
 `shock_manual_intensity`. Applying a saved preset restores its
-role map; presets without roles start all collars off. A game mode calls `trainerShock.fire(targets, count, cmd, percent,
-ms, why)` from `main.cpp`. Both paths return the same refusals: 409 when off, 429
-inside the gap, 503 when the radio is not ready or the queue is full. Multiple
-targets share one duration window and every armed collar gets a zero-intensity
-terminator, so an interrupted command also leaves the receivers silent.
+role map; presets without roles start all collars off.
+
+The generic surface speaks consequences (`warn`, `punish`, `reward`, `stop`) and
+routes them through `src/TrainerConsequence.h`. The domain owns roles, the
+central intensity/duration/gap envelope and fan-out across outputs; the shock
+output adapter (`src/TrainerShockOutput.h`) is the only code that turns a
+command into 433 MHz frames. A role request reaches every target on every
+output assigned that role. Design and extension recipe:
+`docs/consequence-abstraction.md` and
+`docs/adr/0001-consequence-output-surface.md`. Both the generic and the
+compatibility endpoints
+return the same refusals: 409 when the consequence output is off, 429 inside the
+gap, 503 when the radio is not ready or the queue is full, and 404 for an
+unknown output or target. Multiple targets share one duration window and every
+armed collar gets a zero-intensity terminator, so an interrupted command also
+leaves the receivers silent.
 
 The frame builders live in `src/TrainerShockFrames.h` and the learn decoder in
 `src/TrainerShockDecode.h`, both with no ESP32 dependency; `test/host/test_frames.cpp`
