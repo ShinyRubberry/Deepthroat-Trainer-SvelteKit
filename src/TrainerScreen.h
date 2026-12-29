@@ -87,6 +87,14 @@ struct TrainerScreen
     char wifiIp[16] = "";
     int16_t wifiRssi = 0;
 
+    /* Setup help on the idle start screen while the station is disconnected and the
+     * setup hotspot is up. It carries the hotspot name and password until dismissed. */
+    bool wifiSetup = false;
+    bool apSetupMode = false; /* AP provision mode set to always (setup hotspot on) */
+    char apSsid[33] = "";
+    char apPassword[65] = "";
+    char apIp[16] = "";
+
     /* The calibration guide, when it is running. It takes the panel from the menu, and it needs
      * the sensor awake: the point of it is to record what the sensor reads at each end. */
     uint8_t calStep = 0;      /* 0 off, else trainer::kCalStepZero/Full/Done */

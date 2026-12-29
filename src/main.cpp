@@ -270,6 +270,8 @@ static bool menuIsOpen();
 static uint8_t menuPage = trainer::kPageGauge;
 static char menuNotice[28] = "";
 static uint32_t menuNoticeMs = 0;
+/* The start screen's no-internet help is closed for this disconnected stretch. */
+static bool wifiSetupDismissed = false;
 
 /* The calibration guide owns its step, sample window and captures. */
 static trainer::TrainerCalibration calibration;
@@ -736,6 +738,8 @@ static void startSessionNow()
     command.kind = trainer::CommandKind::Start;
     command.nowMs = millis();
     trainerSession.apply(command, buildTrainingConfig());
+    /* A game always takes the panel: leave any menu or calibration guide that was up. */
+    closeMenu();
 }
 
 static void stopSessionNow()
@@ -884,15 +888,6 @@ static void startPanelEffect(uint8_t kind, uint16_t count, const char *text)
 
 static void buildSnapshot()
 {
-    /* The calibration guide owns the panel while it runs; a session started externally
-     * still closes it (cancelling the guide) so the game is not blocked. The ordinary
-     * menu stays usable during a play: its middle row becomes CANCEL. */
-    if (calibration.active() && trainerSession.active())
-    {
-        closeMenu();
-        setNotice("calibration cancelled - a play is running");
-    }
-
     const trainer::SessionView &view = trainerSession.view();
     trainer::ScreenInputs in;
     in.depthMm = depthMm;
@@ -923,7 +918,7 @@ static void buildSnapshot()
     if (WiFi.status() == WL_CONNECTED)
     {
         in.wifiConnected = true;
-        in.wifiAp = false;
+        in.wifiAp = (WiFi.getMode() & WIFI_MODE_AP) != 0;
         snprintf(wifiSsid, sizeof(wifiSsid), "%s", WiFi.SSID().c_str());
         snprintf(wifiIp, sizeof(wifiIp), "%s", WiFi.localIP().toString().c_str());
         in.wifiRssi = (int16_t)WiFi.RSSI();
@@ -940,6 +935,31 @@ static void buildSnapshot()
     }
     in.wifiSsid = wifiSsid;
     in.wifiIp = wifiIp;
+
+    /* A fresh connection loss gets the setup help again, even if it was closed before. */
+    if (in.wifiConnected)
+    {
+        wifiSetupDismissed = false;
+    }
+    char apSsid[33] = "";
+    char apPassword[65] = "";
+    char apIp[16] = "";
+    bool apSetupMode = false;
+    esp32sveltekit.getAPSettingsService()->read([&apSsid, &apPassword, &apSetupMode](APSettings &settings)
+    {
+        snprintf(apSsid, sizeof(apSsid), "%s", settings.ssid.c_str());
+        snprintf(apPassword, sizeof(apPassword), "%s", settings.password.c_str());
+        apSetupMode = settings.provisionMode == AP_MODE_ALWAYS;
+    });
+    if (in.wifiAp)
+    {
+        snprintf(apIp, sizeof(apIp), "%s", WiFi.softAPIP().toString().c_str());
+    }
+    in.wifiSetup = !in.wifiConnected && in.wifiAp && !wifiSetupDismissed;
+    in.apSetupMode = apSetupMode;
+    in.apSsid = apSsid;
+    in.apPassword = apPassword;
+    in.apIp = apIp;
 
     /* A panel animation in flight. Its start time lives in the state, so it survives
      * this snapshot being rebuilt ten times a second and ends on its own clock. */
@@ -1361,6 +1381,12 @@ static bool menuIsOpen()
     return menuPage != trainer::kPageGauge;
 }
 
+static bool wifiSetupVisible()
+{
+    return !trainerSession.active() && !menuIsOpen() && WiFi.status() != WL_CONNECTED &&
+           (WiFi.getMode() & WIFI_MODE_AP) != 0 && !wifiSetupDismissed;
+}
+
 static void refuseWhilePlaying(const char *what)
 {
     char buffer[28];
@@ -1565,7 +1591,30 @@ static void applyMenuAction(int action)
         break;
 
     case trainer::kPageWifi:
-        if (action == trainer::kMenuPressBack)
+        if (action == trainer::kMenuPressWifiSetup)
+        {
+            /* Toggle the setup hotspot: on by setting the AP to always, off by returning
+             * to the disconnected default. The station connection is left untouched. */
+            uint8_t currentMode = AP_MODE_DISCONNECTED;
+            esp32sveltekit.getAPSettingsService()->read([&currentMode](APSettings &settings)
+            {
+                currentMode = settings.provisionMode;
+            });
+            const bool setupOn = currentMode == AP_MODE_ALWAYS;
+            const uint8_t mode = setupOn ? AP_MODE_DISCONNECTED : AP_MODE_ALWAYS;
+            esp32sveltekit.getAPSettingsService()->update([mode](APSettings &settings)
+            {
+                if (settings.provisionMode == mode)
+                {
+                    return StateUpdateResult::UNCHANGED;
+                }
+                settings.provisionMode = mode;
+                return StateUpdateResult::CHANGED;
+            }, TRAINER_PANEL_ORIGIN);
+            setNotice(setupOn ? "hotspot off" : "hotspot on");
+            Serial.printf("[menu] setup mode %s\n", setupOn ? "off" : "on");
+        }
+        else if (action == trainer::kMenuPressBack)
         {
             menuPage = trainer::kPageSettings;
         }
@@ -1783,6 +1832,16 @@ static void handleTouch()
             applyMenuAction(action);
         }
         return; /* a tap that misses every control leaves the menu up */
+    }
+
+    /* The no-internet setup screen on the gauge: its X closes it back to the gauge. */
+    if (wifiSetupVisible())
+    {
+        if (event == TrainerTouch::Event::tap && trainer::menuNavHit(dx, dy))
+        {
+            wifiSetupDismissed = true;
+        }
+        return;
     }
 
     /* On the gauge only the burger button does anything: sessions start through the

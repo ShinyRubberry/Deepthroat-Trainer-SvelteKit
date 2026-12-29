@@ -167,11 +167,19 @@ def main():
         time.sleep(args.settle)
         check("menu_open false closes it", state().get("menu_open") is False)
 
-        print("\n--- during a play: the menu opens and offers CANCEL ---")
+        print("\n--- starting externally switches to the game screen ---")
+        post({"menu_open": True})
+        time.sleep(args.settle)
+        press(HOME_PLAY)
         post({"session_start": True})
         time.sleep(args.settle + 1)
         st = state()
         check("the session started", st.get("session_active") is True)
+        check("a started game closes the menu to the gauge",
+              st.get("menu_open") is False and st.get("menu_page") == 0,
+              f"open={st.get('menu_open')} page={st.get('menu_page')}")
+
+        print("\n--- during a play: the menu opens and offers CANCEL ---")
 
         post({"menu_open": True})
         time.sleep(args.settle)

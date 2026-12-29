@@ -51,6 +51,13 @@
 		return Number(settings[`level${level}_${which}`] ?? 0);
 	}
 
+	let wasSessionActive = false;
+	$effect(() => {
+		const active = trainerState.session_active;
+		if (active && !wasSessionActive) window.scrollTo(0, 0);
+		wasSessionActive = active;
+	});
+
 	let goalLevel = $derived(
 		trainerState.goal_level >= 1 && trainerState.goal_level <= levelNumbers().length
 			? trainerState.goal_level

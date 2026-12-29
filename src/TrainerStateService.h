@@ -284,7 +284,7 @@ public:
         const bool displayOn = root["display_on"] | state.displayOn;
         const bool menuOpen = root["menu_open"] | state.menuOpen;
         int menuPress = root["menu_press"] | (int)state.menuPress;
-        menuPress = constrain(menuPress, -1, 14); /* -1 nothing, 0..14 named menu action ids */
+        menuPress = constrain(menuPress, -1, 15); /* -1 nothing, 0..15 named menu action ids */
 
         /* A panel effect is always taken as a change, so the same animation can be
          * started twice in a row. The client only names the effect and its number; the

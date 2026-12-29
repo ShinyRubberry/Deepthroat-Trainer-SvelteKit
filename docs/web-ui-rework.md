@@ -34,8 +34,9 @@ technical details below the action they support.
   the blocked action beside Start. When all four slots are occupied, identify
   the last preset before offering Replace preset.
 - **Live session.** Prioritize depth, goal and Stop. Keep Stop available
-  immediately on entry. Reset peak clears one measurement and leaves the
-  session running. Keep diagnostics secondary and setup out of the way.
+  immediately on entry. Starting a game switches the page to the top of the
+  live session. Reset peak clears one measurement and leaves the session
+  running. Keep diagnostics secondary and setup out of the way.
 - **Game settings.** Count and width rebuild the ladder on the device.
   Explain this near the controls. Put the range summary and millimetre chart
   together. Show both directions side by side, then automatic advancement,

@@ -348,7 +348,7 @@ configuration.
 | Tap the burger button | open the menu home: `SETTINGS` top, `PLAY` middle, X close icon bottom |
 | Tap `PLAY` | `MODE` toggles HOLD GOAL ↔ COUNT REPS, `LEVEL` opens the stepper (wraps through free play and 1–10), `START` starts a session and closes the menu |
 | Tap `CANCEL` (middle row during a session) | stops the session and returns to the gauge |
-| Tap `SETTINGS` | `WI-FI` shows connection status, SSID, IP and signal; `CALIBRATE` offers `SET ZERO` or the two-point guide (`CAPTURE` only when stable, `FINISH` at the end). Calibration is locked while a session runs |
+| Tap `SETTINGS` | `WI-FI` shows connection status, SSID, IP, signal and setup-hotspot details, with `SETUP MODE` / `STOP SETUP` to toggle the hotspot; `CALIBRATE` offers `SET ZERO` or the two-point guide (`CAPTURE` only when stable, `FINISH` at the end). Calibration is locked while a session runs |
 | Swipe right on a subpage | goes back one page (a shortcut; every subpage has a visible back-arrow icon) |
 
 There is no long press: every action is a visible, finger-sized control

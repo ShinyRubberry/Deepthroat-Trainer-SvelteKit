@@ -113,6 +113,8 @@ private:
     void drawNavIcon(bool closeIcon, bool pressed);
     void drawLevelGlyph(const trainer::MenuRect &rect, bool plus, bool pressed);
     void drawWifiPage(const TrainerScreen &screen, int pressedAction);
+    void drawWifiSetupButton(const char *label, bool pressed);
+    void drawWifiSetup(const TrainerScreen &screen);
     void drawNoticeBanner(const TrainerScreen &screen, uint32_t nowMs, int16_t cy);
 
     /* The calibration guide: BACK top, one instruction at a time, live reading, and a
