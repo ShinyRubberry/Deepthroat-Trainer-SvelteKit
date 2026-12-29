@@ -31,6 +31,7 @@ enum class CommandKind
     Stop,
     ResetPeak,
     SetGoal,
+    DirectorGoal, /* the AI director picks the level; same goal is still a fresh attempt */
 };
 
 struct Command
@@ -173,6 +174,8 @@ public:
             {
                 return;
             }
+            /* fallthrough */
+        case CommandKind::DirectorGoal:
             _goalLevel = command.value;
             _hold.reset(config.holdSeconds);
             _holdCounted = false;

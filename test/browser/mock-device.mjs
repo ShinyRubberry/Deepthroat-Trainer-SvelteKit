@@ -438,14 +438,8 @@ export async function startMockDevice({ port = 0, repo = REPO } = {}) {
 				if (!settings[`shock_collar${collar}_pairable`]) {
 					return json(409, { error: 'this remote was copied; pairing is not available', status: 409 });
 				}
-				const remoteId = Number(settings[`shock_collar${collar}_remote_id`]);
-				for (let i = 1; i <= Number(settings.shock_collar_count); i++) {
-					if (
-						Number(settings[`shock_collar${i}_remote_id`]) === remoteId &&
-						settings[`shock_collar${i}_verified`]
-					) {
-						return json(409, { error: 'this remote is already paired', status: 409 });
-					}
+				if (settings[`shock_collar${collar}_verified`]) {
+					return json(409, { error: 'this collar is already verified', status: 409 });
 				}
 				shockFrames++;
 				return json(200, { queued: true, count: 1 });

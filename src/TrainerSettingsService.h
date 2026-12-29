@@ -76,9 +76,11 @@ public:
     bool level_count_down = false;  /* walk the levels from the last one down to the first */
 
     /* --- play --- */
-    uint8_t play_mode = 0;         /* 0 = hold the goal, 1 = count reps */
+    uint8_t play_mode = 0;         /* 0 = hold the goal, 1 = count reps, 2 = AI director */
     uint16_t reps_target = 0;      /* reps: 0 = count up, N = count down from N */
     char praise[24] = "GOOD THING"; /* shown on the panel when a set is finished */
+    uint8_t ai_cruelty = 2;        /* the AI director's 1..5 pressure dial */
+    float ai_hold_max_s = 8.0f;    /* top of the AI director's hold range */
 
     /* --- behaviour --- */
     float filter_tau_s = 0.20f;    /* sensor smoothing; 0 = raw */
@@ -203,6 +205,8 @@ public:
         root["play_mode"] = settings.play_mode;
         root["reps_target"] = settings.reps_target;
         root["praise"] = settings.praise;
+        root["ai_cruelty"] = settings.ai_cruelty;
+        root["ai_hold_max_s"] = settings.ai_hold_max_s;
         root["filter_tau_s"] = settings.filter_tau_s;
         root["session_stop_s"] = settings.session_stop_s;
         root["units"] = settings.units;
@@ -340,10 +344,15 @@ public:
         bool countDown = root["level_count_down"] | settings.level_count_down;
 
         int playMode = root["play_mode"] | (int)settings.play_mode;
-        playMode = constrain(playMode, 0, 1);
+        playMode = constrain(playMode, 0, 2);
 
         int repsTarget = root["reps_target"] | (int)settings.reps_target;
         repsTarget = constrain(repsTarget, 0, 500);
+
+        int aiCruelty = root["ai_cruelty"] | (int)settings.ai_cruelty;
+        aiCruelty = constrain(aiCruelty, 1, 5);
+        float aiHoldMax = root["ai_hold_max_s"] | settings.ai_hold_max_s;
+        aiHoldMax = constrain(aiHoldMax, 2.0f, 12.0f);
 
         /* The words the panel shows when a set is finished. Twelve characters is what
          * the panel holds at that size, so a longer value is cut rather than refused. */
@@ -597,6 +606,8 @@ public:
             count == (int)settings.level_count && countDown == settings.level_count_down &&
             hold == settings.hold_seconds && autoAdvance == settings.auto_advance &&
             playMode == (int)settings.play_mode && repsTarget == (int)settings.reps_target &&
+            aiCruelty == (int)settings.ai_cruelty &&
+            fabsf(aiHoldMax - settings.ai_hold_max_s) < 0.01f &&
             tau == settings.filter_tau_s && stop == settings.session_stop_s &&
             units == (int)settings.units && brightness == (int)settings.display_brightness &&
             dim == (int)settings.dim_brightness && timeout == (int)settings.display_timeout_s &&
@@ -631,6 +642,8 @@ public:
         settings.auto_advance = autoAdvance;
         settings.play_mode = (uint8_t)playMode;
         settings.reps_target = (uint16_t)repsTarget;
+        settings.ai_cruelty = (uint8_t)aiCruelty;
+        settings.ai_hold_max_s = aiHoldMax;
         settings.filter_tau_s = tau;
         settings.session_stop_s = stop;
         settings.units = (uint8_t)units;

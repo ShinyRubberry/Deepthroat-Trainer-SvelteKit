@@ -16,6 +16,9 @@ g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_menu test_tr
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_session test_trainer_session.cpp
 ./build/test_trainer_session
 
+g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_trainer_director test_trainer_director.cpp
+./build/test_trainer_director
+
 g++ -std=c++17 -O1 -Wall -Wextra -I ../../src -o build/test_calibration test_calibration.cpp
 ./build/test_calibration
 

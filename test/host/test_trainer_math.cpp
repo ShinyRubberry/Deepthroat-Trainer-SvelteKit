@@ -326,11 +326,13 @@ int main()
 
     /* ---- the panel menu rules: play mode, level, lock ---------------------- */
     expectInt("the mode steps from hold to reps", nextPlayMode(kPlayModeHold), kPlayModeReps);
-    expectInt("and wraps back to hold", nextPlayMode(kPlayModeReps), kPlayModeHold);
+    expectInt("then to the AI director", nextPlayMode(kPlayModeReps), kPlayModeAI);
+    expectInt("and wraps back to hold", nextPlayMode(kPlayModeAI), kPlayModeHold);
     expectInt("a mode below the range clamps to hold", clampPlayMode(-3), kPlayModeHold);
     expectInt("a mode above the range clamps", clampPlayMode(9), kPlayModeCount - 1);
     expectStr("the hold mode is named", playModeName(kPlayModeHold), "HOLD GOAL");
     expectStr("the rep mode is named", playModeName(kPlayModeReps), "COUNT REPS");
+    expectStr("the AI mode is named", playModeName(kPlayModeAI), "AI DIRECTOR");
 
     /* The level dial: free play, then 1..count, and it turns both ways. */
     expectInt("from free play, forward is level 1", menuLevelStep(0, 5, 1), 1);

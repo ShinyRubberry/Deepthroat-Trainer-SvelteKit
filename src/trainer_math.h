@@ -709,7 +709,8 @@ inline bool fxPulseOn(uint32_t nowMs, uint32_t periodMs)
 
 constexpr int kPlayModeHold = 0; /* hold the goal */
 constexpr int kPlayModeReps = 1; /* count reps */
-constexpr int kPlayModeCount = 2;
+constexpr int kPlayModeAI = 2;   /* the AI director sets the goal, deadline and consequences */
+constexpr int kPlayModeCount = 3;
 
 inline int clampPlayMode(int mode)
 {
@@ -724,7 +725,15 @@ inline int nextPlayMode(int mode)
 
 inline const char *playModeName(int mode)
 {
-    return (clampPlayMode(mode) == kPlayModeReps) ? "COUNT REPS" : "HOLD GOAL";
+    switch (clampPlayMode(mode))
+    {
+    case kPlayModeReps:
+        return "COUNT REPS";
+    case kPlayModeAI:
+        return "AI DIRECTOR";
+    default:
+        return "HOLD GOAL";
+    }
 }
 
 /* ---------------------------------------------------------------- the level ---- */

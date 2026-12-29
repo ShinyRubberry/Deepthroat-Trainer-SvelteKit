@@ -464,7 +464,7 @@ automations can do it too. All endpoints need the JWT from
 | GET | `/rest/shock` | the 433 MHz output: model, caps, pins, learn state, frame count, last refusal |
 | POST | `/rest/shock/fire` | `{"collar": 1, "type": "shock", "intensity": 40, "duration_ms": 300}` or `{"role": "pain", "intensity": 40, "duration_ms": 300}` (admin) |
 | POST | `/rest/shock/stop` | drop the queue and send the zero-intensity terminator (admin) |
-| POST | `/rest/shock/pair` | `{"collar": 1}` sends that collar's ID for 1 s at 1 % vibrate to pair it; 409 while a collar is verified (admin) |
+| POST | `/rest/shock/pair` | `{"collar": 1}` sends that collar's ID for 1 s at 1 % vibrate to pair it; 409 when that collar is already verified (admin) |
 | POST | `/rest/shock/learn` | `{"active": true}` listens 15 s for a press on a paired remote; `false` cancels (kept for a receiver module; admin) |
 | WS | `/ws/events?access_token=<jwt>` | subscribe to the event `trainer` |
 
@@ -577,16 +577,16 @@ to make a group: **Create board remote** picks a random 16-bit transmitter ID, a
 **Copy remote** takes an existing remote's ID to fake that remote. A copied remote
 is never offered pairing and `/rest/shock/pair` refuses it; its collar's existing
 pairing stays untouched. On a board remote, put a collar into its usual pairing
-sequence, then click **Pairing signal** on a collar whose group has no verified
-collar yet during the pairing window (1 s vibrate at 1 %, capped by the settings);
-this replaces the collar's original remote. Use **Add
+sequence, then click **Pairing signal** on that unverified collar during the
+pairing window (1 s vibrate at 1 %, capped by the settings); this replaces the
+collar's original remote. Use **Add
 channel** under any group to add CH1–CH3 sharing its ID. A remote's transmitter
 ID and its collars' channels are fixed once created; only the collar label stays
 editable. The learn endpoint and decoder stay in the firmware for when a receiver
 module is on GP2. Each collar has a single-click Test sound (a beep for 300 ms)
-that marks it verified. Pairing is only allowed while no collar is verified; once
-a collar is verified the pairing controls are hidden for that remote and
-`/rest/shock/pair` refuses until the verified collars are deleted. The first thing on the card is
+that marks it verified. Pairing is per collar: a verified collar hides its own
+Pairing signal and `/rest/shock/pair` refuses it, while unverified channels on the
+same board remote can still be paired. The first thing on the card is
 a red **DISABLE ALL SHOCKS** button. It writes `shock_enabled: false` straight to
 the device (not through the page's write queue, so it never waits behind a slider),
 empties the transmit queue, silences every armed collar, and reads the switch back;

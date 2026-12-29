@@ -231,8 +231,7 @@
 		await loadShock();
 	}
 
-	/* A test sound (beep) for 300 ms; a successful beep marks the collar verified and
-	 * locks pairing for that remote. */
+	/* A test sound (beep) for 300 ms; a successful beep marks that collar verified. */
 	async function testFireCollar(collar: CollarView) {
 		try {
 			const response = await fetch('/rest/shock/fire', {
@@ -338,8 +337,8 @@
 			</button>
 		</div>
 		<p class="shock-section-hint">
-			Collars are grouped by transmitter ID. Pairing works only on a board remote with no verified
-			collar; copied remotes keep their original pairing. Delete verified collars to pair again.
+			Collars are grouped by transmitter ID. Pairing works on every unverified collar of a board
+			remote, channel by channel; copied remotes keep their original pairing.
 		</p>
 
 		{#if addingRemote}
@@ -447,7 +446,7 @@
 										</span>
 									</div>
 
-									{#if groupPairable && !groupPaired && pairingCollar === collar.index}
+									{#if groupPairable && !collar.verified && pairingCollar === collar.index}
 										<div class="shock-pairing-guide">
 											<span class="shock-pairing-id">
 												Pairing ID 0x{hex4(collar.remoteId)} on {SHOCK_CHANNELS[collar.channel]}
@@ -478,7 +477,7 @@
 											</select>
 										</div>
 										<div class="shock-collar-actions">
-											{#if groupPairable && !groupPaired && !collar.verified}
+											{#if groupPairable && !collar.verified}
 												<button
 													type="button"
 													class="btn btn-sm btn-outline"

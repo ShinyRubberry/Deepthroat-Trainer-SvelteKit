@@ -472,6 +472,22 @@ static void testClearPeak()
     expectNear("peak: clearPeak", session.view().peakMm, 0.0f);
 }
 
+static void testDirectorGoalSameLevelResets()
+{
+    trainer::TrainerSession session;
+    trainer::TrainingConfig config = defaultConfig();
+    Collected collected;
+    uint32_t now = 0;
+    start(session, config, collected, now);
+    session.apply({trainer::CommandKind::SetGoal, 2, now}, config);
+    step(session, config, collected, 70.0f, now, 1.0f);
+    expectTrue("director goal: hold has progress", session.view().holdSecondsHeld > 0.5f);
+
+    session.apply({trainer::CommandKind::DirectorGoal, 2, now}, config);
+    expectNear("director goal: same level resets the hold", session.view().holdSecondsHeld, 0.0f);
+    expectInt("director goal: still no hold counted", (int)session.view().holds, 0);
+}
+
 int main()
 {
     testHoldCountsOnce();
@@ -486,6 +502,7 @@ int main()
     testAutoEndNeedsAValidSample();
     testEventCarryOver();
     testClearPeak();
+    testDirectorGoalSameLevelResets();
 
     if (failures != 0)
     {
