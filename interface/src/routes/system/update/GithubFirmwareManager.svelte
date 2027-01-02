@@ -59,15 +59,15 @@
 		<span>Online update</span>
 	{/snippet}
 
-	<div class="update-current">
+	<div class="update-current items-center">
 		<div class="min-w-0">
-			<p class="update-label">Installed on this trainer</p>
+			<p class="update-label">Installed</p>
 			<p class="update-current-value">
 				<span class="update-version">v{page.data.features.firmware_version}</span>
 				<span class="update-board">{boardLabel(page.data.features.firmware_built_target)}</span>
 			</p>
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="ml-auto flex items-center gap-2">
 			<span class="update-state {statusPill.cls}">
 				{#if updates.status === 'loading' || updates.status === 'idle'}
 					<Loader class="animate-spin" />
