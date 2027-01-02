@@ -112,13 +112,40 @@ void updateTask(void *param)
     String url = *((String *)param);
     delete (String *)param; // Clean up the allocated memory
 
+#if ESP_ARDUINO_VERSION_MAJOR == 3
+    /* HTTPClient::connect() calls client.stop() before connecting, and NetworkClientSecure::stop()
+     * clears the certificate bundle callback. Keep it attached so HTTPS requests and redirects
+     * continue to verify GitHub's certificate. */
+    class BundleClient : public WiFiClientSecure
+    {
+    public:
+        BundleClient(const uint8_t *bundle, size_t size) : _bundle(bundle), _size(size)
+        {
+            WiFiClientSecure::setCACertBundle(_bundle, _size);
+        }
+
+        void stop() override
+        {
+            WiFiClientSecure::stop();
+            if (_bundle != nullptr && _size > 0)
+            {
+                WiFiClientSecure::setCACertBundle(_bundle, _size);
+            }
+        }
+
+    private:
+        const uint8_t *_bundle;
+        size_t _size;
+    };
+
+    BundleClient client(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+#else
     WiFiClientSecure client;
+#endif
 
 #ifndef DOWNLOAD_OTA_SKIP_CERT_VERIFY
 
-#if ESP_ARDUINO_VERSION_MAJOR == 3
-    client.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
-#else
+#if ESP_ARDUINO_VERSION_MAJOR != 3
     client.setCACertBundle(rootca_crt_bundle_start);
 #endif
 
