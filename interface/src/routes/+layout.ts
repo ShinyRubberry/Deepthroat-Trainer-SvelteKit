@@ -10,7 +10,7 @@ export const load = (async ({ fetch }) => {
 	return {
 		features: item,
 		title: 'DTT Trainer',
-		github: 'ortlof/Deepthroat-Trainer-SvelteKit',
+		github: 'ShinyRubberry/Deepthroat-Trainer-SvelteKit',
 		copyright: '2026 ortlof',
 		appName: 'DTT Trainer'
 	};

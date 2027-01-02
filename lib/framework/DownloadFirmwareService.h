@@ -25,6 +25,7 @@
 
 #include <WiFiClientSecure.h>
 #include <HTTPUpdate.h>
+#include <functional>
 
 #define GITHUB_FIRMWARE_PATH "/rest/downloadUpdate"
 #define OTA_TASK_STACK_SIZE 9216
@@ -36,9 +37,13 @@ public:
 
     void begin();
 
+    /* Optional guard checked before an update starts; false with a reason rejects it. */
+    void setPrecondition(std::function<bool(String &)> precondition) { _precondition = precondition; }
+
 private:
     SecurityManager *_securityManager;
     PsychicHttpServer *_server;
     EventSocket *_socket;
+    std::function<bool(String &)> _precondition;
     esp_err_t downloadUpdate(PsychicRequest *request, JsonVariant &json);
 };
