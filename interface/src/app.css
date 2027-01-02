@@ -2537,3 +2537,309 @@ label.label.cursor-pointer {
 		width: 100%;
 	}
 }
+
+/* ==========================================================================
+   Global UI cohesion pass (keeps the crimson / brass / warm-dark palette)
+   One column width, clear button hierarchy, semantic alerts, themed controls,
+   one tab style, one dialog system, and one clean update page.
+   ========================================================================== */
+
+.trainer-theme .trainer-page,
+.trainer-page {
+	max-width: 64rem;
+}
+
+.trainer-theme .btn {
+	gap: 0.4rem;
+	max-width: 100%;
+}
+
+.trainer-theme .btn svg {
+	flex-shrink: 0;
+}
+
+.trainer-theme .btn svg.mr-2,
+.trainer-theme .btn svg.mr-1 {
+	margin-right: 0;
+}
+
+.trainer-theme .btn-primary:hover:not(:disabled) {
+	background-color: #c61f3b;
+	border-color: #c61f3b;
+	color: var(--dtt-crimson-ink);
+}
+
+/* Semantic alerts and toast icons */
+.trainer-theme .alert {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.6rem;
+	padding: 0.75rem 0.9rem;
+	font-size: 0.85rem;
+	line-height: 1.5;
+}
+
+.trainer-theme .alert > svg:first-child {
+	flex: none;
+	width: 1.2rem;
+	height: 1.2rem;
+	margin-top: 0.05rem;
+}
+
+.trainer-theme .alert-warning {
+	border-color: rgba(214, 161, 95, 0.4);
+	background: rgba(214, 161, 95, 0.09);
+}
+
+.trainer-theme .alert-success {
+	border-color: rgba(133, 183, 150, 0.4);
+	background: rgba(133, 183, 150, 0.09);
+}
+
+.trainer-theme .alert-warning > svg:first-child,
+.trainer-theme .alert-info > svg:first-child {
+	color: var(--dtt-cyan);
+}
+
+.trainer-theme .alert-success > svg:first-child {
+	color: var(--dtt-green);
+}
+
+.trainer-theme .alert-error > svg:first-child {
+	color: var(--dtt-red);
+}
+
+/* File input matches other 44px fields and uses trainer surfaces, not mauve */
+.trainer-theme .file-input {
+	min-height: var(--touch);
+	height: auto;
+	background: #100b0d;
+	border: 1px solid var(--dtt-line-strong);
+	border-radius: 0.75rem;
+	color: var(--dtt-ink);
+	font-size: 0.85rem;
+}
+
+.trainer-theme .file-input::file-selector-button {
+	background: var(--dtt-surface-3);
+	color: var(--dtt-ink);
+	border: 0;
+	border-right: 1px solid var(--dtt-line-strong);
+	border-radius: 0;
+	padding: 0.65rem 0.9rem;
+	font-size: 0.8rem;
+	font-weight: 600;
+	margin-right: 0.8rem;
+}
+
+.trainer-theme .file-input:disabled {
+	border-color: var(--dtt-line);
+	color: var(--dtt-dim);
+	background: var(--dtt-surface-2);
+}
+
+/* Card headings (h2 elements) inherit layout cleanly */
+.trainer-theme .settings-card > h2:not(.settings-card-head) {
+	font-size: inherit;
+	font-weight: inherit;
+	line-height: normal;
+}
+
+.trainer-theme .settings-card-head {
+	border-radius: 0;
+}
+
+/* Section tabs: one clean pill row on page background (no stacked slabs) */
+.trainer-theme .section-tabs {
+	width: 100%;
+	max-width: 64rem;
+	margin: 0 auto;
+	padding: 0.6rem 0.85rem 0.65rem;
+	gap: 0.4rem;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+
+.trainer-theme .section-tab {
+	flex: 0 0 auto;
+	min-height: var(--touch);
+	padding: 0 1rem;
+	border: 1px solid var(--dtt-line);
+	border-radius: 0.7rem;
+	background: var(--dtt-surface);
+	color: var(--dtt-muted);
+	font-size: 0.85rem;
+	font-weight: 600;
+}
+
+.trainer-theme .section-tab:hover {
+	background: var(--dtt-surface-2);
+	color: var(--dtt-ink);
+	border-color: var(--dtt-line-strong);
+}
+
+.trainer-theme .section-tab-active,
+.trainer-theme .section-tab-active:hover {
+	background: var(--dtt-active);
+	border-color: var(--dtt-cyan);
+	color: var(--dtt-ink);
+	box-shadow: none;
+}
+
+/* One dialog system */
+.trainer-theme .dialog-panel.rounded-box,
+.trainer-theme .dialog-panel {
+	background: #100b0d;
+	border: 1px solid var(--dtt-line-strong);
+	border-radius: 1rem;
+	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.trainer-theme .dialog-panel:focus {
+	outline: none;
+}
+
+.trainer-theme .dialog-head {
+	padding: 1.15rem 1.35rem 0.85rem;
+	border-bottom: 1px solid var(--dtt-line);
+}
+
+.trainer-theme .dialog-title {
+	color: var(--dtt-ink);
+	font-size: 1.2rem;
+	font-weight: 700;
+	line-height: 1.3;
+	letter-spacing: -0.01em;
+	overflow-wrap: anywhere;
+}
+
+.trainer-theme .dialog-body {
+	padding: 1.1rem 1.35rem;
+}
+
+.trainer-theme .dialog-foot {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	padding: 0.85rem 1.35rem;
+	border-top: 1px solid var(--dtt-line);
+}
+
+.trainer-theme .dialog-foot .btn {
+	min-height: var(--touch);
+}
+
+/* Update page: one hero, one primary button, clean notes and links */
+.trainer-theme .update-hero {
+	display: flex;
+	flex-direction: column;
+	gap: 0.7rem;
+	padding: 1rem 1.1rem;
+	border: 1px solid rgba(214, 161, 95, 0.4);
+	border-radius: 0.85rem;
+	background: rgba(214, 161, 95, 0.08);
+}
+
+.trainer-theme .update-hero-title {
+	color: var(--dtt-ink);
+	font-size: 1.1rem;
+	font-weight: 700;
+}
+
+.trainer-theme .update-hero-meta {
+	color: var(--dtt-muted);
+	font-size: 0.8rem;
+	margin-top: 0.15rem;
+}
+
+.trainer-theme .update-hero-btn {
+	flex: none;
+}
+
+.trainer-theme .update-readiness {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	color: var(--dtt-muted);
+	font-size: 0.78rem;
+}
+
+.trainer-theme .update-readiness-sep {
+	color: var(--dtt-dim);
+}
+
+.trainer-theme .update-check-btn {
+	width: var(--touch);
+	min-width: var(--touch);
+	padding: 0;
+	border-radius: 0.65rem;
+}
+
+.trainer-theme .update-note-info {
+	border-color: rgba(214, 161, 95, 0.35);
+	background: rgba(214, 161, 95, 0.07);
+	color: var(--dtt-ink);
+}
+
+.trainer-theme .update-other {
+	border-top: 1px solid var(--dtt-line);
+	padding-top: 0.6rem;
+}
+
+.trainer-theme .update-other-summary {
+	display: flex;
+	align-items: center;
+	min-height: var(--touch);
+	color: var(--dtt-muted);
+	font-size: 0.85rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.trainer-theme .update-other-summary:hover {
+	color: var(--dtt-ink);
+}
+
+.trainer-theme .update-external-link {
+	color: var(--dtt-cyan);
+	font-size: 0.75rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.trainer-theme .update-external-link:hover {
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.trainer-theme .update-release-title {
+	font-weight: 600;
+	color: var(--dtt-ink);
+	font-size: 0.92rem;
+	overflow-wrap: anywhere;
+}
+
+.trainer-theme .update-notes-body {
+	max-height: 12rem;
+	margin-top: 0.5rem;
+	border-radius: 0.4rem;
+}
+
+.trainer-theme .update-notes-body:focus-visible {
+	outline: 2px solid var(--dtt-cyan);
+	outline-offset: 2px;
+}
+
+@media (max-width: 479px) {
+	.trainer-theme .update-hero-btn {
+		width: 100%;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.trainer-theme .animate-spin {
+		animation: none !important;
+	}
+}

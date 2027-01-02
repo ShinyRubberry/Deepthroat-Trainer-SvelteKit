@@ -366,15 +366,15 @@
 
 	<div class="mt-4 flex flex-wrap justify-end gap-2">
 		{#if page.data.features.sleep}
-			<button class="btn btn-primary inline-flex items-center" onclick={confirmSleep}
+			<button class="btn inline-flex items-center gap-2" onclick={confirmSleep}
 				><Sleep class="mr-2 h-5 w-5" /><span>Sleep</span></button
 			>
 		{/if}
 		{#if !page.data.features.security || $user.admin}
-			<button class="btn btn-primary inline-flex items-center" onclick={confirmRestart}
+			<button class="btn inline-flex items-center gap-2" onclick={confirmRestart}
 				><Power class="mr-2 h-5 w-5" /><span>Restart</span></button
 			>
-			<button class="btn btn-secondary inline-flex items-center" onclick={confirmReset}
+			<button class="btn inline-flex items-center gap-2" onclick={confirmReset}
 				><FactoryReset class="mr-2 h-5 w-5" /><span>Factory Reset</span></button
 			>
 		{/if}
