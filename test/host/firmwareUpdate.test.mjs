@@ -18,6 +18,8 @@ test('only newer stable releases are offered', () => {
 	assert.equal(isNewerStableRelease(release('v0.58.0', []), '0.58.1'), false);
 	assert.equal(isNewerStableRelease(release('v0.59.0', [], { prerelease: true }), '0.58.1'), false);
 	assert.equal(isNewerStableRelease(release('v0.59.0', [], { draft: true }), '0.58.1'), false);
+	assert.equal(isNewerStableRelease(release('v0.59.0', []), '0.59.0'), false);
+	assert.equal(isNewerStableRelease(release('not-a-version', []), '0.58.1'), false);
 });
 
 test('only the app-only image for the running board is chosen', () => {

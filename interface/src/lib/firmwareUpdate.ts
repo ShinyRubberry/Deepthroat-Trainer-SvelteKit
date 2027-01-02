@@ -1,5 +1,3 @@
-import { compareVersions } from 'compare-versions';
-
 export type ReleaseAsset = { name: string; browser_download_url: string };
 export type Release = {
 	tag_name: string;
@@ -16,13 +14,22 @@ export type PowerState = { session_active: boolean; battery_known: boolean; batt
 /** Cell voltage below which an update is refused; about a third of charge. */
 export const MIN_UPDATE_BATTERY_V = 3.6;
 
+function versionParts(version: string): number[] | null {
+	const match = /^v?(\d+(?:\.\d+)*)(?:[-+].*)?$/i.exec(version.trim());
+	return match ? match[1].split('.').map(Number) : null;
+}
+
 export function isNewerStableRelease(release: Release, current: string): boolean {
 	if (release.prerelease || release.draft) return false;
-	try {
-		return compareVersions(release.tag_name, current) === 1;
-	} catch {
-		return false;
+	const candidate = versionParts(release.tag_name);
+	const installed = versionParts(current);
+	if (!candidate || !installed) return false;
+	for (let i = 0; i < Math.max(candidate.length, installed.length); i++) {
+		const a = candidate[i] ?? 0;
+		const b = installed[i] ?? 0;
+		if (a !== b) return a > b;
 	}
+	return false;
 }
 
 /** The app-only OTA image for this board; never the merged webflash image. */
