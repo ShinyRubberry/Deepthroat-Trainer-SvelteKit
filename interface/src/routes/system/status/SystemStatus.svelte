@@ -168,10 +168,10 @@
 		{:then}
 {#if systemInformation}
 			<div
-				class="flex w-full flex-col space-y-1"
+				class="system-status-grid"
 				transition:slide|local={{ duration: 300, easing: cubicOut }}
 			>
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10">
 						<Stopwatch class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -183,7 +183,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Heap class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -206,7 +206,7 @@
 				</div>
 
 				{#if systemInformation.psram_size}
-					<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+					<div class="system-status-row">
 						<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 							<Pyramid class="text-primary-content h-auto w-full scale-75" />
 						</div>
@@ -223,7 +223,7 @@
 					</div>
 				{/if}
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Folder class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -246,7 +246,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Temperature class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -260,7 +260,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Power class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -272,7 +272,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Sketch class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -296,7 +296,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<CPP class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -308,7 +308,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<CPU class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -320,7 +320,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<SDK class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -332,7 +332,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Speed class="text-primary-content h-auto w-full scale-75" />
 					</div>
@@ -346,7 +346,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+				<div class="system-status-row">
 					<div class="mask mask-hexagon bg-primary h-auto w-10 flex-none">
 						<Flash class="text-primary-content h-auto w-full scale-75" />
 					</div>

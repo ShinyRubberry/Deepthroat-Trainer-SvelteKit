@@ -11,6 +11,7 @@
 	import RssiIndicator from '$lib/components/RSSIIndicator.svelte';
 	import BatteryIndicator from '$lib/components/BatteryIndicator.svelte';
 	import UpdateIndicator from '$lib/components/UpdateIndicator.svelte';
+	import { availableRelease } from '$lib/stores/update';
 	import PlugConnected from '~icons/tabler/plug-connected';
 	import PlugConnectedX from '~icons/tabler/plug-connected-x';
 
@@ -74,7 +75,7 @@
 	<div class="flex-1 flex items-center justify-left">
 		<h1 class="px-2 text-xl font-bold lg:text-2xl">{page.data.title}</h1>
 	</div>
-	<div class="indicator flex-none">
+	<div class="flex-none">
 		<UpdateIndicator />
 	</div>
 	<div class="flex-none">
@@ -125,6 +126,10 @@
 					aria-current={page.url.pathname === tab.href ? 'page' : undefined}
 				>
 					{tab.title}
+					{#if tab.href === '/system/update' && $availableRelease}
+						<span class="section-tab-dot" aria-hidden="true"></span>
+						<span class="sr-only">Update available</span>
+					{/if}
 				</a>
 			{/each}
 		</nav>

@@ -113,6 +113,29 @@
 		</span>
 	</div>
 
+	{#if load.status === 'ready' && newer.length > 0}
+		<div class="update-banner">
+			<div class="update-banner-icon" aria-hidden="true">
+				<CloudDown class="h-6 w-6" />
+			</div>
+			<div class="update-banner-copy">
+				<p class="update-banner-title">Update {newer[0].tag_name} is ready to install</p>
+				<p class="update-banner-text">
+					{newer[0].name || newer[0].tag_name} · installed v{page.data.features.firmware_version}
+				</p>
+			</div>
+			<button
+				class="btn btn-primary update-banner-btn"
+				disabled={!!blocked}
+				onclick={() => startGithubUpdate(newer[0], trainer.state)}
+				aria-label="Install {newer[0].tag_name}"
+			>
+				<CloudDown class="h-5 w-5" />
+				<span>Install update</span>
+			</button>
+		</div>
+	{/if}
+
 	{#if blocked}
 		<div class="update-note update-note-warn">
 			<AlertTriangle />
