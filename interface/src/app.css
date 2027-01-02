@@ -2948,8 +2948,16 @@ label.label.cursor-pointer {
 }
 
 /* Symmetric 3-destination bottom nav and rose active wayfinding */
-.primary-nav {
-	grid-template-columns: 1fr 1fr 1fr;
+@media (max-width: 63.999rem) {
+	.primary-nav {
+		grid-template-columns: 1fr 1fr 1fr;
+	}
+}
+
+@media (min-width: 64rem) {
+	.primary-nav {
+		grid-template-columns: 1fr;
+	}
 }
 
 .primary-nav a[aria-current] {
