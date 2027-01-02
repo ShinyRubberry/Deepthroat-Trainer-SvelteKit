@@ -100,7 +100,9 @@ int main()
     hit.goalCompleted = true;
     bandN = band.tick(hit, config(2), out);
     expectTrue("the hit carries a goal", bandN >= 1);
-    expectInt("one hit does not jump the band", out[0].level, 3);
+    expectInt("one hit climbs one level", out[0].level, 4);
+    expectInt("the climbed goal is a Climb", out[0].goalKind, (int)trainer::DirectorGoalKind::Climb);
+    expectInt("the climbed goal is in the Climb phase", out[0].phase, (int)trainer::DirectorPhase::Climb);
     expectInt("one hit shows one pip", band.view().successStreak, 1);
     expectInt("no fault streak after a hit", band.view().faultStreak, 0);
 
@@ -180,7 +182,9 @@ int main()
         if (shock >= 0)
         {
             expectTrue("timeout reissues the same level", findKind(out, n, trainer::DirectorActionKind::Goal) >= 0 && out[0].level == level);
-            expectTrue("reissued hold is softer", out[0].holdSeconds <= hold);
+            expectTrue("push repeats the failed hold", fabsf(out[0].holdSeconds - hold) < 0.001f);
+            expectInt("push repeats the failed goal type", out[0].goalKind, (int)trainer::DirectorGoalKind::Climb);
+            expectInt("a fault enters the Push phase", out[0].phase, (int)trainer::DirectorPhase::Push);
             expectTrue("reissued deadline is fresh", out[0].deadlineSeconds >= out[0].holdSeconds + 4.0f);
             intensity1 = out[shock].intensity;
             expectInt("timeout records one mistake", timeout.view().mistakes, 1);
@@ -206,7 +210,7 @@ int main()
         }
     }
     expectTrue("second timeout shock is larger or capped", intensity2 >= intensity1);
-    expectInt("a 5 % step when not capped", intensity2, intensity1 + 5 <= 30 ? intensity1 + 5 : 30);
+    expectInt("a 2 % step when not capped", intensity2, intensity1 + 2 <= 30 ? intensity1 + 2 : 30);
 
     /* Cruelty 1 resets heat after a hit; cruelty 5 keeps it. Same seed so no blame on luck. */
     trainer::TrainerDirector gentle;
@@ -362,6 +366,139 @@ int main()
     expectTrue("a non-timeout fault warns with a beep action first", sawWarning);
     expectTrue("the shock follows the beep lead", shockAfterBeep);
     expectTrue("returning after the beep cancels the fault", cancelWorks);
+
+    /* Three misses in push keep the level and ease the hold by 20 % on the third. */
+    {
+        trainer::TrainerDirector push;
+        push.reset(0, 2024);
+        trainer::DirectorConfig pc = config(3);
+        pc.levelCount = 5;
+        uint32_t t = 0;
+        trainer::DirectorInput first = input(0);
+        first.currentLevel = 2;
+        push.tick(first, pc, out);
+        expectInt("push test starts at level 2", out[0].level, 2);
+        const float hold0 = out[0].holdSeconds;
+        for (int miss = 1; miss <= 3; miss++)
+        {
+            t += (uint32_t)(out[0].deadlineSeconds * 1000.0f) + 100;
+            n = push.tick(input(t), pc, out);
+            const int shock = findKind(out, n, trainer::DirectorActionKind::Shock);
+            expectTrue("push miss shocks", shock >= 0);
+            expectInt("push never steps the level back", out[0].level, 2);
+            expectInt("push stays in the Push phase", out[0].phase, (int)trainer::DirectorPhase::Push);
+            if (miss < 3)
+            {
+                expectTrue("push keeps the hold for the first two misses", fabsf(out[0].holdSeconds - hold0) < 0.001f);
+            }
+            else
+            {
+                expectTrue("third push miss eases the hold by 20 %", fabsf(out[0].holdSeconds - hold0 * 0.8f) < 0.01f);
+            }
+        }
+        trainer::DirectorInput done = input(t + 500);
+        done.goalCompleted = true;
+        n = push.tick(done, pc, out);
+        expectInt("a push hit resumes climbing", out[0].level, 3);
+        expectInt("the resumed goal is Climb", out[0].goalKind, (int)trainer::DirectorGoalKind::Climb);
+        expectInt("the resumed phase is Climb", out[0].phase, (int)trainer::DirectorPhase::Climb);
+    }
+
+    /* Shock ceiling at cruelty 5 heat 5: 18 % and 350 ms under default caps. */
+    {
+        trainer::TrainerDirector maxed;
+        maxed.reset(0, 555);
+        trainer::DirectorConfig mc = config(5);
+        mc.levelCount = 5;
+        uint32_t t = 0;
+        trainer::DirectorInput start = input(0);
+        start.currentLevel = 1;
+        maxed.tick(start, mc, out);
+        int lastI = 0;
+        int lastD = 0;
+        for (int miss = 0; miss < 5; miss++)
+        {
+            t += (uint32_t)(out[0].deadlineSeconds * 1000.0f) + 100;
+            n = maxed.tick(input(t), mc, out);
+            const int shock = findKind(out, n, trainer::DirectorActionKind::Shock);
+            if (shock >= 0)
+            {
+                lastI = out[shock].intensity;
+                lastD = out[shock].durationMs;
+            }
+        }
+        expectInt("heat tops out at 5", maxed.view().heat, 5);
+        expectInt("max AI shock is 18 %", lastI, 18);
+        expectInt("max AI shock is 350 ms", lastD, 350);
+    }
+
+    /* Top level rotates the four goal types and never repeats one twice in a row. */
+    {
+        trainer::TrainerDirector top;
+        top.reset(0, 8080);
+        trainer::DirectorConfig tc = config(2);
+        tc.levelCount = 3;
+        uint32_t t = 0;
+        trainer::DirectorInput first = input(0);
+        first.currentLevel = 3;
+        top.tick(first, tc, out);
+        expectInt("starting at the top starts in the Top phase", out[0].phase, (int)trainer::DirectorPhase::Top);
+        bool seen[4] = {false, false, false, false};
+        int lastKind = -1;
+        bool noRepeat = true;
+        for (int i = 0; i < 24; i++)
+        {
+            const int kind = out[0].goalKind;
+            if (kind == lastKind)
+            {
+                noRepeat = false;
+            }
+            seen[kind] = true;
+            lastKind = kind;
+            t += (uint32_t)(out[0].deadlineSeconds * 500.0f);
+            trainer::DirectorInput done = input(t);
+            done.goalCompleted = true;
+            n = top.tick(done, tc, out);
+            if (n < 1 || out[0].kind != trainer::DirectorActionKind::Goal)
+            {
+                noRepeat = false;
+                break;
+            }
+            expectInt("top goals stay at the top level", out[0].level, 3);
+            expectInt("top stays in the Top phase", out[0].phase, (int)trainer::DirectorPhase::Top);
+        }
+        expectTrue("top never repeats a goal type twice in a row", noRepeat);
+        expectTrue("top uses all four goal types", seen[0] && seen[1] && seen[2] && seen[3]);
+    }
+
+    /* A one-band ladder has no Climb goal and stays in the Top phase. */
+    {
+        trainer::TrainerDirector one;
+        one.reset(0, 42);
+        trainer::DirectorConfig oc = config(2);
+        oc.levelCount = 1;
+        one.tick(input(0), oc, out);
+        expectInt("one-band ladder starts at the Top phase", out[0].phase, (int)trainer::DirectorPhase::Top);
+        expectTrue("one-band ladder never issues Climb", out[0].goalKind != (int)trainer::DirectorGoalKind::Climb);
+        expectInt("one-band ladder uses level 1", out[0].level, 1);
+    }
+
+    /* Countdown orientation: climbing moves the level number down. */
+    {
+        trainer::TrainerDirector down;
+        down.reset(0, 77);
+        trainer::DirectorConfig dc = config(2);
+        dc.levelCount = 5;
+        dc.countDown = true;
+        trainer::DirectorInput first = input(0);
+        first.currentLevel = 2;
+        down.tick(first, dc, out);
+        expectInt("countdown starts at the current level", out[0].level, 2);
+        trainer::DirectorInput done = input(5000);
+        done.goalCompleted = true;
+        down.tick(done, dc, out);
+        expectInt("countdown climbs towards level 1", out[0].level, 1);
+    }
 
     std::printf("trainer director: %d checks", checks);
     if (failures == 0)

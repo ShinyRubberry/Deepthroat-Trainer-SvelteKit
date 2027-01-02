@@ -52,6 +52,8 @@ struct TrainerScreen
     uint8_t aiGraceKind = 0;
     uint8_t aiNextIntensity = 0;
     uint16_t aiNextDurationMs = 0;
+    uint8_t aiGoalKind = 0; /* DirectorGoalKind */
+    uint8_t aiPhase = 0;    /* DirectorPhase */
 
     /* A panel animation in flight: 0 none, 1 a rep counted, 2 the set is finished. The
      * start time is the device clock, so the display ends it by itself and the normal

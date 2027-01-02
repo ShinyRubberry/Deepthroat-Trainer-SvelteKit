@@ -73,6 +73,8 @@ struct ScreenInputs
     uint8_t aiGraceKind = 0;
     uint8_t aiNextIntensity = 0;
     uint16_t aiNextDurationMs = 0;
+    uint8_t aiGoalKind = 0;
+    uint8_t aiPhase = 0;
 };
 
 inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view)
@@ -155,6 +157,8 @@ inline TrainerScreen buildScreen(const ScreenInputs &in, const SessionView &view
     screen.aiGraceKind = in.aiGraceKind;
     screen.aiNextIntensity = in.aiNextIntensity;
     screen.aiNextDurationMs = in.aiNextDurationMs;
+    screen.aiGoalKind = in.aiGoalKind;
+    screen.aiPhase = in.aiPhase;
     return screen;
 }
 

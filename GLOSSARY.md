@@ -73,12 +73,15 @@ commits; the terms below are load-bearing, not decoration.
 | **AI director** | The on-device heuristic that owns the goal, deadline, warnings and consequences while AI mode is active. It reads only the current session's timings and outcomes, with bounded randomness, and resets on every Start. |
 | **AI mode** | A play mode alongside Hold and Reps in which the AI director sets the goals instead of the user or auto-advance. |
 | **cruelty** | The one 1–5 dial that scales the AI director's pressure: warning time, deadline tightness, adaptation target, and the size of its shocks and rewards. The stored shock caps stay the hard ceiling. |
-| **AI goal** | One level band, hold duration and deadline set by the AI director. It is bounded by the feasibility floors: hold at least 2 s, deadline at least hold + 4 s, and deadline no lower than the player's demonstrated time minus a bounded margin. |
+| **AI goal** | One level band, goal type, hold duration and deadline set by the AI director. It is bounded by the feasibility floors: hold at least 2 s, deadline at least hold + 4 s, and deadline no lower than the player's demonstrated time minus a bounded margin. |
+| **goal type** | What kind of hold an AI goal asks for: **Climb** (the next deeper band), **Hold** (a longer sustained hold), **Quick** (a short hold with a tighter deadline), **Deep** (the deepest band reached this session). |
+| **phase** | Where the AI run is: **Climb** (clean run, one level per hit), **Push** (after a fault, repeat the failed goal type at the same level until hit; the hold eases 20 % after every third miss), or **Top** (top level, rotating the four goal types with no immediate repeat). |
+| **push** | The phase after a fault. The level never steps back; the director repeats the failed goal until the player hits it. |
 | **deadline** | The time limit of an AI goal. Expiry is always a mistake. |
 | **fault** | A chargeable failure during an AI goal: timeout always, and beyond the grace windows leaving the band mid-hold or failing to start, only when the AI director chooses to charge it. |
 | **grace** | The window of brief excursions or slow starts that never count as a fault. |
 | **warning** | A notice shown before a deadline or fault fires; it states the pending consequence. It never vibrates. |
-| **heat** | The AI director's escalation state: the current shock severity step, one step higher per charged fault, capped by the shock caps. Whether a completed goal cools or resets it is the AI director's decision, scaled by cruelty with a small random chance. |
+| **heat** | The AI director's escalation state: the current shock severity step, one step higher per charged fault (max 5), capped by the shock caps. Each heat step adds 2 % and 30 ms to a shock (4 % + (cruelty − 1) % + 2 % × heat; 80 ms + 30 ms × (cruelty − 1) + 30 ms × heat). Whether a completed goal cools or resets it is the AI director's decision, scaled by cruelty with a small random chance. |
 | **reward** | The vibrate command plus praise notice for an on-time goal; vibrate size scales with the time margin and stays inside the shock caps. |
 
 ## The network

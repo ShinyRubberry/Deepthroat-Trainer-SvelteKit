@@ -1,4 +1,5 @@
 #include "TrainerDisplay.h"
+#include "TrainerDirector.h"
 
 #include <math.h>
 
@@ -560,28 +561,40 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
     char peak[32];
     if (screen.aiActive)
     {
-        const char *mood = "CALM";
-        if (screen.aiHeat == 1)
+        /* The header names the goal: kind and band. No mood word or streak pips; the
+         * panel answers what the goal is, what to do, and what a miss costs. */
+        const char *kind = "HOLD";
+        switch ((trainer::DirectorGoalKind)screen.aiGoalKind)
         {
-            mood = "ANNOYED";
+        case trainer::DirectorGoalKind::Climb:
+            kind = "CLIMB";
+            break;
+        case trainer::DirectorGoalKind::Hold:
+            kind = "HOLD";
+            break;
+        case trainer::DirectorGoalKind::Quick:
+            kind = "QUICK";
+            break;
+        case trainer::DirectorGoalKind::Deep:
+            kind = "DEEP";
+            break;
         }
-        else if (screen.aiHeat == 2)
+        if (screen.goalLevel > 0)
         {
-            mood = "STERN";
+            if (screen.goalMm > 0.0f && screen.goalLimitMm > screen.goalMm)
+            {
+                snprintf(peak, sizeof(peak), "%s L%d %d-%dMM", kind, screen.goalLevel,
+                         (int)lroundf(screen.goalMm), (int)lroundf(screen.goalLimitMm));
+            }
+            else
+            {
+                snprintf(peak, sizeof(peak), "%s L%d", kind, screen.goalLevel);
+            }
         }
-        else if (screen.aiHeat == 3)
+        else
         {
-            mood = "ANGRY";
+            snprintf(peak, sizeof(peak), "AI CHOOSING");
         }
-        else if (screen.aiHeat == 4)
-        {
-            mood = "CRUEL";
-        }
-        else if (screen.aiHeat >= 5)
-        {
-            mood = "FURIOUS";
-        }
-        snprintf(peak, sizeof(peak), "MOOD: %s", mood);
     }
     else if (screen.unit == 0)
     {
@@ -598,28 +611,7 @@ void TrainerDisplay::drawReadout(const TrainerScreen &screen)
         _lastPeakLine = peak;
         _lastPeakWidth = textWidth(&FreeSans9pt7b, peak, 1);
         drawCentered(&FreeSans9pt7b, 1, CX, HEADER_CY, peak,
-                     (screen.aiActive && screen.aiHeat > 0) ? COL_GOAL : COL_DIM);
-        if (screen.aiActive)
-        {
-            /* Band progress: three pips for the climb streak, two red pips once a miss
-             * streak is running. */
-            const bool faults = screen.aiFaultStreak > 0;
-            const int slots = faults ? 2 : 3;
-            const int filled = faults ? screen.aiFaultStreak : screen.aiSuccessStreak;
-            const uint16_t on = faults ? COL_WARN : COL_ZONE;
-            for (int i = 0; i < slots; i++)
-            {
-                const int16_t x = CX + 54 + i * 13;
-                if (i < filled)
-                {
-                    _gfx->fillCircle(x, HEADER_CY, 4, on);
-                }
-                else
-                {
-                    _gfx->drawCircle(x, HEADER_CY, 4, COL_DIM);
-                }
-            }
-        }
+                     screen.aiActive ? COL_GOAL : COL_DIM);
     }
 }
 
@@ -633,7 +625,7 @@ void TrainerDisplay::drawUnit(const TrainerScreen &screen)
     uint16_t ink = COL_DIM;
     if (screen.aiActive)
     {
-        text = "TIME LEFT";
+        text = "S LEFT";
         ink = screen.aiWarning ? COL_WARN : COL_DIM;
     }
     else if (screen.repBreakS > 0)
@@ -682,11 +674,19 @@ void TrainerDisplay::drawLevelLine(const TrainerScreen &screen)
         else if (holding)
         {
             const float left = screen.holdNeeded * (1.0f - screen.holdProgress);
-            snprintf(buffer, sizeof(buffer), "HOLD %.1fS LEFT", (double)left);
+            snprintf(buffer, sizeof(buffer), "HOLDING %.1fS LEFT", (double)left);
+        }
+        else if (screen.goalMm > 0.0f && screen.depthMm < screen.goalMm)
+        {
+            snprintf(buffer, sizeof(buffer), "TOO SHALLOW");
+        }
+        else if (screen.goalLimitMm > screen.goalMm && screen.depthMm > screen.goalLimitMm)
+        {
+            snprintf(buffer, sizeof(buffer), "TOO DEEP");
         }
         else
         {
-            snprintf(buffer, sizeof(buffer), "HOLD IN ZONE  %.1fS", (double)screen.aiHoldS);
+            snprintf(buffer, sizeof(buffer), "HOLD %.1fS IN BAND", (double)screen.aiHoldS);
         }
     }
     else if (screen.repMode)
@@ -787,8 +787,9 @@ void TrainerDisplay::drawSessionLine(const TrainerScreen &screen)
     {
         if (screen.aiDeadlineS >= 0.0f)
         {
-            snprintf(buffer, sizeof(buffer), "MISS = SHOCK %u%% %uMS",
-                     (unsigned)screen.aiNextIntensity, (unsigned)screen.aiNextDurationMs);
+            snprintf(buffer, sizeof(buffer), "%sMISS = SHOCK %u%% %.2fS",
+                     screen.aiWarning ? "WARN: " : "", (unsigned)screen.aiNextIntensity,
+                     (double)screen.aiNextDurationMs / 1000.0);
         }
         else
         {

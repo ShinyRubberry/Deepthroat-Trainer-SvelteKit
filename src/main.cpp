@@ -1008,6 +1008,8 @@ static void buildSnapshot()
     in.aiGraceKind = director.graceKind;
     in.aiNextIntensity = director.pendingIntensity;
     in.aiNextDurationMs = director.pendingDurationMs;
+    in.aiGoalKind = director.goalKind;
+    in.aiPhase = director.phase;
 
     const TrainerScreen screen = trainer::buildScreen(in, view);
     portENTER_CRITICAL(&snapshotMux);
@@ -1310,6 +1312,10 @@ static void publishState()
         if (state.aiWarning != director.warning) { state.aiWarning = director.warning; changed = true; }
         if (state.aiPendingIntensity != director.pendingIntensity) { state.aiPendingIntensity = director.pendingIntensity; changed = true; }
         if (state.aiPendingDurationMs != director.pendingDurationMs) { state.aiPendingDurationMs = director.pendingDurationMs; changed = true; }
+        const char *goalKindKey = director.goalLevel > 0 ? trainer::directorGoalKindKey(director.goalKind) : "";
+        const char *phaseKey = director.goalLevel > 0 ? trainer::directorPhaseKey(director.phase) : "";
+        if (strcmp(state.aiGoalKind, goalKindKey) != 0) { snprintf(state.aiGoalKind, sizeof(state.aiGoalKind), "%s", goalKindKey); changed = true; }
+        if (strcmp(state.aiPhase, phaseKey) != 0) { snprintf(state.aiPhase, sizeof(state.aiPhase), "%s", phaseKey); changed = true; }
         if (strcmp(state.aiLastOutcome, director.lastOutcome) != 0) { snprintf(state.aiLastOutcome, sizeof(state.aiLastOutcome), "%s", director.lastOutcome); changed = true; }
         if (strcmp(state.aiHistory, director.history) != 0) { snprintf(state.aiHistory, sizeof(state.aiHistory), "%s", director.history); changed = true; }
         if (fabsf(state.lastSessionPeakMm - summary.peakMm) >= 0.5f) { state.lastSessionPeakMm = summary.peakMm; changed = true; }

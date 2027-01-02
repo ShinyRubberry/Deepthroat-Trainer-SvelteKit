@@ -58,6 +58,8 @@ export interface TrainerState {
 	ai_warning: boolean;
 	ai_pending_intensity: number;
 	ai_pending_duration_ms: number;
+	ai_goal_kind: string;
+	ai_phase: string;
 	ai_last_outcome: string;
 	ai_history: string;
 	last_session_peak_mm: number;
@@ -328,6 +330,8 @@ export const trainerStateDefaults: TrainerState = {
 	ai_warning: false,
 	ai_pending_intensity: 0,
 	ai_pending_duration_ms: 0,
+	ai_goal_kind: '',
+	ai_phase: '',
 	ai_last_outcome: '',
 	ai_history: '',
 	last_session_peak_mm: 0,

@@ -228,6 +228,14 @@
       "type": "number",
       "default": 0
     },
+    "ai_goal_kind": {
+      "type": "string",
+      "default": ""
+    },
+    "ai_phase": {
+      "type": "string",
+      "default": ""
+    },
     "ai_last_outcome": {
       "type": "string",
       "default": ""

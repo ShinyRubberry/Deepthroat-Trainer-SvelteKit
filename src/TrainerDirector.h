@@ -10,6 +10,11 @@
  *
  *   The session's own rules (holds, bands, start/stop) stay in TrainerSession. This
  *   module only chooses what the next hold is and what a hit or a miss is worth.
+ *
+ *   Shape of a run: the player climbs one level per hit while clean. A fault does not
+ *   step the level back; it enters the push phase at that level, repeating the failed
+ *   goal type until the player hits it. At the top level the director rotates the four
+ *   goal types with seeded randomness and never repeats one twice in a row.
  */
 
 #include <cmath>
@@ -29,6 +34,79 @@ constexpr float kDirectorIdleGraceS = 8.0f;
 constexpr float kDirectorFaultBeepLeadS = 1.5f; /* beep lead before a non-timeout shock */
 constexpr int kDirectorMaxActions = 4;
 constexpr int kDirectorHistoryEntries = 4;
+constexpr int kDirectorMaxHeat = 5;
+constexpr int kDirectorPushSoftenAfter = 3; /* misses before the pushed hold eases 20 % */
+
+enum class DirectorGoalKind : uint8_t
+{
+    Climb = 0, /* hold in the next deeper band */
+    Hold = 1,  /* sustained hold in the current band */
+    Quick = 2, /* short hold, tight deadline */
+    Deep = 3,  /* deepest band reached this session */
+};
+
+enum class DirectorPhase : uint8_t
+{
+    Climb = 0, /* clean run: one level per hit */
+    Push = 1,  /* a fault happened: repeat the failed goal until it is hit */
+    Top = 2,   /* top level: rotate the four goal types */
+};
+
+inline const char *directorGoalKindName(DirectorGoalKind kind)
+{
+    switch (kind)
+    {
+    case DirectorGoalKind::Climb:
+        return "Climb";
+    case DirectorGoalKind::Hold:
+        return "Hold";
+    case DirectorGoalKind::Quick:
+        return "Quick";
+    default:
+        return "Deep";
+    }
+}
+
+inline const char *directorPhaseName(DirectorPhase phase)
+{
+    switch (phase)
+    {
+    case DirectorPhase::Climb:
+        return "Climb";
+    case DirectorPhase::Push:
+        return "Push";
+    default:
+        return "Top";
+    }
+}
+
+inline const char *directorGoalKindKey(uint8_t kind)
+{
+    switch ((DirectorGoalKind)kind)
+    {
+    case DirectorGoalKind::Climb:
+        return "climb";
+    case DirectorGoalKind::Hold:
+        return "hold";
+    case DirectorGoalKind::Quick:
+        return "quick";
+    default:
+        return "deep";
+    }
+}
+
+inline const char *directorPhaseKey(uint8_t phase)
+{
+    switch ((DirectorPhase)phase)
+    {
+    case DirectorPhase::Climb:
+        return "climb";
+    case DirectorPhase::Push:
+        return "push";
+    default:
+        return "top";
+    }
+}
 
 struct DirectorConfig
 {
@@ -57,6 +135,8 @@ struct DirectorAction
     float deadlineSeconds = 0.0f;
     uint8_t intensity = 0;
     uint16_t durationMs = 0;
+    uint8_t goalKind = 0; /* DirectorGoalKind on a Goal action */
+    uint8_t phase = 0;    /* DirectorPhase on a Goal action */
     char text[96] = "";
 };
 
@@ -82,11 +162,13 @@ struct DirectorView
     bool warning = false;          /* inside the warning window of the current deadline */
     uint8_t pendingIntensity = 0;  /* the shock a miss right now would send */
     uint16_t pendingDurationMs = 0;
-    int successStreak = 0;         /* hits towards the 3-hit band climb */
-    int faultStreak = 0;           /* misses towards the 2-miss band step back */
+    int successStreak = 0;         /* consecutive hits */
+    int faultStreak = 0;           /* consecutive misses */
     float graceRemainingS = -1.0f; /* before a fault beep, or during its 1.5 s lead */
     uint8_t graceKind = 0;         /* 0 none, 1 return to green, 2 start hold */
     float lastMarginS = 0.0f;
+    uint8_t goalKind = 0; /* DirectorGoalKind of the current goal */
+    uint8_t phase = 0;    /* DirectorPhase */
     char lastOutcome[64] = "";
     char history[160] = "";
 };
@@ -107,6 +189,8 @@ public:
         _goalHoldS = 0.0f;
         _goalDeadlineS = 0.0f;
         _goalStartMs = nowMs;
+        _goalKind = DirectorGoalKind::Hold;
+        _phase = DirectorPhase::Climb;
         _difficulty = 0.35f; /* neutral start every session */
         _performance = 0.5f;
         _heat = 0;
@@ -123,8 +207,14 @@ public:
         _faultPendingLeft = false;
         _faultPendingUntilMs = 0;
         _bandRank = -1;
+        _deepestRank = 0;
         _successStreak = 0;
         _faultStreak = 0;
+        _pushing = false;
+        _pushKind = DirectorGoalKind::Hold;
+        _pushHoldS = 0.0f;
+        _pushFails = 0;
+        _lastTopKind = 0xFF;
         _historyCount = 0;
         for (int i = 0; i < kMaxLevels; i++)
         {
@@ -191,8 +281,9 @@ public:
                     _bandRank = cfg.countDown ? (levelCount - levelNow) : (levelNow - 1);
                 }
                 _bandRank = clampInt(_bandRank, 0, levelCount - 1);
+                _deepestRank = _bandRank;
             }
-            planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, false, false, out, count);
+            planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, out, count);
             syncView(in.nowMs, cfg);
             return count;
         }
@@ -365,20 +456,24 @@ private:
         return 10.0f - 2.0f * (float)(cruelty - 1); /* 10 s down to 2 s */
     }
 
-    /* The shock size. Base leaves the default 30 % cap room to climb: 5..13 % over
-     * cruelty 1..5, and every heat tier adds 5 % and 100 ms (heat stops at 5, so the
-     * escalation stays legible on the panel). The stored caps still clamp everything. */
+    /* The shock size. Low and short on purpose: base 6..10 % over cruelty 1..5 at heat 1,
+     * every heat tier adds 2 % and 30 ms, so the ceiling at cruelty 5 heat 5 is 18 % and
+     * 350 ms - well under the default 30 % / 2000 ms caps, so players do not feel they
+     * have to clamp the global cap to 10 % to stay comfortable. The stored caps still
+     * clamp everything. */
     void shockFor(int cruelty, int heat, const DirectorConfig &cfg, uint8_t &intensity,
                   uint16_t &duration) const
     {
+        const int c = clampInt(cruelty, 1, 5);
+        const int h = clampInt(heat, 1, kDirectorMaxHeat);
         const int maxI = clampInt((int)cfg.shockMaxIntensity, 0, 100);
         const int maxD = clampInt((int)cfg.shockMaxDurationMs, 50, 5000);
-        int i = (5 + 2 * (cruelty - 1)) + 5 * heat;
+        int i = 4 + (c - 1) + 2 * h;
         if (i > maxI)
         {
             i = maxI;
         }
-        int d = (200 + 100 * (cruelty - 1)) + 100 * heat;
+        int d = 80 + 30 * (c - 1) + 30 * h;
         if (d > maxD)
         {
             d = maxD;
@@ -397,12 +492,12 @@ private:
         const float m = clampFloat(margin, 0.0f, 1.0f);
         const int maxI = clampInt((int)cfg.shockMaxIntensity, 0, 100);
         const int maxD = clampInt((int)cfg.shockMaxDurationMs, 50, 5000);
-        int i = 5 + 5 * cruelty + (int)lroundf(m * 10.0f);
+        int i = 5 + cruelty + (int)lroundf(m * 8.0f);
         if (i > maxI)
         {
             i = maxI;
         }
-        int d = 150 + 50 * cruelty + (int)lroundf(m * 200.0f);
+        int d = 150 + 30 * cruelty + (int)lroundf(m * 150.0f);
         if (d > maxD)
         {
             d = maxD;
@@ -427,47 +522,101 @@ private:
         return action;
     }
 
-    void planGoal(uint32_t nowMs, const DirectorConfig &cfg, int cruelty, float holdMax,
-                  int levelCount, bool keepLevel, bool softer, DirectorAction out[kDirectorMaxActions],
-                  int &count)
+    /* Hold length by goal type: Hold runs longer, Quick short, Deep a little longer than
+     * Climb. All within the 2 s floor and the configured holdMax. */
+    float computeHold(DirectorGoalKind kind, float holdMax, float crueltyJitter) const
     {
-        (void)cruelty;
-        int level = _goalLevel;
-        if (!keepLevel)
+        const float span = holdMax - kDirectorMinHoldS;
+        float hold = kDirectorMinHoldS + _difficulty * span;
+        switch (kind)
         {
-            int rank = clampInt(_bandRank, 0, levelCount - 1);
-            level = cfg.countDown ? (levelCount - rank) : (rank + 1);
+        case DirectorGoalKind::Hold:
+            hold += 0.25f * span;
+            break;
+        case DirectorGoalKind::Quick:
+            hold = fminf(hold, kDirectorMinHoldS + 0.4f * span);
+            break;
+        case DirectorGoalKind::Deep:
+            hold += 0.15f * span;
+            break;
+        case DirectorGoalKind::Climb:
+        default:
+            break;
         }
-        if (level < 1 || level > levelCount)
-        {
-            level = 1;
-        }
+        hold += crueltyJitter;
+        return clampFloat(hold, kDirectorMinHoldS, holdMax);
+    }
 
-        float hold = kDirectorMinHoldS + _difficulty * (holdMax - kDirectorMinHoldS);
-        if (softer)
+    /* At the top level the four types rotate with seeded randomness and no immediate
+     * repeat. A one-band ladder has no deeper band, so Climb is skipped there. */
+    DirectorGoalKind pickTopKind(int levelCount)
+    {
+        uint8_t candidates[4];
+        int n = 0;
+        for (int k = 0; k < 4; k++)
         {
-            hold = _goalHoldS * 0.8f;
+            if (levelCount == 1 && k == (int)DirectorGoalKind::Climb)
+            {
+                continue;
+            }
+            if (k == (int)_lastTopKind)
+            {
+                continue;
+            }
+            candidates[n++] = (uint8_t)k;
+        }
+        if (n == 0)
+        {
+            return DirectorGoalKind::Hold;
+        }
+        int idx = (int)(roll() * (float)n);
+        if (idx >= n)
+        {
+            idx = n - 1;
+        }
+        return (DirectorGoalKind)candidates[idx];
+    }
+
+    void planGoal(uint32_t nowMs, const DirectorConfig &cfg, int cruelty, float holdMax,
+                  int levelCount, DirectorAction out[kDirectorMaxActions], int &count)
+    {
+        const int rank = clampInt(_bandRank, 0, levelCount - 1);
+        const bool atTop = (rank >= levelCount - 1);
+        DirectorGoalKind kind = DirectorGoalKind::Climb;
+        float hold = kDirectorMinHoldS;
+
+        if (_pushing)
+        {
+            kind = _pushKind;
+            hold = _pushHoldS;
         }
         else
         {
-            hold += (roll() * 2.0f - 1.0f) * 0.3f;
+            if (atTop)
+            {
+                kind = pickTopKind(levelCount);
+                _lastTopKind = (uint8_t)kind;
+            }
+            else
+            {
+                kind = DirectorGoalKind::Climb;
+            }
+            hold = computeHold(kind, holdMax, (roll() * 2.0f - 1.0f) * 0.3f);
         }
         hold = clampFloat(hold, kDirectorMinHoldS, holdMax);
 
-        float slack = 6.0f - 3.0f * _difficulty;
-        if (softer)
+        const int level = cfg.countDown ? (levelCount - rank) : (rank + 1);
+        const float slackBase = 4.0f - 0.5f * (float)(cruelty - 1) - 0.3f * (float)_heat;
+        float slack = slackBase;
+        if (kind == DirectorGoalKind::Quick)
         {
-            slack += 3.0f;
+            slack -= 0.8f;
         }
-        float deadline = hold + kDirectorMinReactionS + slack;
-        float jitter = (roll() * 2.0f - 1.0f) * 0.5f;
-        if (softer)
-        {
-            jitter = roll() * 2.0f;
-        }
-        deadline += jitter;
+        slack = clampFloat(slack, 1.5f, 4.0f);
+        const float jitter = (roll() * 2.0f - 1.0f) * 0.4f;
+        float deadline = hold + kDirectorMinReactionS + slack + jitter;
 
-        const float demonstrated = _demonstratedS[level - 1];
+        const float demonstrated = _demonstratedS[clampInt(level - 1, 0, kMaxLevels - 1)];
         if (demonstrated > 0.0f)
         {
             const float floorS = demonstrated * 0.8f;
@@ -487,9 +636,15 @@ private:
 
         _hasGoal = true;
         _goalLevel = level;
+        _goalKind = kind;
         _goalHoldS = hold;
         _goalDeadlineS = deadline;
         _goalStartMs = nowMs;
+        _phase = _pushing ? DirectorPhase::Push : (atTop ? DirectorPhase::Top : DirectorPhase::Climb);
+        if (rank > _deepestRank)
+        {
+            _deepestRank = rank;
+        }
         _warned = false;
         _everInZone = false;
         _outTracking = false;
@@ -506,8 +661,11 @@ private:
         action.level = level;
         action.holdSeconds = hold;
         action.deadlineSeconds = deadline;
-        snprintf(action.text, sizeof(action.text), "AI goal: %s, hold %.1f s in %.1f s",
-                 levelName(level), (double)hold, (double)deadline);
+        action.goalKind = (uint8_t)kind;
+        action.phase = (uint8_t)_phase;
+        snprintf(action.text, sizeof(action.text), "AI goal %s (%s): %s, hold %.1f s in %.1f s",
+                 directorGoalKindName(kind), directorPhaseName(_phase), levelName(level),
+                 (double)hold, (double)deadline);
     }
 
     void handleSuccess(const DirectorInput &in, const DirectorConfig &cfg, int cruelty, float holdMax,
@@ -546,14 +704,16 @@ private:
             _difficulty = clampFloat(_difficulty - 0.08f, 0.0f, 1.0f);
         }
 
-        /* The band holds still until there is a clear streak: three goals in a row to
-         * move one level, two misses in a row to step back one. No random band jumps. */
+        /* Clean climb: every hit moves one level up, capped at the top. A push hit ends
+         * the push phase and the climb resumes at the next level. */
         _successStreak++;
         _faultStreak = 0;
-        if (_successStreak >= 3 && _bandRank < levelCount - 1)
+        _pushing = false;
+        _pushFails = 0;
+        _pushHoldS = 0.0f;
+        if (_bandRank < levelCount - 1)
         {
             _bandRank++;
-            _successStreak = 0;
         }
 
         /* Whether a completed goal cools the heat is the director's call: gentle resets,
@@ -596,7 +756,7 @@ private:
         uint16_t duration = 0;
         rewardFor(cruelty, margin, cfg, intensity, duration);
 
-        planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, false, false, out, count);
+        planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, out, count);
 
         DirectorAction &reward = append(out, count);
         reward.kind = DirectorActionKind::Reward;
@@ -614,19 +774,29 @@ private:
     {
         _mistakes++;
         _heat++;
-        if (_heat > 5)
+        if (_heat > kDirectorMaxHeat)
         {
-            _heat = 5;
+            _heat = kDirectorMaxHeat;
         }
 
         _performance *= 0.75f;
         _difficulty = clampFloat(_difficulty - 0.08f, 0.0f, 1.0f);
         _successStreak = 0;
         _faultStreak++;
-        if (_faultStreak >= 2 && _bandRank > 0)
+
+        /* Push, do not retreat: hold the level, repeat the failed goal type and its hold.
+         * Only after three misses on the same pushed goal does the hold ease by 20 %. */
+        _pushing = true;
+        _pushKind = _goalKind;
+        _pushFails++;
+        if (_pushFails >= kDirectorPushSoftenAfter)
         {
-            _bandRank--;
-            _faultStreak = 0;
+            _pushHoldS = fmaxf(kDirectorMinHoldS, _goalHoldS * 0.8f);
+            _pushFails = 0;
+        }
+        else
+        {
+            _pushHoldS = _goalHoldS;
         }
 
         char entry[40];
@@ -640,8 +810,7 @@ private:
         uint16_t duration = 0;
         shockFor(cruelty, _heat, cfg, intensity, duration);
 
-        const int softerLevel = _goalLevel;
-        planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, true, true, out, count);
+        planGoal(in.nowMs, cfg, cruelty, holdMax, levelCount, out, count);
 
         DirectorAction &shock = append(out, count);
         shock.kind = DirectorActionKind::Shock;
@@ -650,7 +819,6 @@ private:
         snprintf(shock.text, sizeof(shock.text),
                  "MISS - %s: shock %u%% %u ms (mistake %d, heat %d)", reason,
                  (unsigned)intensity, (unsigned)duration, _mistakes, _heat);
-        (void)softerLevel;
     }
 
     void addHistory(const char *entry)
@@ -683,6 +851,8 @@ private:
         _view.active = _active;
         _view.goalLevel = _hasGoal ? _goalLevel : 0;
         _view.holdSeconds = _hasGoal ? _goalHoldS : 0.0f;
+        _view.goalKind = _hasGoal ? (uint8_t)_goalKind : 0;
+        _view.phase = _hasGoal ? (uint8_t)_phase : 0;
         _view.heat = _heat;
         _view.mistakes = _mistakes;
         _view.successStreak = _successStreak;
@@ -736,6 +906,8 @@ private:
     float _goalHoldS = 0.0f;
     float _goalDeadlineS = 0.0f;
     uint32_t _goalStartMs = 0;
+    DirectorGoalKind _goalKind = DirectorGoalKind::Hold;
+    DirectorPhase _phase = DirectorPhase::Climb;
     float _difficulty = 0.35f;
     float _performance = 0.5f;
     int _heat = 0;
@@ -753,8 +925,14 @@ private:
     bool _faultPendingLeft = false;
     uint32_t _faultPendingUntilMs = 0;
     int _bandRank = -1;
+    int _deepestRank = 0;
     int _successStreak = 0;
     int _faultStreak = 0;
+    bool _pushing = false;
+    DirectorGoalKind _pushKind = DirectorGoalKind::Hold;
+    float _pushHoldS = 0.0f;
+    int _pushFails = 0;
+    uint8_t _lastTopKind = 0xFF;
     char _history[kDirectorHistoryEntries][40] = {};
     int _historyCount = 0;
     DirectorView _view;

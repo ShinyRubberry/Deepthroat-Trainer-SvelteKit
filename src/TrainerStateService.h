@@ -128,6 +128,8 @@ public:
     bool aiWarning = false;
     uint8_t aiPendingIntensity = 0;
     uint16_t aiPendingDurationMs = 0;
+    char aiGoalKind[12] = "";
+    char aiPhase[8] = "";
     char aiLastOutcome[64] = "";
     char aiHistory[160] = "";
 
@@ -237,6 +239,8 @@ public:
         root["ai_warning"] = state.aiWarning;
         root["ai_pending_intensity"] = state.aiPendingIntensity;
         root["ai_pending_duration_ms"] = state.aiPendingDurationMs;
+        root["ai_goal_kind"] = state.aiGoalKind;
+        root["ai_phase"] = state.aiPhase;
         root["ai_last_outcome"] = state.aiLastOutcome;
         root["ai_history"] = state.aiHistory;
         root["last_session_peak_mm"] = state.lastSessionPeakMm;

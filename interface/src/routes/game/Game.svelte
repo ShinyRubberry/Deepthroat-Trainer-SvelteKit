@@ -18,6 +18,20 @@
 	let aiSection = $derived(page.url.searchParams.get('section') === 'ai');
 	const trainerState = trainer.state;
 
+	/* Live shock numbers for the AI section: first miss (heat 1) and the top of
+	 * the ladder (heat 5), clamped by the stored shock caps. */
+	const aiCruelty = $derived(Math.max(1, Math.min(5, Number(settings.ai_cruelty) || 2)));
+	const aiIntensityCap = $derived(Math.max(0, Number(settings.shock_max_intensity) || 0));
+	const aiDurationCapS = $derived(Math.max(0.05, (Number(settings.shock_max_duration_ms) || 0) / 1000));
+	const aiFirstShock = $derived({
+		pct: Math.min(aiIntensityCap, 5 + aiCruelty),
+		seconds: Math.min(aiDurationCapS, (110 + 30 * (aiCruelty - 1)) / 1000)
+	});
+	const aiTopShock = $derived({
+		pct: Math.min(aiIntensityCap, 13 + aiCruelty),
+		seconds: Math.min(aiDurationCapS, (230 + 30 * (aiCruelty - 1)) / 1000)
+	});
+
 	function command(patch: Partial<TrainerCommand>) {
 		return trainer.command(patch);
 	}
@@ -303,10 +317,11 @@
 	{/snippet}
 
 	<p class="text-sm opacity-80">
-		In AI mode the director picks each goal from the level ladder: a level band, a hold time
-		and a deadline. It adapts from this session's timings, resets on every Start, and never
-		ends the run. Misses rise in heat and shocks get worse; hits cool the heat and earn a
-		vibrate plus praise.
+		In AI mode the director sets every goal: a level band, a hold time and a deadline. A run
+		climbs one level per hit while you are clean; a miss does not step the level back, it
+		enters <strong>push</strong> at that level and repeats the failed goal type until you hit
+		it. At the top level it rotates four goal types (Climb, Hold, Quick, Deep). The run only
+		ends when you stop it. Hits cool heat and vibrate a reward; misses raise heat and shock.
 	</p>
 
 	<div class="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
@@ -344,11 +359,14 @@
 	</div>
 
 	<div class="label mt-2">
-		Warnings are panel notices only, with the pending shock and mistake count. Shocks go to collars
-		assigned Pain in the Play wizard, rewards to Pleasure, and both are clamped by the caps in
-		<a class="link" href="/shock">Settings → Shock output</a>; with the output off the director still
-		runs and skips the radio action with a notice. Heat steps add 5 % and 100 ms per miss — smaller
-		steps read as symbolic rather than as a change.
+		At cruelty {aiCruelty} a first miss is
+		<strong>{aiFirstShock.pct} % / {aiFirstShock.seconds.toFixed(2)} s</strong>; after five misses
+		in a row (heat 5) it is <strong>{aiTopShock.pct} % / {aiTopShock.seconds.toFixed(2)} s</strong>,
+		always under your {aiIntensityCap} % / {aiDurationCapS.toFixed(1)} s cap in
+		<a class="link" href="/shock">Settings → Shock output</a>. Each miss adds 2 % and 30 ms of heat;
+		a hit cools heat. Shocks go to collars assigned Pain in the Play wizard, rewards to Pleasure;
+		with the output off the director still runs and skips the radio action with a notice.
+		Warnings beep before a shock and show the pending amount.
 	</div>
 	<a class="btn btn-primary w-full" href="/trainer">Return to Play</a>
 </SettingsCard>

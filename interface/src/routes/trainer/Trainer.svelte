@@ -182,13 +182,20 @@
 		trainerState.units === 0 ? displayDepth.toFixed(0) : displayDepth.toFixed(1)
 	);
 
-	function aiMood(heat: number) {
-		if (heat <= 0) return 'calm';
-		if (heat === 1) return 'annoyed';
-		if (heat === 2) return 'stern';
-		if (heat === 3) return 'angry';
-		if (heat === 4) return 'cruel';
-		return 'furious';
+	const AI_GOAL_KINDS: Record<string, string> = {
+		climb: 'Climb',
+		hold: 'Hold',
+		quick: 'Quick',
+		deep: 'Deep'
+	};
+	const AI_PHASES: Record<string, string> = { climb: 'Climb', push: 'Push', top: 'Top' };
+
+	function aiGoalKindLabel(kind: string) {
+		return AI_GOAL_KINDS[kind] ?? kind;
+	}
+
+	function aiPhaseLabel(phase: string) {
+		return AI_PHASES[phase] ?? phase;
 	}
 
 	function formatSeconds(value: number) {
@@ -600,27 +607,41 @@
 
 			{#if trainerState.play_mode === 2}
 				<div class="rounded-box bg-base-100 flex flex-col gap-1 p-4 text-sm">
-					<div class="flex flex-wrap items-baseline justify-between gap-2">
+					<div class="flex flex-wrap items-center justify-between gap-2">
 						<strong>AI director</strong>
-						<span class="opacity-75">cruelty {trainerState.ai_cruelty}/5</span>
+						{#if trainerState.ai_phase}
+							<span class="badge badge-outline">{aiPhaseLabel(trainerState.ai_phase)}</span>
+						{/if}
 					</div>
-					<div class="tabular-nums">
-						Goal {trainerState.goal_level > 0 ? 'level ' + trainerState.goal_level : 'starting'} ·
-						hold {trainerState.ai_hold_s.toFixed(1)} s ·
-						{trainerState.ai_deadline_s >= 0
-							? trainerState.ai_deadline_s.toFixed(1) + ' s left'
-							: 'waiting for a reading'}
+					{#if trainerState.goal_level > 0}
+						<div class="text-base font-semibold">
+							{aiGoalKindLabel(trainerState.ai_goal_kind)} · Level {trainerState.goal_level}{#if trainerState.goal_mm > 0}
+								· {trainerState.goal_mm.toFixed(0)}–{trainerState.goal_limit_mm.toFixed(0)} mm{/if}
+						</div>
+						<div class="tabular-nums">
+							Hold {trainerState.ai_hold_s.toFixed(1)} s ·
+							{trainerState.ai_deadline_s >= 0
+								? trainerState.ai_deadline_s.toFixed(1) + ' s left'
+								: 'waiting for a reading'}
+						</div>
+					{:else}
+						<div class="opacity-75">Starting · waiting for a reading</div>
+					{/if}
+					<div class:text-warning={trainerState.ai_warning}>
+						{trainerState.ai_warning ? 'Warning · ' : ''}Miss → shock {trainerState.ai_pending_intensity}%,
+						{(trainerState.ai_pending_duration_ms / 1000).toFixed(2)} s · Hit → vibrate reward
 					</div>
-					<div class="opacity-80" class:text-warning={trainerState.ai_warning}>
-						{trainerState.ai_warning ? 'warning · ' : ''}miss = shock
-						{trainerState.ai_pending_intensity}% {trainerState.ai_pending_duration_ms} ms · AI is
-						{aiMood(trainerState.ai_heat)} · mistakes {trainerState.ai_mistakes}
+					<div class="opacity-80">
+						Heat {trainerState.ai_heat}/5 · mistakes {trainerState.ai_mistakes}
 					</div>
 					{#if trainerState.ai_last_outcome}
-						<div class="opacity-80">last: {trainerState.ai_last_outcome}</div>
+						<div class="opacity-80">Last: {trainerState.ai_last_outcome}</div>
 					{/if}
 					{#if trainerState.ai_history}
-						<div class="opacity-60 break-words">{trainerState.ai_history}</div>
+						<details class="opacity-70">
+							<summary>History</summary>
+							<div class="break-words">{trainerState.ai_history}</div>
+						</details>
 					{/if}
 				</div>
 			{/if}
@@ -773,14 +794,29 @@
 				{#if playingAI}
 					<div class="fieldset">
 						<span class="label">AI director · Ready for any level</span>
-						<div class="rounded-box bg-base-100 p-4 text-sm opacity-80">
-							The director chooses each level, hold time and deadline from this session's timings.
-							Cruelty is <strong>{Number(settings.ai_cruelty)}/5</strong>, holds run 2–{Number(
-								settings.ai_hold_max_s
-							).toFixed(0)} s, and deadlines keep at least 4 s of reaction time. Targets, heat and
-							history appear on the live screen while it runs.
-							<a class="link ml-1" href="/game?section=ai">Change AI settings</a>
-						</div>
+						<ul class="rounded-box bg-base-100 list-disc space-y-1 p-4 pl-8 text-sm opacity-80">
+							<li>
+								Climbs one level per hit until you struggle, then pushes at that level until you
+								hit the goal; at the top it rotates Climb, Hold, Quick and Deep goals.
+							</li>
+							<li>
+								A miss shocks up to {Math.min(
+									Number(settings.shock_max_intensity),
+									13 + Number(settings.ai_cruelty)
+								)} % for {(
+									Math.min(
+										Number(settings.shock_max_duration_ms),
+										230 + 30 * (Number(settings.ai_cruelty) - 1)
+									) / 1000
+								).toFixed(2)} s at heat 5; a hit vibrates a reward.
+							</li>
+							<li>
+								Cruelty {Number(settings.ai_cruelty)}/5 sets deadline tightness, warning lead and
+								pressure; holds run 2–{Number(settings.ai_hold_max_s).toFixed(0)} s with at least 4 s
+								of reaction time.
+								<a class="link ml-1" href="/game?section=ai">Change AI settings</a>
+							</li>
+						</ul>
 					</div>
 				{:else}
 					<div class="fieldset">
