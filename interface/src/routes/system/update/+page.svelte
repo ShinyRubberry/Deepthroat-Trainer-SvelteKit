@@ -13,8 +13,7 @@
 </script>
 
 <div
-	class="mx-0 my-1 flex flex-col space-y-4
-     sm:mx-8 sm:my-8"
+	class="page-stack"
 >
 	{#if page.data.features.download_firmware && (!page.data.features.security || $user.admin)}
 		<GithubFirmwareManager />

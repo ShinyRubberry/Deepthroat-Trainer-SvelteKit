@@ -23,15 +23,13 @@
 
 {#if release}
 	<button
-		class="btn btn-square btn-ghost h-9 w-9"
+		class="update-pill"
 		onclick={install}
 		aria-label="Install firmware update {release.tag_name}"
 		title="Firmware update {release.tag_name} is available"
 	>
-		<span
-			class="indicator-item indicator-top indicator-center badge badge-info badge-xs top-2 scale-75 lg:top-1"
-			aria-hidden="true">{release.tag_name}</span
-		>
-		<Firmware class="h-7 w-7" />
+		<Firmware class="h-5 w-5" />
+		<span>Update</span>
+		<span class="update-pill-tag">{release.tag_name}</span>
 	</button>
 {/if}

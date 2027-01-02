@@ -1672,14 +1672,58 @@ label.label.cursor-pointer {
 }
 
 .trainer-theme .section-tabs {
-	background: transparent;
-	padding-top: 0;
+	display: flex;
+	gap: 0.25rem;
+	width: min(calc(100% - 1.5rem), 64rem);
+	margin: 0 auto 0.75rem;
+	padding: 0.25rem;
+	overflow-x: auto;
+	border: 1px solid var(--dtt-line);
+	border-radius: 0.9rem;
+	background: var(--dtt-inset);
+	scrollbar-width: none;
 }
 
 .trainer-theme .section-tab {
-	border: 1px solid var(--dtt-line);
-	background: var(--dtt-surface-2);
+	display: inline-flex;
+	flex: 1 0 auto;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	min-height: var(--touch);
+	padding: 0 1rem;
+	border: 1px solid transparent;
+	border-radius: 0.65rem;
+	background: transparent;
 	color: var(--dtt-muted);
+	font-size: 0.9rem;
+	font-weight: 600;
+	transition:
+		background-color 0.15s ease,
+		border-color 0.15s ease,
+		color 0.15s ease;
+}
+
+.trainer-theme .section-tab:hover {
+	background: var(--dtt-surface-2);
+	color: var(--dtt-ink);
+}
+
+.trainer-theme .section-tab-active,
+.trainer-theme .section-tab-active:hover {
+	border-color: var(--dtt-line-strong);
+	background: var(--dtt-surface-3);
+	color: var(--dtt-ink);
+	box-shadow: inset 0 -2px 0 var(--dtt-cyan);
+}
+
+.trainer-theme .section-tab-dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	flex: none;
+	border-radius: 999px;
+	background: var(--dtt-cyan);
+	box-shadow: 0 0 0 3px rgba(214, 161, 95, 0.18);
 }
 
 .step-row {
@@ -1718,7 +1762,6 @@ label.label.cursor-pointer {
 	color: var(--dtt-ink);
 }
 
-.trainer-theme .section-tab-active,
 .step-row > [aria-current] {
 	border-color: var(--dtt-line-strong);
 	background: var(--dtt-active);
@@ -2242,4 +2285,196 @@ label.label.cursor-pointer {
 
 .app-menu .primary-nav a:focus-visible {
 	outline-offset: 2px;
+}
+
+/* Page stacks: one rhythm for card pages (System, Wi-Fi, Connections, Ethernet,
+ * User). Cards align to the same 64rem column and breathe between each other. */
+.page-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 1.1rem;
+	width: 100%;
+	max-width: 64rem;
+	margin: 0 auto;
+	padding: 1rem 0.75rem 3rem;
+}
+
+@media (min-width: 640px) {
+	.page-stack {
+		gap: 1.4rem;
+		padding: 1.5rem 1.25rem 3.5rem;
+	}
+}
+
+.trainer-theme .settings-card {
+	border-radius: 1.1rem;
+}
+
+.trainer-theme .settings-card-head {
+	padding: 1.25rem 1.4rem 0.85rem;
+}
+
+.trainer-theme .settings-card-body {
+	padding: 0 1.4rem 1.4rem;
+	gap: 1rem;
+}
+
+/* System status: a calm two-column grid of readings instead of a tight list. */
+.system-status-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.65rem;
+}
+
+@media (min-width: 720px) {
+	.system-status-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.trainer-theme .system-status-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.85rem;
+	min-width: 0;
+	padding: 0.85rem 0.95rem;
+	border: 1px solid var(--dtt-line);
+	border-radius: 0.85rem;
+	background: #100b0d;
+}
+
+.trainer-theme .system-status-row .mask {
+	width: 2.35rem;
+	height: 2.35rem;
+	flex: none;
+}
+
+.trainer-theme .system-status-row .font-bold {
+	color: var(--dtt-ink);
+	font-size: 0.86rem;
+}
+
+.trainer-theme .system-status-row .opacity-75 {
+	color: var(--dtt-muted);
+	font-size: 0.78rem;
+	line-height: 1.45;
+}
+
+/* Unsaved (pending) changes: full border + visible label, no side bar. */
+.trainer-theme .settings-card-dirty {
+	border-color: rgba(239, 91, 104, 0.55);
+}
+
+.settings-card-dirty-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	margin-left: 0.65rem;
+	padding: 0.2rem 0.55rem;
+	border: 1px solid rgba(239, 91, 104, 0.45);
+	border-radius: 999px;
+	background: rgba(239, 91, 104, 0.12);
+	color: var(--dtt-red);
+	font-size: 0.72rem;
+	font-weight: 700;
+	line-height: 1.4;
+	white-space: nowrap;
+}
+
+/* Navbar update pill: visible from any page, one tap starts the update flow. */
+.update-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-height: var(--touch);
+	padding: 0 0.8rem;
+	border: 1px solid rgba(214, 161, 95, 0.55);
+	border-radius: 999px;
+	background: rgba(214, 161, 95, 0.16);
+	color: var(--dtt-cyan);
+	font-size: 0.8rem;
+	font-weight: 700;
+	white-space: nowrap;
+	transition:
+		background-color 0.15s ease,
+		border-color 0.15s ease,
+		transform 0.08s ease;
+}
+
+.update-pill:hover {
+	border-color: var(--dtt-cyan);
+	background: rgba(214, 161, 95, 0.26);
+}
+
+.update-pill:active {
+	transform: scale(0.97);
+}
+
+.update-pill-tag {
+	color: var(--dtt-ink);
+	font-family: 'SF Mono', 'Cascadia Mono', 'Roboto Mono', ui-monospace, monospace;
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 420px) {
+	.update-pill-tag {
+		display: none;
+	}
+}
+
+/* System -> Update: the available update is the first thing in the card. */
+.trainer-theme .update-banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.85rem;
+	padding: 1rem;
+	border: 1px solid rgba(214, 161, 95, 0.45);
+	border-radius: 0.9rem;
+	background: rgba(214, 161, 95, 0.1);
+}
+
+.trainer-theme .update-banner-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	flex: none;
+	border: 1px solid rgba(214, 161, 95, 0.35);
+	border-radius: 0.75rem;
+	background: rgba(214, 161, 95, 0.14);
+	color: var(--dtt-cyan);
+}
+
+.trainer-theme .update-banner-copy {
+	flex: 1 1 12rem;
+	min-width: 0;
+}
+
+.trainer-theme .update-banner-title {
+	margin: 0;
+	color: var(--dtt-ink);
+	font-size: 1rem;
+	font-weight: 700;
+}
+
+.trainer-theme .update-banner-text {
+	margin: 0.15rem 0 0;
+	color: var(--dtt-muted);
+	font-size: 0.78rem;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+
+.trainer-theme .update-banner-btn {
+	flex: none;
+	gap: 0.4rem;
+}
+
+@media (max-width: 479px) {
+	.trainer-theme .update-banner-btn {
+		width: 100%;
+	}
 }
