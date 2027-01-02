@@ -40,11 +40,13 @@ export function startGithubUpdate(release: Release, state: PowerState) {
 
 	const warning = updatePowerWarning(state);
 	openModal(ConfirmDialog, {
-		title: 'Confirm flashing new firmware to the device',
-		message: `Install ${release.tag_name} on this device?${warning ? ' ' + warning : ''}`,
+		title: `Install ${release.tag_name}?`,
+		message:
+			'The trainer downloads the update from GitHub, installs it and restarts. Keep it powered until the update finishes.' +
+			(warning ? ' ' + warning : ''),
 		labels: {
-			cancel: { label: 'Abort', icon: Cancel },
-			confirm: { label: 'Update', icon: CloudDown }
+			cancel: { label: 'Cancel', icon: Cancel },
+			confirm: { label: 'Install', icon: CloudDown }
 		},
 		onConfirm: async () => {
 			telemetry.setOTAStatus({ status: 'none', progress: 0, error: '' });
@@ -62,7 +64,7 @@ export function startGithubUpdate(release: Release, state: PowerState) {
 					notifications.error(reason || `Update rejected (${response.status})`, 6000);
 					return;
 				}
-				openModal(FirmwareUpdateDialog, { title: 'Downloading Firmware' });
+				openModal(FirmwareUpdateDialog, { title: 'Updating Firmware' });
 			} catch (error) {
 				console.error('Error:', error);
 				notifications.error('Could not reach the device.', 5000);

@@ -100,6 +100,10 @@
 								class="radial-progress text-primary"
 								style="--value:{currentProgress}; --size:10rem; --thickness: 0.5rem;"
 								role="progressbar"
+								aria-label="Update progress"
+								aria-valuemin="0"
+								aria-valuemax="100"
+								aria-valuenow={currentProgress}
 							>
 								<span class="text-3xl font-bold">{currentProgress}%</span>
 							</div>
@@ -135,6 +139,10 @@
 					<p class="text-sm text-base-content/50 text-center">
 						Page will reload automatically in {countdown}
 						{countdown === 1 ? 'second' : 'seconds'}...
+					</p>
+				{:else if updating}
+					<p class="text-base-content/60 text-center text-sm">
+						Keep the trainer powered until it restarts.
 					</p>
 				{/if}
 			</div>

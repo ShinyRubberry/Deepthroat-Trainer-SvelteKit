@@ -69,10 +69,15 @@
 </script>
 
 {#if update && release}
-	<button class="btn btn-square btn-ghost h-9 w-9" onclick={install}>
+	<button
+		class="btn btn-square btn-ghost h-9 w-9"
+		onclick={install}
+		aria-label="Install firmware update {release.tag_name}"
+		title="Firmware update {release.tag_name} is available"
+	>
 		<span
 			class="indicator-item indicator-top indicator-center badge badge-info badge-xs top-2 scale-75 lg:top-1"
-			>{release.tag_name}</span
+			aria-hidden="true">{release.tag_name}</span
 		>
 		<Firmware class="h-7 w-7" />
 	</button>

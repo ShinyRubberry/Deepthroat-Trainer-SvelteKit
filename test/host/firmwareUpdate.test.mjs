@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
+	boardLabel,
 	isNewerStableRelease,
 	otaAsset,
 	updateBlockReason,
@@ -33,15 +34,21 @@ test('only the app-only image for the running board is chosen', () => {
 });
 
 test('a running session or a low known battery blocks the update', () => {
-	assert.equal(
-		updateBlockReason({ session_active: true, battery_known: true, battery_v: 4.0 }),
-		'A session is running. Stop it before updating.'
+	assert.match(
+		updateBlockReason({ session_active: true, battery_known: true, battery_v: 4.0 }) ?? '',
+		/Stop the running session/
 	);
-	assert.equal(
-		updateBlockReason({ session_active: false, battery_known: true, battery_v: 3.5 }),
-		'Battery too low. Connect USB power before updating.'
+	assert.match(
+		updateBlockReason({ session_active: false, battery_known: true, battery_v: 3.5 }) ?? '',
+		/Battery too low \(3\.50 V\)/
 	);
 	assert.equal(updateBlockReason({ session_active: false, battery_known: true, battery_v: 3.7 }), null);
+});
+
+test('board targets read as display names', () => {
+	assert.equal(boardLabel('amoled-132'), 'AMOLED 1.32');
+	assert.equal(boardLabel('amoled-175'), 'AMOLED 1.75');
+	assert.equal(boardLabel('custom'), 'custom');
 });
 
 test('an unknown battery only warns, it does not block', () => {

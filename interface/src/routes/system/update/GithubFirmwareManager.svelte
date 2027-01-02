@@ -1,114 +1,176 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { slide } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
-	import Spinner from '$lib/components/Spinner.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Github from '~icons/tabler/brand-github';
 	import CloudDown from '~icons/tabler/cloud-download';
-	import ErrorIcon from '~icons/tabler/circle-x';
-	import { isNewerStableRelease, type Release } from '$lib/firmwareUpdate';
+	import Check from '~icons/tabler/check';
+	import AlertCircle from '~icons/tabler/alert-circle';
+	import AlertTriangle from '~icons/tabler/alert-triangle';
+	import Loader from '~icons/tabler/loader-2';
+	import {
+		boardLabel,
+		isNewerStableRelease,
+		updateBlockReason,
+		updatePowerWarning,
+		type Release
+	} from '$lib/firmwareUpdate';
 	import { startGithubUpdate } from '$lib/components/startGithubUpdate';
 	import { trainer } from '$lib/trainer/client.svelte';
+
+	type LoadState =
+		| { status: 'loading' }
+		| { status: 'ready'; releases: Release[] }
+		| { status: 'error' };
+
+	let load = $state<LoadState>({ status: 'loading' });
+
+	let newer = $derived(
+		load.status === 'ready'
+			? load.releases.filter((release) =>
+					isNewerStableRelease(release, page.data.features.firmware_version)
+				)
+			: []
+	);
+	let blocked = $derived(updateBlockReason(trainer.state));
+	let powerWarning = $derived(updatePowerWarning(trainer.state));
+
+	async function check() {
+		load = { status: 'loading' };
+		try {
+			const response = await fetch(
+				'https://api.github.com/repos/' + page.data.github + '/releases',
+				{
+					method: 'GET',
+					headers: {
+						accept: 'application/vnd.github+json',
+						'X-GitHub-Api-Version': '2022-11-28'
+					}
+				}
+			);
+			if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+			load = { status: 'ready', releases: await response.json() };
+		} catch (error) {
+			console.warn(error);
+			load = { status: 'error' };
+		}
+	}
+
+	function formatDate(iso?: string) {
+		return iso
+			? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(new Date(iso))
+			: '';
+	}
 
 	onMount(() => {
 		trainer.loadState();
 		const unsubscribe = trainer.subscribe();
+		check();
 		return () => {
 			unsubscribe();
 		};
 	});
-
-	async function getGithubAPI() {
-		const githubResponse = await fetch(
-			'https://api.github.com/repos/' + page.data.github + '/releases',
-			{
-				method: 'GET',
-				headers: {
-					accept: 'application/vnd.github+json',
-					'X-GitHub-Api-Version': '2022-11-28'
-				}
-			}
-		);
-		if (!githubResponse.ok) {
-			throw new Error(`Failed to fetch releases from GitHub (${githubResponse.status})`);
-		}
-		return githubResponse.json();
-	}
 </script>
 
 <SettingsCard collapsible={false}>
 	{#snippet icon()}
-		<Github class="lex-shrink-0 mr-2 h-6 w-6 self-end rounded-full" />
+		<Github class="flex-shrink-0 mr-2 h-6 w-6 self-end rounded-full" />
 	{/snippet}
 	{#snippet title()}
-		<span>Github Firmware Manager</span>
+		<span>Firmware Update</span>
 	{/snippet}
-	{#await getGithubAPI()}
-		<Spinner />
-	{:then githubReleases}
-		<div class="alert alert-info">
-			<div>
-				<span class="font-bold">Current Firmware Version:</span>
-				v{page.data.features.firmware_version}
+
+	<div class="update-current">
+		<div>
+			<p class="update-label">Installed</p>
+			<p class="update-current-value">
+				<span class="update-version">v{page.data.features.firmware_version}</span>
+				<span class="update-board">{boardLabel(page.data.features.firmware_built_target)}</span>
+			</p>
+		</div>
+		<span
+			class="update-state {load.status === 'loading'
+				? 'update-state-checking'
+				: load.status === 'error'
+					? 'update-state-error'
+					: newer.length > 0
+						? 'update-state-available'
+						: 'update-state-ok'}"
+		>
+			{#if load.status === 'loading'}
+				<Loader class="animate-spin" />
+				Checking GitHub
+			{:else if load.status === 'error'}
+				<AlertCircle />
+				Check failed
+			{:else if newer.length > 0}
+				<CloudDown />
+				Update available
+			{:else}
+				<Check />
+				Up to date
+			{/if}
+		</span>
+	</div>
+
+	{#if blocked}
+		<div class="update-note update-note-warn">
+			<AlertTriangle />
+			<span>{blocked}</span>
+		</div>
+	{/if}
+
+	{#if load.status === 'loading'}
+		<p class="update-empty">Checking GitHub for releases…</p>
+	{:else if load.status === 'error'}
+		<div class="alert alert-error">
+			<AlertCircle class="h-6 w-6 shrink-0" />
+			<div class="flex flex-col items-start gap-3">
+				<span
+					>Could not reach GitHub. Connect the trainer to a network with internet access, then
+					try again.</span
+				>
+				<button class="btn" onclick={check}>Try again</button>
 			</div>
 		</div>
-		{@const newer = githubReleases.filter((release: Release) =>
-			isNewerStableRelease(release, page.data.features.firmware_version)
-		)}
-		{#if newer.length === 0}
-			<div class="alert">
-				<span>No newer stable release is available.</span>
-			</div>
-		{:else}
-			<div class="relative w-full overflow-visible">
-				<div class="overflow-x-auto" transition:slide|local={{ duration: 300, easing: cubicOut }}>
-					<table class="table w-full table-auto">
-						<thead>
-							<tr class="font-bold">
-								<th align="left">Release</th>
-								<th align="center" class="hidden sm:block">Release Date</th>
-								<th align="center">Install</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each newer as release (release.tag_name)}
-								<tr class="bg-base-100 h-14">
-									<td align="left" class="text-base font-semibold">
-										<a
-											href={release.html_url}
-											class="link link-hover"
-											target="_blank"
-											rel="noopener noreferrer">{release.name || release.tag_name}</a
-										>
-									</td>
-									<td align="center" class="hidden min-h-full align-middle sm:block">
-										<div class="my-2">
-											{new Intl.DateTimeFormat('en-GB', {
-												dateStyle: 'medium'
-											}).format(new Date(release.published_at))}
-										</div>
-									</td>
-									<td align="center">
-										<button
-											class="btn btn-ghost btn-circle btn-sm"
-											onclick={() => startGithubUpdate(release, trainer.state)}
-										>
-											<CloudDown class="text-secondary h-6 w-6" />
-										</button>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+	{:else if newer.length === 0}
+		<p class="update-empty">You are running the latest stable release.</p>
+	{:else}
+		{#if powerWarning}
+			<div class="update-note">
+				<AlertTriangle />
+				<span>{powerWarning}</span>
 			</div>
 		{/if}
-	{:catch}
-		<div class="alert alert-error shadow-lg">
-			<ErrorIcon class="h-6 w-6 shrink-0" />
-			<span>Please connect to a network with internet access to perform a firmware update.</span>
-		</div>
-	{/await}
+		<ul class="update-releases">
+			{#each newer as release, index (release.tag_name)}
+				<li class="update-release">
+					<div class="min-w-0">
+						<a
+							href={release.html_url}
+							class="update-release-title"
+							target="_blank"
+							rel="noopener noreferrer">{release.name || release.tag_name}</a
+						>
+						<p class="update-release-meta">
+							<span class="update-version">{release.tag_name}</span>
+							{#if release.published_at}
+								<span aria-hidden="true">·</span>
+								<span>{formatDate(release.published_at)}</span>
+							{/if}
+						</p>
+					</div>
+					<button
+						class="btn {index === 0 ? 'btn-primary' : ''}"
+						disabled={!!blocked}
+						onclick={() => startGithubUpdate(release, trainer.state)}
+						aria-label="Install {release.tag_name}"
+					>
+						<CloudDown class="h-5 w-5" />
+						<span>Install</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 </SettingsCard>

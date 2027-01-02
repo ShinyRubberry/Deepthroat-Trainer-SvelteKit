@@ -3,6 +3,9 @@ import { compareVersions } from 'compare-versions';
 export type ReleaseAsset = { name: string; browser_download_url: string };
 export type Release = {
 	tag_name: string;
+	name?: string;
+	html_url?: string;
+	published_at?: string;
 	prerelease?: boolean;
 	draft?: boolean;
 	assets: ReleaseAsset[];
@@ -32,11 +35,17 @@ export function otaAsset(release: Release, target: string): ReleaseAsset | undef
 }
 
 export function updateBlockReason(state: PowerState): string | null {
-	if (state.session_active) return 'A session is running. Stop it before updating.';
+	if (state.session_active) return 'Stop the running session in Play before installing an update.';
 	if (state.battery_known && state.battery_v < MIN_UPDATE_BATTERY_V) {
-		return 'Battery too low. Connect USB power before updating.';
+		return `Battery too low (${state.battery_v.toFixed(2)} V). Connect USB power to install an update.`;
 	}
 	return null;
+}
+
+export function boardLabel(target: string): string {
+	if (target === 'amoled-132') return 'AMOLED 1.32';
+	if (target === 'amoled-175') return 'AMOLED 1.75';
+	return target;
 }
 
 export function updatePowerWarning(state: PowerState): string | null {
