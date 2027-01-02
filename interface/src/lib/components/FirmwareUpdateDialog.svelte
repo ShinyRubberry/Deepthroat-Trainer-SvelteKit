@@ -1,102 +1,193 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { modals, onBeforeClose } from 'svelte-modals';
-	import { focusTrap } from 'svelte-focus-trap';
 	import { fly } from 'svelte/transition';
+	import { page } from '$app/state';
 	import { telemetry } from '$lib/stores/telemetry';
-	import Cancel from '~icons/tabler/x';
+	import { updates } from '$lib/updateStore.svelte';
+	import { modalFlyParams, modalFocus } from './modalA11y';
 	import Check from '~icons/tabler/check';
 	import AlertCircle from '~icons/tabler/alert-circle';
+	import AlertTriangle from '~icons/tabler/alert-triangle';
 	import Refresh from '~icons/tabler/refresh';
 	import Loader from '~icons/tabler/loader-2';
+	import External from '~icons/tabler/external-link';
 
 	interface Props {
 		isOpen: boolean;
 		title?: string;
-		/** Release tag the trainer should report after it restarts; omit for manual uploads. */
 		targetVersion?: string;
+		mode?: 'download' | 'upload';
 	}
 
-	let { isOpen, title = 'Updating Firmware', targetVersion }: Props = $props();
+	let { isOpen, title = 'Updating Firmware', targetVersion, mode = 'download' }: Props = $props();
 
 	let currentStatus = $derived($telemetry.ota_status.status);
 	let currentProgress = $derived($telemetry.ota_status.progress);
+	let currentBytes = $derived($telemetry.ota_status.bytes_written ?? 0);
+	let totalBytes = $derived($telemetry.ota_status.total_bytes ?? 0);
 	let currentError = $derived($telemetry.ota_status.error);
 
-	let updating = $derived(
-		currentStatus === 'preparing' || currentStatus === 'progress' || currentStatus === 'none'
-	);
-
-	type Phase = 'idle' | 'restarting' | 'done' | 'timeout';
-	let phase = $state<Phase>('idle');
+	type Phase = 'working' | 'restarting' | 'verifying-manual' | 'done' | 'timeout';
+	let phase = $state<Phase>('working');
+	let rechecking = $state(false);
+	let runId = 0;
 	let verifyStarted = false;
+	let timerId: ReturnType<typeof setInterval> | undefined;
+	let elapsedTimer: ReturnType<typeof setInterval> | undefined;
+	let elapsed = $state(0);
+	let countdownValue = $state(10);
 
-	const RELOAD_COUNTDOWN_SECONDS = 10;
-	const RETURN_TIMEOUT_MS = 90_000;
-
-	let timerId: ReturnType<typeof setInterval> | undefined = $state();
-	let countdown: number = $state(RELOAD_COUNTDOWN_SECONDS);
-
-	let busy = $derived(updating || phase === 'restarting');
-
-	let displayMessage = $derived.by(() => {
-		if (phase === 'done') {
-			return targetVersion ? `Updated to ${targetVersion}.` : 'Update finished successfully.';
-		}
-		if (phase === 'timeout') return 'The trainer has not answered with the new version yet.';
-		if (currentStatus === 'error') return currentError || 'Update failed.';
-		if (phase === 'restarting') return 'Restarting trainer…';
-		if (currentStatus === 'progress') return 'Downloading and installing…';
-		if (currentStatus === 'preparing') return 'Preparing update…';
-		return 'Starting update…';
-	});
-
-	function hardReload() {
-		// Hard reload with cache bust to load new firmware UI
-		window.location.href = window.location.href.split('?')[0] + '?t=' + Date.now();
+	function stopTimers() {
+		if (timerId) clearInterval(timerId);
+		if (elapsedTimer) clearInterval(elapsedTimer);
 	}
 
-	async function verifyRestart() {
-		phase = 'restarting';
+	function resetOtaTelemetry() {
+		telemetry.setOTAStatus({ status: 'none', progress: 0, error: '' });
+	}
+
+	function hardReload() {
+		stopTimers();
+		updates.restarting = false;
+		resetOtaTelemetry();
+		const url = new URL(window.location.href);
+		url.searchParams.set('t', String(Date.now()));
+		window.location.href = url.toString();
+	}
+
+	const view = $derived.by<Phase | 'error'>(() => {
+		if (phase !== 'working') return phase;
+		return currentStatus === 'error' ? 'error' : 'working';
+	});
+
+	function plainError(raw: string): string {
+		const text = raw.toLowerCase();
+		if (text.includes('ssl') || text.includes('cert') || text.includes('handshake')) {
+			return "The trainer couldn't make a secure connection to GitHub's download server.";
+		}
+		if (text.includes('connection') || text.includes('timeout') || text.includes('refused')) {
+			return 'The download was interrupted before it finished. The trainer still runs its previous firmware.';
+		}
+		if (text.includes('md5')) {
+			return "The file didn't match its checksum, so the old firmware is still in place.";
+		}
+		if (text.includes('space') || text.includes('size')) {
+			return 'The file is too large for the free application slot on this trainer.';
+		}
+		return 'The update did not finish. Your previous firmware is still running.';
+	}
+
+	const viewMessage = $derived.by(() => {
+		switch (view) {
+			case 'done':
+				return targetVersion ? `Updated to ${targetVersion}.` : 'Trainer is back online after the update.';
+			case 'timeout':
+				return 'The trainer has not come back yet.';
+			case 'error':
+				return plainError(currentError || '');
+			case 'restarting':
+				return 'Restarting the trainer…';
+			case 'verifying-manual':
+				return 'Restarting the trainer and checking it comes back…';
+			default:
+				if (mode === 'upload') {
+					return currentStatus === 'progress' ? 'Uploading and writing firmware…' : 'Sending firmware to the trainer…';
+				}
+				return currentStatus === 'progress' ? 'Downloading and installing update…' : 'Starting secure download…';
+		}
+	});
+
+	const mbText = $derived(
+		totalBytes > 0 ? `${(currentBytes / 1048576).toFixed(2)} / ${(totalBytes / 1048576).toFixed(2)} MB` : ''
+	);
+
+	const srAnnouncement = $derived.by(() => {
+		if (view === 'done') return 'Update complete. Reloading page in 10 seconds.';
+		if (view === 'error') return `Update failed. ${viewMessage}`;
+		if (view === 'timeout') return 'The trainer has not come back yet.';
+		if (view === 'restarting' || view === 'verifying-manual') return 'Restarting trainer and checking version.';
+		if (currentStatus === 'progress' && currentProgress > 0) {
+			return `Update progress ${Math.floor(currentProgress / 10) * 10} percent`;
+		}
+		return 'Update starting';
+	});
+
+	async function pollUntilBack(maxMs: number, requireVersion: boolean, isManualCheck = false) {
+		const myRun = ++runId;
+		if (isManualCheck) rechecking = true;
+		phase = requireVersion ? 'restarting' : 'verifying-manual';
 		const want = (targetVersion ?? '').replace(/^v/, '');
-		const deadline = Date.now() + RETURN_TIMEOUT_MS;
-		while (Date.now() < deadline) {
+		const deadline = Date.now() + maxMs;
+		const startedAt = Date.now();
+		let sawOffline = false;
+		if (elapsedTimer) clearInterval(elapsedTimer);
+		elapsed = 0;
+		elapsedTimer = setInterval(() => {
+			elapsed = Math.floor((Date.now() - startedAt) / 1000);
+		}, 1000);
+
+		while (myRun === runId && Date.now() < deadline) {
 			try {
 				const response = await fetch('/rest/features?t=' + Date.now(), { cache: 'no-store' });
 				if (response.ok) {
 					const features = await response.json();
-					if (!targetVersion || features.firmware_version === want) {
-						phase = 'done';
+					const versionOk = !requireVersion || features.firmware_version === want;
+					const enoughGrace = isManualCheck || sawOffline || Date.now() - startedAt > 5000;
+					if (versionOk && (requireVersion || enoughGrace)) {
+						if (myRun === runId) {
+							stopTimers();
+							phase = 'done';
+							updates.restarting = false;
+							rechecking = false;
+						}
 						return;
 					}
 				}
 			} catch {
-				/* the trainer is rebooting */
+				sawOffline = true;
 			}
 			await new Promise((resolve) => setTimeout(resolve, 2000));
 		}
+		if (myRun === runId) {
+			if (elapsedTimer) clearInterval(elapsedTimer);
+			rechecking = false;
+			phase = 'timeout';
+			updates.restarting = false;
+		}
+	}
+
+	function cancelRecheck() {
+		runId++;
+		rechecking = false;
+		if (elapsedTimer) clearInterval(elapsedTimer);
 		phase = 'timeout';
+		updates.restarting = false;
+	}
+
+	function leaveDialog(clearStatus: boolean) {
+		stopTimers();
+		runId++;
+		rechecking = false;
+		updates.restarting = false;
+		if (clearStatus) resetOtaTelemetry();
 	}
 
 	$effect(() => {
-		if (currentStatus !== 'finished' || verifyStarted) return;
-		verifyStarted = true;
-		if (!targetVersion) {
-			phase = 'done';
-			return;
+		if (currentStatus === 'finished' && !verifyStarted) {
+			verifyStarted = true;
+			updates.restarting = true;
+			pollUntilBack(90_000, !!targetVersion);
 		}
-		verifyRestart();
 	});
 
 	$effect(() => {
-		if (phase !== 'done') return;
-		countdown = RELOAD_COUNTDOWN_SECONDS;
+		if (view !== 'done') return;
+		countdownValue = 10;
+		if (timerId) clearInterval(timerId);
 		timerId = setInterval(() => {
-			countdown--;
-			if (countdown <= 0) {
-				clearInterval(timerId);
-				modals.closeAll();
-				hardReload();
-			}
+			countdownValue--;
+			if (countdownValue <= 0) hardReload();
 		}, 1000);
 		return () => {
 			if (timerId) clearInterval(timerId);
@@ -104,13 +195,18 @@
 	});
 
 	onBeforeClose(() => {
-		if (busy) {
-			return false; // Prevent closing during update or restart
+		if (phase === 'done') {
+			hardReload();
+			return false;
 		}
-		if (currentStatus === 'error') {
-			telemetry.setOTAStatus({ status: 'none', progress: 0, error: '' });
-		}
+		// Leaving the dialog never stops the trainer's own task; keep telemetry live in background.
+		leaveDialog(false);
 		return true;
+	});
+
+	onDestroy(() => {
+		stopTimers();
+		runId++;
 	});
 </script>
 
@@ -119,35 +215,39 @@
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="firmware-update-title"
-		class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm"
-		transition:fly={{ y: 50, duration: 300 }}
-		use:focusTrap
+		class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
+		transition:fly={modalFlyParams()}
+		use:modalFocus
 	>
 		<div
-			class="bg-base-100 shadow-2xl rounded-2xl pointer-events-auto flex max-h-[90dvh] w-full max-w-md flex-col overflow-y-auto border border-base-300"
+			class="dialog-panel rounded-box bg-base-100 pointer-events-auto flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden"
 		>
-			<div class="flex items-center justify-between p-6 pb-4">
-				<h2 id="firmware-update-title" class="text-base-content text-xl font-bold">{title}</h2>
+			<div class="dialog-head shrink-0">
+				<h2 id="firmware-update-title" class="dialog-title">{title}</h2>
 			</div>
 
-			<div class="flex flex-col items-center justify-center px-6 py-8 space-y-5">
-				{#if currentStatus === 'error' && phase !== 'timeout'}
-					<div class="flex items-center justify-center w-24 h-24 rounded-full bg-error/10">
-						<AlertCircle class="h-16 w-16 text-error" />
-					</div>
-				{:else if phase === 'done'}
-					<div class="flex items-center justify-center w-24 h-24 rounded-full bg-success/10">
-						<Check class="h-16 w-16 text-success" />
-					</div>
-				{:else if phase === 'timeout'}
-					<div class="flex items-center justify-center w-24 h-24 rounded-full bg-warning/10">
-						<AlertCircle class="h-16 w-16 text-warning" />
-					</div>
-				{:else if currentStatus === 'progress' && currentProgress > 0}
-					<div class="relative">
+			<div
+				class="dialog-body flex min-h-0 flex-1 flex-col items-center justify-center space-y-5 overflow-y-auto text-center"
+			>
+				<p class="sr-only" aria-live="polite">{srAnnouncement}</p>
+
+				<div class="flex h-40 w-40 shrink-0 items-center justify-center">
+					{#if view === 'error'}
+						<div class="flex h-24 w-24 items-center justify-center rounded-full bg-error/10">
+							<AlertCircle class="text-error h-14 w-14" />
+						</div>
+					{:else if view === 'timeout'}
+						<div class="flex h-24 w-24 items-center justify-center rounded-full bg-warning/10">
+							<AlertTriangle class="text-warning h-14 w-14" />
+						</div>
+					{:else if view === 'done'}
+						<div class="flex h-24 w-24 items-center justify-center rounded-full bg-success/10">
+							<Check class="text-success h-14 w-14" />
+						</div>
+					{:else if currentStatus === 'progress' && currentProgress > 0 && view === 'working'}
 						<div
-							class="radial-progress text-primary"
-							style="--value:{currentProgress}; --size:10rem; --thickness: 0.5rem;"
+							class="radial-progress"
+							style="--value:{currentProgress}; --size:10rem; --thickness: 0.5rem; color: var(--dtt-cyan);"
 							role="progressbar"
 							aria-label="Update progress"
 							aria-valuemin="0"
@@ -156,79 +256,85 @@
 						>
 							<span class="text-3xl font-bold">{currentProgress}%</span>
 						</div>
-					</div>
-				{:else}
-					<div class="flex items-center justify-center w-40 h-40">
-						<Loader class="text-primary h-16 w-16 animate-spin stroke-2" />
-					</div>
-				{/if}
+					{:else}
+						<Loader class="h-16 w-16 animate-spin" style="color: var(--dtt-cyan);" />
+					{/if}
+				</div>
 
 				<p
-					class="text-center text-lg {currentStatus === 'error' && phase !== 'timeout'
+					class="text-lg font-medium {view === 'error'
 						? 'text-error'
-						: phase === 'timeout'
+						: view === 'timeout'
 							? 'text-warning'
-							: 'text-base-content/80'}"
-					aria-live="polite"
+							: 'text-base-content'}"
 				>
-					{displayMessage}
+					{viewMessage}
 				</p>
 
-				{#if phase === 'done'}
-					<p class="text-sm text-base-content/60 text-center">
-						Page will reload automatically in {countdown}
-						{countdown === 1 ? 'second' : 'seconds'}...
+				{#if view === 'working' && mbText}
+					<p class="text-base-content/70 text-sm tabular-nums">{mbText}</p>
+				{:else if view === 'restarting' || view === 'verifying-manual'}
+					<p class="text-base-content/70 text-sm tabular-nums">
+						{elapsed}s elapsed — keep the trainer powered on Wi-Fi.
 					</p>
-				{:else if phase === 'timeout'}
-					<ol class="text-base-content/70 list-decimal space-y-1.5 pl-5 text-left text-sm">
-						<li>Wait a few seconds, then press Check again.</li>
+				{/if}
+
+				{#if view === 'done'}
+					<p class="text-base-content/70 text-sm">
+						Reloading page in {countdownValue} {countdownValue === 1 ? 'second' : 'seconds'}…
+					</p>
+				{:else if view === 'timeout'}
+					<ol class="text-base-content/80 mx-auto max-w-xs list-decimal space-y-1.5 text-left text-sm">
+						<li>Press “Check again” — the trainer may still be joining Wi-Fi.</li>
+						<li>If it stays offline, switch the trainer's power off and on once, wait 20 seconds, then check.</li>
 						<li>
-							If it still does not answer, switch the trainer off and on again, then press Check
-							again.
+							Last resort: flash
+							<span class="font-mono text-xs">DTT-Trainer_{page.data.features.firmware_built_target}_…_webflash.bin</span>
+							over USB at offset 0x0 (not the smaller OTA .bin).
 						</li>
-						<li>If it still does not return, connect it by USB and flash the release image.</li>
 					</ol>
-				{:else if currentStatus === 'error'}
-					<p class="text-base-content/60 text-center text-sm">
-						The trainer keeps its current firmware.
-					</p>
-				{:else if busy}
-					<p class="text-base-content/60 text-center text-sm">
-						Keep the trainer powered until it restarts.
+				{:else if view === 'error'}
+					<p class="text-base-content/70 text-sm">Your trainer was not changed and still runs its previous firmware.</p>
+					{#if currentError}
+						<details class="text-base-content/60 w-full text-left text-xs">
+							<summary class="cursor-pointer">Technical details</summary>
+							<p class="mt-1 break-words font-mono">{currentError}</p>
+						</details>
+					{/if}
+				{:else}
+					<p class="text-base-content/70 text-sm">
+						Keep the trainer powered on Wi-Fi. Closing this dialog does not stop the update on the trainer.
 					</p>
 				{/if}
 			</div>
 
-			<div class="flex justify-end gap-2 p-6 pt-4 border-t border-base-300">
-				{#if phase === 'timeout'}
-					<button class="btn btn-sm btn-ghost" onclick={() => modals.closeAll()}>
-						<Cancel class="h-4 w-4" />
-						Close
-					</button>
-					<button class="btn btn-sm btn-primary" onclick={() => verifyRestart()}>
+			<div class="dialog-foot shrink-0">
+				{#if rechecking}
+					<button class="btn btn-ghost" onclick={cancelRecheck}>Stop checking</button>
+				{:else if view === 'timeout'}
+					<button class="btn btn-ghost" onclick={() => { leaveDialog(true); modals.closeAll(); }}>Close</button>
+					<button
+						class="btn btn-primary inline-flex items-center gap-2"
+						onclick={() => pollUntilBack(30_000, !!targetVersion, true)}
+					>
 						<Refresh class="h-4 w-4" />
 						Check again
 					</button>
-				{:else if phase === 'done'}
-					<button
-						class="btn btn-sm btn-primary"
-						onclick={() => {
-							modals.closeAll();
-							hardReload();
-						}}
-					>
+				{:else if view === 'done'}
+					<button class="btn btn-primary inline-flex items-center gap-2" onclick={hardReload}>
 						<Refresh class="h-4 w-4" />
-						Refresh Now
+						Reload now
 					</button>
-				{:else if currentStatus === 'error'}
-					<button class="btn btn-sm btn-error" onclick={() => modals.closeAll()}>
-						<Cancel class="h-4 w-4" />
-						Close
-					</button>
+				{:else if view === 'error'}
+					<button class="btn btn-primary" onclick={() => { leaveDialog(true); modals.closeAll(); }}>Close</button>
 				{:else}
-					<button class="btn btn-sm btn-ghost" disabled>
-						<Loader class="h-4 w-4 animate-spin" />
-						{phase === 'restarting' ? 'Restarting' : 'Updating'}
+					<button
+						class="btn btn-ghost"
+						onclick={() => { leaveDialog(false); modals.closeAll(); }}
+						data-autofocus
+					>
+						<External class="h-4 w-4" />
+						Run in background
 					</button>
 				{/if}
 			</div>

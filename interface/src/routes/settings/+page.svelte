@@ -29,13 +29,23 @@
 		links: settingsLink[];
 	};
 
+	function systemDescription(features: any): string {
+		const parts = ['Status'];
+		if (features.analytics) parts.push('metrics');
+		if (features.coredump) parts.push('core dump');
+		if ((features.upload_firmware || features.download_firmware) && (!features.security || $user.admin)) {
+			parts.push('firmware update');
+		}
+		return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+	}
+
 	const shockMonitor = new ShockMonitor();
 	onMount(() => {
 		shockMonitor.load();
 		updates.start();
 	});
 
-	let available = $derived(updates.available);
+	let available = $derived(!page.data.features.security || $user.admin ? updates.available : undefined);
 
 	let groups = $derived.by((): settingsGroup[] => {
 		const features = page.data.features;
@@ -83,7 +93,7 @@
 		const system: settingsLink[] = [
 			{
 				title: 'System',
-				description: 'Status, metrics, core dump and firmware update',
+				description: systemDescription(features),
 				href: '/system/status',
 				icon: System
 			}

@@ -12,6 +12,7 @@
 	import Toast from '$lib/components/toasts/Toast.svelte';
 	import { notifications } from '$lib/components/toasts/notifications';
 	import { fade } from 'svelte/transition';
+	import { updates } from '$lib/updateStore.svelte';
 	import '../app.css';
 	import Menu from './menu.svelte';
 	import Statusbar from './statusbar.svelte';
@@ -60,7 +61,7 @@
 		socket.on('notification', handleNotification);
 		if (page.data.features.analytics) socket.on('analytics', handleAnalytics);
 		if (page.data.features.battery) socket.on('battery', handleBattery);
-		if (page.data.features.download_firmware) socket.on('otastatus', handleOTA);
+		if (page.data.features.download_firmware || page.data.features.upload_firmware) socket.on('otastatus', handleOTA);
 		if (page.data.features.ethernet) socket.on('ethernet', handleEthernet);
 	};
 
@@ -96,13 +97,21 @@
 	const handleOpen = () => {
 		if (!connectionLost) return;
 		connectionLost = false;
-		notifications.success('Connection to device established', 5000);
+		if (!updates.restarting) notifications.success('Connection to device established', 5000);
 	};
 
 	const handleClose = () => {
 		connectionLost = true;
+		// A reboot after an update is expected — don't alarm the owner with red toasts.
+		if (updates.restarting) return;
 		notifications.error('Connection to device lost', 5000);
 		telemetry.setRSSI({ rssi: 0, ssid: '' });
+	};
+
+	const handleWindowKeydown = (event: KeyboardEvent) => {
+		if (event.key !== 'Escape' || modals.stack.length === 0) return;
+		event.preventDefault();
+		modals.close();
 	};
 
 	const handleError = (data: any) => console.error(data);
@@ -162,16 +171,15 @@
 	</div>
 {/if}
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 <Modals>
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	{#snippet backdrop({ close })}
 		<div
-			class="fixed inset-0 z-40 max-h-full max-w-full bg-black/20 backdrop-blur-sm"
-			transition:fade|global
+			class="fixed inset-0 z-40 max-h-full max-w-full bg-black/40 backdrop-blur-sm"
+			transition:fade|global={{ duration: 150 }}
 			onclick={() => close()}
-			role="button"
-			tabindex="0"
-			aria-label="Close modal"
+			aria-hidden="true"
 		></div>
 	{/snippet}
 </Modals>

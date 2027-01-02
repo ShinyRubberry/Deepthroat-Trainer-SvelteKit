@@ -1,35 +1,28 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { user } from '$lib/stores/user';
 	import Firmware from '~icons/tabler/refresh-alert';
-	import { startGithubUpdate } from '$lib/components/startGithubUpdate';
 	import { updates } from '$lib/updateStore.svelte';
-	import { trainer } from '$lib/trainer/client.svelte';
 	import { onMount } from 'svelte';
 
 	let release = $derived(updates.available);
-
-	function install() {
-		if (release) startGithubUpdate(release, trainer.state);
-	}
+	let onUpdatePage = $derived(page.url.pathname === '/system/update');
+	let allowed = $derived(!page.data.features.security || $user.admin);
 
 	onMount(() => {
 		updates.start();
-		trainer.loadState();
-		const unsubscribe = trainer.subscribe();
-		return () => {
-			unsubscribe();
-		};
 	});
 </script>
 
-{#if release}
-	<button
+{#if release && !onUpdatePage && allowed}
+	<a
+		href="/system/update"
 		class="update-pill"
-		onclick={install}
-		aria-label="Install firmware update {release.tag_name}"
+		aria-label="Firmware update {release.tag_name} available — review"
 		title="Firmware update {release.tag_name} is available"
 	>
 		<Firmware class="h-5 w-5" />
 		<span>Update</span>
 		<span class="update-pill-tag">{release.tag_name}</span>
-	</button>
+	</a>
 {/if}

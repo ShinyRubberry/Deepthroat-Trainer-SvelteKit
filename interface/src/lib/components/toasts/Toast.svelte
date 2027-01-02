@@ -7,7 +7,6 @@
 	import warning from '~icons/tabler/alert-triangle';
 	import info from '~icons/tabler/info-circle';
 
-	/** @type {{theme?: any, icon?: any}} */
 	let {
 		theme = {
 			error: 'alert-error',
@@ -28,13 +27,14 @@
 	{#each $notifications as notification (notification.id)}
 		{@const SvelteComponent = icon[notification.type]}
 		<div
-			animate:flip={{ duration: 400 }}
+			animate:flip={{ duration: 200 }}
 			class="alert animate-none {theme[notification.type]}"
-			in:fly={{ y: 100, duration: 400 }}
-			out:fly={{ x: 100, duration: 400 }}
+			role={notification.type === 'error' ? 'alert' : 'status'}
+			in:fly={{ y: 24, duration: 200 }}
+			out:fly={{ y: 12, duration: 150 }}
 		>
-			<SvelteComponent class="h-6 w-6 shrink-0" />
-			<span>{@html notification.message}</span>
+			<SvelteComponent class="h-5 w-5 shrink-0" />
+			<span class="break-words">{notification.message}</span>
 		</div>
 	{/each}
 </div>

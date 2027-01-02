@@ -151,7 +151,7 @@
 
 				<div class="grow"></div>
 				<button
-					class="btn btn-warning text-warning-content inline-flex flex-none items-center"
+					class="btn btn-ghost inline-flex flex-none items-center"
 					onclick={() => {
 						modals.close();
 					}}><Cancel class="mr-2 h-5 w-5" /><span>Cancel</span></button

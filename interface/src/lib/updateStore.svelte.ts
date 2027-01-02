@@ -5,38 +5,77 @@ import { isNewerStableRelease, otaAsset, type Release } from '$lib/firmwareUpdat
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-/** One shared view of GitHub releases for the badge, the Settings marker and the Update page. */
+/** One shared answer to "is there a firmware update for this board?" across all surfaces. */
 class UpdateStore {
 	status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
+	refreshing = $state(false);
 	releases = $state<Release[]>([]);
-	private lastSuccess = 0;
+	errorKind = $state<'rate-limit' | 'network'>('network');
+	lastSuccess = $state(0);
+	restarting = $state(false);
 	private timer: ReturnType<typeof setInterval> | undefined;
+	private watchingUser = false;
 
-	/** Newer stable releases, newest first. */
+	/** All newer stable releases, newest first (may include ones still uploading images). */
 	get newer(): Release[] {
 		return this.releases.filter((release) =>
 			isNewerStableRelease(release, page.data.features.firmware_version)
 		);
 	}
 
-	/** The newest release with an image for this board, if the check is fresh. */
-	get available(): Release | undefined {
-		const fresh = this.lastSuccess > 0 && Date.now() - this.lastSuccess < CHECK_INTERVAL_MS;
-		if (this.status !== 'ready' && !(this.status === 'error' && fresh)) return undefined;
+	/** Newer stable releases that actually have an OTA image for this board. */
+	get installable(): Release[] {
 		const target = page.data.features.firmware_built_target;
-		return this.newer.find((release) => otaAsset(release, target));
+		return this.newer.filter((release) => !!otaAsset(release, target));
 	}
 
-	/** Start the hourly check once; safe to call from every surface that shows updates. */
+	/** Newer tags that do not yet have an OTA image for this board. */
+	get building(): Release[] {
+		const target = page.data.features.firmware_built_target;
+		return this.newer.filter((release) => !otaAsset(release, target));
+	}
+
+	private canSeeUpdates(): boolean {
+		if (!page.data.features.download_firmware) return false;
+		return !page.data.features.security || get(user).admin;
+	}
+
+	/** The single recommended update, shown consistently on navbar, Settings and tab dot. */
+	get available(): Release | undefined {
+		if (!this.canSeeUpdates()) return undefined;
+		return this.installable[0];
+	}
+
+	/** True once the check failed and the user is not looking at fresh cached results. */
+	get checkFailed(): boolean {
+		return this.status === 'error' && this.installable.length === 0;
+	}
+
 	start() {
-		if (this.timer || !page.data.features.download_firmware) return;
-		if (page.data.features.security && !get(user).admin) return;
+		if (!this.watchingUser) {
+			this.watchingUser = true;
+			user.subscribe(($u) => {
+				if (!$u.admin || !$u.bearer_token) this.reset();
+			});
+		}
+		if (this.timer || !this.canSeeUpdates()) return;
 		this.refresh();
 		this.timer = setInterval(() => this.refresh(), CHECK_INTERVAL_MS);
 	}
 
+	reset() {
+		if (this.timer) clearInterval(this.timer);
+		this.timer = undefined;
+		this.status = 'idle';
+		this.refreshing = false;
+		this.releases = [];
+		this.lastSuccess = 0;
+	}
+
 	async refresh() {
-		this.status = 'loading';
+		if (this.refreshing) return;
+		if (this.releases.length === 0) this.status = 'loading';
+		this.refreshing = true;
 		try {
 			const response = await fetch(
 				`https://api.github.com/repos/${page.data.github}/releases`,
@@ -48,13 +87,19 @@ class UpdateStore {
 					}
 				}
 			);
-			if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+			if (!response.ok) {
+				this.errorKind = response.status === 403 || response.status === 429 ? 'rate-limit' : 'network';
+				this.status = this.releases.length > 0 ? 'ready' : 'error';
+				return;
+			}
 			this.releases = await response.json();
 			this.lastSuccess = Date.now();
 			this.status = 'ready';
-		} catch (error) {
-			console.warn(error);
-			this.status = 'error';
+		} catch {
+			this.errorKind = 'network';
+			this.status = this.releases.length > 0 ? 'ready' : 'error';
+		} finally {
+			this.refreshing = false;
 		}
 	}
 }

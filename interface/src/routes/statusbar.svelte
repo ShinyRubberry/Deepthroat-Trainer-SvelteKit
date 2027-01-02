@@ -70,7 +70,7 @@
 	}
 </script>
 
-<div class="bg-base-300 sticky top-0 z-10 drop-shadow-lg">
+<div class="sticky top-0 z-20 border-b border-[var(--dtt-line)] bg-[var(--dtt-bg)]">
 	<div class="navbar h-14 min-h-fit lg:h-16">
 	<div class="flex-1 flex items-center justify-left">
 		<h1 class="px-2 text-xl font-bold lg:text-2xl">{page.data.title}</h1>
@@ -117,7 +117,7 @@
 	{/if}
 	</div>
 	{#if sectionTabs.length > 1}
-		<nav class="section-tabs bg-base-300" aria-label="Section">
+		<nav class="section-tabs" aria-label="Section">
 			{#each sectionTabs as tab (tab.href)}
 				<a
 					href={tab.href}

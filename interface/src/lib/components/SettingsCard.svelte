@@ -30,32 +30,34 @@
 		class="settings-card bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
 		class:settings-card-dirty={isDirty}
 	>
-		<button
-			type="button"
-			class="settings-card-head settings-card-head-collapsible flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
-			aria-expanded={open}
-			onclick={() => {
-				open = !open;
-			}}
-		>
-			<span class="settings-card-title inline-flex items-center">
-				<span class="settings-card-icon">{@render icon?.()}</span>
-				{@render title?.()}
-				{#if isDirty}
-					<span class="settings-card-dirty-badge">
-						<Alert class="h-4 w-4 shrink-0" />
-						Unsaved changes
-					</span>
-				{/if}
-			</span>
-			<span class="settings-card-chevron" aria-hidden="true">
-				<Down class="text-base-content shrink-0" />
-			</span>
-		</button>
+		<h2 class="m-0">
+			<button
+				type="button"
+				class="settings-card-head settings-card-head-collapsible flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
+				aria-expanded={open}
+				onclick={() => {
+					open = !open;
+				}}
+			>
+				<span class="settings-card-title inline-flex items-center">
+					<span class="settings-card-icon">{@render icon?.()}</span>
+					<span>{@render title?.()}</span>
+					{#if isDirty}
+						<span class="settings-card-dirty-badge">
+							<Alert class="h-4 w-4 shrink-0" />
+							Unsaved changes
+						</span>
+					{/if}
+				</span>
+				<span class="settings-card-chevron" aria-hidden="true">
+					<Down class="text-base-content shrink-0" />
+				</span>
+			</button>
+		</h2>
 		{#if open}
 			<div
 				class="settings-card-body flex flex-col gap-4 p-4 pt-0"
-				transition:slide|local={{ duration: 300, easing: cubicOut }}
+				transition:slide|local={{ duration: 200, easing: cubicOut }}
 			>
 				{@render children?.()}
 			</div>
@@ -66,10 +68,10 @@
 		class="settings-card bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
 		class:settings-card-dirty={isDirty}
 	>
-		<div class="settings-card-head min-h-16 w-full p-4 text-xl font-medium">
+		<h2 class="settings-card-head m-0 w-full text-xl font-medium">
 			<span class="settings-card-title inline-flex items-center">
 				<span class="settings-card-icon">{@render icon?.()}</span>
-				{@render title?.()}
+				<span>{@render title?.()}</span>
 				{#if isDirty}
 					<span class="settings-card-dirty-badge">
 						<Alert class="h-4 w-4 shrink-0" />
@@ -77,7 +79,7 @@
 					</span>
 				{/if}
 			</span>
-		</div>
+		</h2>
 		<div class="settings-card-body flex flex-col gap-4 p-4 pt-0">
 			{@render children?.()}
 		</div>
