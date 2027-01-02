@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    name: Build release images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: interface/package-lock.json
+      - name: Install the interface dependencies
+        run: npm ci --prefix interface
+      - name: Check the release tag matches APP_VERSION
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          versions=$(grep -o 'APP_VERSION=\\"[0-9.]*\\"' platformio.ini | tr -d '\\"' | cut -d= -f2 | sort -u)
+          if [ "$(printf '%s\n' "$versions" | wc -l)" -ne 1 ] || [ "$versions" != "${TAG_NAME#v}" ]; then
+            echo "release tag $TAG_NAME does not match APP_VERSION ($versions)"
+            exit 1
+          fi
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio
+            .pio
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'factory_settings.ini', 'features.ini', 'boards/**') }}
+          restore-keys: platformio-${{ runner.os }}-
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Build both boards
+        run: pio run -e amoled-132 -e amoled-175
+      - name: Upload images to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG_NAME" build/release/*.bin build/release/*.md5 build/merged/*.bin --clobber

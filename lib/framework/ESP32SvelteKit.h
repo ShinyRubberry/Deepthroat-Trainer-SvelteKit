@@ -118,6 +118,13 @@ public:
         return &_socket;
     }
 
+#if FT_ENABLED(FT_DOWNLOAD_FIRMWARE)
+    DownloadFirmwareService *getDownloadFirmwareService()
+    {
+        return &_downloadFirmwareService;
+    }
+#endif
+
 #if FT_ENABLED(FT_SECURITY)
     SecuritySettingsService *getSecuritySettingsService()
     {

@@ -216,6 +216,15 @@ esp_err_t DownloadFirmwareService::downloadUpdate(PsychicRequest *request, JsonV
         return request->reply(400);
     }
 
+    if (_precondition)
+    {
+        String reason;
+        if (!_precondition(reason))
+        {
+            return request->reply(409, "text/plain", reason.c_str());
+        }
+    }
+
     String downloadURL = json["download_url"];
     ESP_LOGI(SVK_TAG, "Starting OTA from: %s", downloadURL.c_str());
 #ifdef SERIAL_INFO
