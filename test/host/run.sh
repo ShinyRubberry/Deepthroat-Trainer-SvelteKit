@@ -50,4 +50,4 @@ g++ -std=c++17 -O1 -Wall -Wextra -o build/test_flash_safety test_flash_safety.cp
 ./build/test_flash_safety
 
 # The browser's helpers (Node 24 runs the TypeScript directly).
-node --test stopShocks.test.mjs deletePreset.test.mjs
+node --test stopShocks.test.mjs deletePreset.test.mjs firmwareUpdate.test.mjs

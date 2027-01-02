@@ -2321,6 +2321,34 @@ void setup()
 
     esp32sveltekit.begin();
 
+#if FT_ENABLED(FT_DOWNLOAD_FIRMWARE)
+    /* An update is refused while a session runs and when the cell is low. While USB is
+     * connected the 1.32 reads the charging voltage, which passes; the 1.75 has no battery
+     * reading yet and is only warned in the UI. */
+    esp32sveltekit.getDownloadFirmwareService()->setPrecondition([](String &reason)
+    {
+        bool active = false;
+        bool batteryKnown = false;
+        float battery = 0.0f;
+        trainerStateService.read([&](TrainerState &state)
+                                 {
+            active = state.sessionActive;
+            batteryKnown = state.batteryKnown;
+            battery = state.batteryV; });
+        if (active)
+        {
+            reason = "A session is running. Stop it before updating.";
+            return false;
+        }
+        if (batteryKnown && battery < 3.60f)
+        {
+            reason = "Battery too low. Connect USB power before updating.";
+            return false;
+        }
+        return true;
+    });
+#endif
+
     /* Needs WiFi up for infra mode. Reads stored config; does nothing when no party is on. */
     partyService.begin(APP_VERSION);
 

@@ -92,6 +92,16 @@ commits; the terms below are load-bearing, not decoration.
 | **roster** | The peers a trainer currently sees in party mode. |
 | **event** | A `trainer` WebSocket message carrying live state. |
 
+## Firmware updates
+
+| Term | Meaning |
+| --- | --- |
+| **release** | A GitHub release on the project's release repository: a tag matching `APP_VERSION`, release notes, and the built images for both boards. Created by hand; publishing it starts the build pipeline. |
+| **OTA image** | The application-only binary for one board: what an update downloads and writes into the inactive app slot. |
+| **webflash image** | The merged bootloader, partition table and application for USB serial or ESP Web Tools. First flashing and development only, never an update. |
+| **update** | An admin-triggered replacement of the running firmware with the OTA image of a newer stable release, downloaded from GitHub and applied over HTTPS. Blocked during a session and without adequate power. |
+| **serial flash** | Writing a webflash image over USB during development and for recovery. |
+
 ## The seams we are adding
 
 | Term | Meaning | Interface lives in |

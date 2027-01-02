@@ -37,10 +37,10 @@
 	}
 </script>
 
-<div class="{className} relative grid w-full max-w-4xl self-center overflow-hidden">
-	{#if isDirty}
-		<div class="absolute left-0 top-0 w-1.5 h-full bg-red-300"></div>
-	{/if}
+<div
+	class="{className} relative grid w-full max-w-4xl self-center overflow-hidden"
+	class:settings-card-dirty={isDirty}
+>
 	<button
 		type="button"
 		class="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
@@ -51,9 +51,10 @@
 			{@render icon?.()}
 			{@render title?.()}
 			{#if isDirty}
-				<div data-tip="There are unsaved changes." class="tooltip tooltip-right tooltip-error">
-					<Alert class="text-error lex-shrink-0 ml-2 h-6 w-6 self-end cursor-help" />
-				</div>
+				<span class="settings-card-dirty-badge">
+					<Alert class="h-4 w-4 shrink-0" />
+					Unsaved changes
+				</span>
 			{/if}
 		</span>
 		<Down

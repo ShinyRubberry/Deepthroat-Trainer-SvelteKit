@@ -28,10 +28,8 @@
 {#if collapsible}
 	<div
 		class="settings-card bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
+		class:settings-card-dirty={isDirty}
 	>
-		{#if isDirty}
-			<div class="absolute left-0 top-0 h-full w-1.5 bg-red-300"></div>
-		{/if}
 		<button
 			type="button"
 			class="settings-card-head settings-card-head-collapsible flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left text-xl font-medium"
@@ -44,9 +42,10 @@
 				<span class="settings-card-icon">{@render icon?.()}</span>
 				{@render title?.()}
 				{#if isDirty}
-					<div data-tip="There are unsaved changes." class="tooltip tooltip-right tooltip-error">
-						<Alert class="text-error lex-shrink-0 ml-2 h-6 w-6 self-end cursor-help" />
-					</div>
+					<span class="settings-card-dirty-badge">
+						<Alert class="h-4 w-4 shrink-0" />
+						Unsaved changes
+					</span>
 				{/if}
 			</span>
 			<span class="settings-card-chevron" aria-hidden="true">
@@ -65,22 +64,21 @@
 {:else}
 	<div
 		class="settings-card bg-base-200 rounded-box relative grid w-full {maxwidth} self-center overflow-hidden shadow-lg"
+		class:settings-card-dirty={isDirty}
 	>
-		{#if isDirty}
-			<div class="absolute left-0 top-0 h-full w-1.5 bg-red-300"></div>
-		{/if}
 		<div class="settings-card-head min-h-16 w-full p-4 text-xl font-medium">
 			<span class="settings-card-title inline-flex items-center">
 				<span class="settings-card-icon">{@render icon?.()}</span>
 				{@render title?.()}
 				{#if isDirty}
-					<div data-tip="There are unsaved changes." class="tooltip tooltip-right tooltip-error">
-						<Alert class="text-error lex-shrink-0 ml-2 h-6 w-6 self-end cursor-help" />
-					</div>
+					<span class="settings-card-dirty-badge">
+						<Alert class="h-4 w-4 shrink-0" />
+						Unsaved changes
+					</span>
 				{/if}
 			</span>
 		</div>
-		<div class="flex flex-col gap-4 p-4 pt-0">
+		<div class="settings-card-body flex flex-col gap-4 p-4 pt-0">
 			{@render children?.()}
 		</div>
 	</div>

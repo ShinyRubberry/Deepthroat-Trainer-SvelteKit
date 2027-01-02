@@ -11,6 +11,9 @@
 	import System from '~icons/tabler/settings';
 	import Users from '~icons/tabler/users';
 	import Chevron from '~icons/tabler/chevron-right';
+	import { updates } from '$lib/updateStore.svelte';
+	import { boardLabel } from '$lib/firmwareUpdate';
+	import CloudDown from '~icons/tabler/cloud-download';
 
 	type settingsLink = {
 		title: string;
@@ -29,7 +32,10 @@
 	const shockMonitor = new ShockMonitor();
 	onMount(() => {
 		shockMonitor.load();
+		updates.start();
 	});
+
+	let available = $derived(updates.available);
 
 	let groups = $derived.by((): settingsGroup[] => {
 		const features = page.data.features;
@@ -100,6 +106,21 @@
 </script>
 
 <div class="trainer-page">
+	{#if available}
+		<a href="/system/update" class="settings-update-banner">
+			<span class="settings-update-icon" aria-hidden="true">
+				<CloudDown class="h-7 w-7" />
+			</span>
+			<span class="min-w-0 flex-1">
+				<span class="settings-update-title">Firmware update {available.tag_name}</span>
+				<span class="settings-update-text">
+					Installed v{page.data.features.firmware_version} on
+					{boardLabel(page.data.features.firmware_built_target)}. Review and install.
+				</span>
+			</span>
+			<Chevron class="settings-update-chevron h-6 w-6 shrink-0" aria-hidden="true" />
+		</a>
+	{/if}
 	<div class="grid w-full max-w-4xl gap-5 self-center md:grid-cols-2">
 		{#each groups as group (group.heading)}
 			<section class="flex min-w-0 flex-col gap-2 first:md:col-span-2">
