@@ -8,53 +8,14 @@
 	import AlertCircle from '~icons/tabler/alert-circle';
 	import AlertTriangle from '~icons/tabler/alert-triangle';
 	import Loader from '~icons/tabler/loader-2';
-	import {
-		boardLabel,
-		isNewerStableRelease,
-		updateBlockReason,
-		updatePowerWarning,
-		type Release
-	} from '$lib/firmwareUpdate';
+	import { boardLabel, updateBlockReason, updatePowerWarning } from '$lib/firmwareUpdate';
+	import { updates } from '$lib/updateStore.svelte';
 	import { startGithubUpdate } from '$lib/components/startGithubUpdate';
 	import { trainer } from '$lib/trainer/client.svelte';
 
-	type LoadState =
-		| { status: 'loading' }
-		| { status: 'ready'; releases: Release[] }
-		| { status: 'error' };
-
-	let load = $state<LoadState>({ status: 'loading' });
-
-	let newer = $derived(
-		load.status === 'ready'
-			? load.releases.filter((release) =>
-					isNewerStableRelease(release, page.data.features.firmware_version)
-				)
-			: []
-	);
+	let newer = $derived(updates.newer);
 	let blocked = $derived(updateBlockReason(trainer.state));
 	let powerWarning = $derived(updatePowerWarning(trainer.state));
-
-	async function check() {
-		load = { status: 'loading' };
-		try {
-			const response = await fetch(
-				'https://api.github.com/repos/' + page.data.github + '/releases',
-				{
-					method: 'GET',
-					headers: {
-						accept: 'application/vnd.github+json',
-						'X-GitHub-Api-Version': '2022-11-28'
-					}
-				}
-			);
-			if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-			load = { status: 'ready', releases: await response.json() };
-		} catch (error) {
-			console.warn(error);
-			load = { status: 'error' };
-		}
-	}
 
 	function formatDate(iso?: string) {
 		return iso
@@ -63,9 +24,9 @@
 	}
 
 	onMount(() => {
+		updates.start();
 		trainer.loadState();
 		const unsubscribe = trainer.subscribe();
-		check();
 		return () => {
 			unsubscribe();
 		};
@@ -89,18 +50,18 @@
 			</p>
 		</div>
 		<span
-			class="update-state {load.status === 'loading'
+			class="update-state {updates.status === 'loading' || updates.status === 'idle'
 				? 'update-state-checking'
-				: load.status === 'error'
+				: updates.status === 'error'
 					? 'update-state-error'
 					: newer.length > 0
 						? 'update-state-available'
 						: 'update-state-ok'}"
 		>
-			{#if load.status === 'loading'}
+			{#if updates.status === 'loading' || updates.status === 'idle'}
 				<Loader class="animate-spin" />
 				Checking GitHub
-			{:else if load.status === 'error'}
+			{:else if updates.status === 'error'}
 				<AlertCircle />
 				Check failed
 			{:else if newer.length > 0}
@@ -120,9 +81,9 @@
 		</div>
 	{/if}
 
-	{#if load.status === 'loading'}
+	{#if updates.status === 'loading' || updates.status === 'idle'}
 		<p class="update-empty">Checking GitHub for releases…</p>
-	{:else if load.status === 'error'}
+	{:else if updates.status === 'error'}
 		<div class="alert alert-error">
 			<AlertCircle class="h-6 w-6 shrink-0" />
 			<div class="flex flex-col items-start gap-3">
@@ -130,7 +91,7 @@
 					>Could not reach GitHub. Connect the trainer to a network with internet access, then
 					try again.</span
 				>
-				<button class="btn" onclick={check}>Try again</button>
+				<button class="btn" onclick={() => updates.refresh()}>Try again</button>
 			</div>
 		</div>
 	{:else if newer.length === 0}

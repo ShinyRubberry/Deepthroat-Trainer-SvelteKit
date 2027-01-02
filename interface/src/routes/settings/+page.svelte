@@ -11,6 +11,7 @@
 	import System from '~icons/tabler/settings';
 	import Users from '~icons/tabler/users';
 	import Chevron from '~icons/tabler/chevron-right';
+	import { updates } from '$lib/updateStore.svelte';
 
 	type settingsLink = {
 		title: string;
@@ -29,6 +30,7 @@
 	const shockMonitor = new ShockMonitor();
 	onMount(() => {
 		shockMonitor.load();
+		updates.start();
 	});
 
 	let groups = $derived.by((): settingsGroup[] => {
@@ -74,12 +76,14 @@
 				icon: PlugConnected
 			});
 		}
+		const available = updates.available;
 		const system: settingsLink[] = [
 			{
 				title: 'System',
 				description: 'Status, metrics, core dump and firmware update',
 				href: '/system/status',
-				icon: System
+				icon: System,
+				...(available ? { status: `Update ${available.tag_name}`, statusOn: true } : {})
 			}
 		];
 		if (features.security && $user.admin) {

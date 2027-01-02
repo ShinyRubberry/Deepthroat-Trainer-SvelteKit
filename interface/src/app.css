@@ -2155,6 +2155,24 @@ label.label.cursor-pointer {
 	font-size: 0.8rem;
 }
 
+.trainer-theme .update-notes {
+	padding: 0.65rem 0.8rem;
+	border: 1px solid var(--dtt-line);
+	border-radius: 0.7rem;
+	background: #100b0d;
+}
+
+.trainer-theme .update-notes-body {
+	max-height: 10rem;
+	overflow-y: auto;
+	margin-top: 0.25rem;
+	color: var(--dtt-ink);
+	font-size: 0.82rem;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .trainer-theme .update-releases {
 	display: flex;
 	flex-direction: column;

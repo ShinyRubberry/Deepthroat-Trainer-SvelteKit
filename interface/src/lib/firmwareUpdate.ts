@@ -6,6 +6,7 @@ export type Release = {
 	name?: string;
 	html_url?: string;
 	published_at?: string;
+	body?: string;
 	prerelease?: boolean;
 	draft?: boolean;
 	assets: ReleaseAsset[];
